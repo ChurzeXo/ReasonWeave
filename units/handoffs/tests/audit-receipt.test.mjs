@@ -630,10 +630,10 @@ status: draft
     assert.match(agentsContent, /handoff-stub:v2\.1/);
     assert.match(agentsContent, new RegExp(`v${CURRENT_BATON_VERSION}`));
     assert.match(agentsContent, /--as <lane>/);
-    // 接入桩正文应保持轻量韧性（小于 4300 字符，远小于旧版 8000+ 字符，去恐吓化）
+    // 接入桩正文应保持轻量韧性（小于 5500 字符，远小于旧版 8000+ 字符，去恐吓化）
     const stubMatch = agentsContent.match(/<!-- handoff-stub:v2\.1 begin -->([\s\S]*?)<!-- handoff-stub:v2\.1 end -->/);
     assert.ok(stubMatch, '必须找到接入桩标记');
-    assert.ok(stubMatch[1].length < 4300, `接入桩应保持轻量，当前长度: ${stubMatch[1].length}`);
+    assert.ok(stubMatch[1].length < 5500, `接入桩应保持轻量，当前长度: ${stubMatch[1].length}`);
   });
 
   it('18. 连续多轮驳回历史无损继承与防冲刷（防模板空标题冲刷、精准小节定位追加）', () => {
@@ -1391,7 +1391,7 @@ status: draft
     assert.equal(showByConv.status, 0);
     assert.match(showByConv.stdout, new RegExp(`#\\s*${idA}`));
 
-    const promptByConv = runBaton(tmpDir, `prompt ${sessionA}`, { BATON_LANG: 'zh' });
+    const promptByConv = runBaton(tmpDir, `prompt ${sessionA}`, { BATON_SESSION_ID: sessionA, BATON_LANG: 'zh' });
     assert.equal(promptByConv.status, 0);
     assert.match(promptByConv.stdout, /会话A的主线任务/);
   });

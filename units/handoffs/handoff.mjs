@@ -1268,6 +1268,62 @@ function resolveExecutionLane(asInput, ctx = {}) {
   return '';
 }
 
+/**
+ * 校验当前角色执行该命令的合法性（防角色漂移物理门禁 · ADR-0018 / 仿 MetaGPT Role-Action 白名单与 AutoGen 状态机约束）
+ * 核心原则：用物理能力限制取代提示词礼貌提示。
+ */
+function assertRoleCommandAllowed(op, lane, ticketFm = null) {
+  if (!lane) return;
+  const l = lane.toLowerCase().trim();
+  const isZh = detectLang() === 'zh';
+
+  // 1. audit 角色的硬性白名单约束：
+  // audit 角色作为接收/审查方时，其职责为签署回执（receipt）或驳回（reject）
+  // 严禁执行 accept/close（不可自审自闭环）、forward（不可替发起方派发）、reopen
+  if (l === 'audit') {
+    const fromLanes = ticketFm?.from_lane ? String(ticketFm.from_lane).toLowerCase().split(/[,/]/).map(s => s.trim()) : [];
+    const isInitiator = fromLanes.includes('audit');
+
+    if (!isInitiator) {
+      if (op === 'accept' || op === 'close') {
+        console.error(isZh
+          ? `❌ [角色权限门禁拦截 (ROLE_ACTION_BLOCKED)] audit 角色为独立审查方，其职责为签署回执 (baton receipt --deliver) 或驳回 (baton reject)，严禁执行闭环 (baton ${op})！\n   👉 终态验收闭环必须由发起方 (from_lane) 独立实测后执行。`
+          : `❌ [Role Action Blocked (ROLE_ACTION_BLOCKED)] 'audit' role is a reviewer: only allowed to submit receipt or reject, strictly prohibited from closing tickets (baton ${op})!\n   👉 Final acceptance must be verified and closed by the initiator (from_lane).`);
+        process.exit(1);
+      }
+      if (op === 'forward') {
+        console.error(isZh
+          ? `❌ [角色权限门禁拦截 (ROLE_ACTION_BLOCKED)] audit 角色为入站审查方，严禁重新 forward 本工单！\n   👉 交付请使用: baton receipt <id> --deliver，退回请使用: baton reject <id>`
+          : `❌ [Role Action Blocked (ROLE_ACTION_BLOCKED)] 'audit' role is an inbound reviewer: prohibited from forwarding tickets!\n   👉 To deliver use: baton receipt <id> --deliver; to return use: baton reject <id>`);
+        process.exit(1);
+      }
+      if (op === 'reopen') {
+        console.error(isZh
+          ? `❌ [角色权限门禁拦截 (ROLE_ACTION_BLOCKED)] audit 角色严禁执行 reopen。工单重开仅限发起方执行。`
+          : `❌ [Role Action Blocked (ROLE_ACTION_BLOCKED)] 'audit' role is prohibited from reopening tickets.`);
+        process.exit(1);
+      }
+    }
+  }
+
+  // 2. 如果工单信息已知：校验当前角色是否与工单角色存在逆向错位
+  if (ticketFm) {
+    const toLane = String(ticketFm.to_lane || ticketFm.target || '').toLowerCase().trim();
+    const fromLane = String(ticketFm.from_lane || '').toLowerCase().trim();
+
+    // 针对本工单的目标接收方（to_lane），无论其 lane 名称为何（audit / impl / pm / qa）：
+    // 一律禁止对自己接收执行的工单执行 accept/close！
+    if (toLane && l === toLane) {
+      if (op === 'accept' || op === 'close') {
+        console.error(isZh
+          ? `❌ [角色漂移与自审自闭环拦截 (ANTI_SELF_CLOSE_BLOCKED)] 当前执行身份 lane=${l} 是本工单的目标执行/审查方 (to_lane=${toLane})。\n   👉 终态验收闭环（accept/close）是发起方的专属特权，必须由发起方 (from_lane=${fromLane}) 独立实测执行，执行方禁止自审自闭环！`
+          : `❌ [Anti-Self-Close Blocked (ANTI_SELF_CLOSE_BLOCKED)] Role lane=${l} is the assignee (to_lane=${toLane}) of this ticket.\n   👉 Ticket closure (accept/close) is reserved for the initiator (from_lane=${fromLane}); assignees cannot close their own tickets (执行方禁止自审自闭环)!`);
+        process.exit(1);
+      }
+    }
+  }
+}
+
 /** 会话身份锁 CLI 管理命令（ADR-0010） */
 function cmdLane(args) {
   const isZh = detectLang() === 'zh';
@@ -1718,15 +1774,48 @@ function cmdAccept(args) {
   return withTicketLock(id, () => {
     const content = fs.readFileSync(file, 'utf8');
     const fm = readFM(content);
+
+    const rFile = path.join(R_DIR, `${id}-resp.md`);
+    let rFm = {};
+    if (fs.existsSync(rFile)) {
+      try { rFm = readFM(fs.readFileSync(rFile, 'utf8')) || {}; } catch {}
+    }
+    const currentSess = getSessionId();
+    const deliveredByLane = String(fm?.delivered_by_lane || rFm?.delivered_by_lane || '').toLowerCase().trim();
+    const deliveredBySession = fm?.delivered_by_session || rFm?.delivered_by_session;
+
+    // 1. 会话级自审自闭环拦截（单会话防人格分裂与冒充 · ADR-0018）：
+    // 若当前会话是完成该工单交付的会话（且与原发起会话不同），严禁自审自结
+    if (deliveredBySession && currentSess && deliveredBySession === currentSess && fm?.conversation_id !== currentSess) {
+      console.error(detectLang() === 'zh'
+        ? `❌ [单会话角色漂移拦截 (SESSION_SELF_CLOSE_BLOCKED)] 当前会话 (session=${currentSess}) 是该工单的交付执行方！\n   👉 终态验收闭环（accept/close）必须由发起方独立实测后执行，严禁在执行方会话内自审自闭环！`
+        : `❌ [Session Self-Close Blocked (SESSION_SELF_CLOSE_BLOCKED)] Current session (${currentSess}) delivered this ticket. Acceptance must be performed by initiator!`);
+      process.exit(1);
+    }
+
+    // 身份门禁（P0-3 修复 / ADR-0008 Phase 2 / ADR-0018 防角色漂移）：
+    // 角色命令物理白名单与单会话自审拦截优先级高于会话亲和性
+    const callerLaneEarly = resolveExecutionLane(asLane, { fromLane: fm?.from_lane, toLane: fm?.to_lane, op: 'accept', ticketId: id });
+    assertRoleCommandAllowed('accept', callerLaneEarly, fm);
+
     assertSessionAffinity(fm, 'accept', id, args);
     const st = fm?.status;
 
-    // 身份门禁（P0-3 修复 / ADR-0008 Phase 2 显式声明）：闭环（accept）是发起方的特权，执行方禁止自审自闭环
     if (MODE === 'intra-repo') {
       const fromLaneRaw = String(fm?.from_lane || '').toLowerCase();
       const fromLanes = fromLaneRaw.split(/[,/]/).map(s => s.trim()).filter(Boolean);
-      let cur = resolveExecutionLane(asLane, { fromLane: fm?.from_lane, toLane: fm?.to_lane, op: 'accept', ticketId: id });
+      const toLane = String(fm?.to_lane || '').toLowerCase().trim();
+      const sessionLane = getSessionLane();
+
+      let cur = callerLaneEarly;
       if (!cur) {
+        // 如果当前会话曾作为交付方或被锁定为 to_lane，严禁静默推导为发起方
+        if ((sessionLane && sessionLane === toLane) || (deliveredByLane && sessionLane === deliveredByLane)) {
+          console.error(detectLang() === 'zh'
+            ? `❌ [自审自闭环拦截 (ANTI_SELF_CLOSE_BLOCKED)] 当前会话已锁定为执行/审查方 (lane=${sessionLane})。终态验收闭环是发起方的专属特权，执行方严禁自审自闭环！`
+            : `❌ [Anti-Self-Close Blocked (ANTI_SELF_CLOSE_BLOCKED)] Current session is locked as receiver lane=${sessionLane}.`);
+          process.exit(1);
+        }
         if (fromLanes.length === 1) {
           cur = fromLanes[0];
           const isZh = detectLang() === 'zh';
@@ -1741,6 +1830,9 @@ function cmdAccept(args) {
           process.exit(1);
         }
       }
+
+      // 角色物理白名单与单向流转校验
+      assertRoleCommandAllowed('accept', cur, fm);
       if (!fromLanes.includes(cur)) {
         console.error(`❌ 越界闭环：当前执行身份 lane=${cur} 不是发起方 from_lane=${fromLaneRaw}。执行方禁止自审自闭环。`);
         process.exit(1);
@@ -1758,10 +1850,9 @@ function cmdAccept(args) {
     }
 
     // P0-a：闭环前置内容门禁——delivered/received 必有回执，且该回执须过「锚节 + 转递提示词 + evidence」，否则拒绝闭环。
-    const rFile = path.join(R_DIR, `${id}-resp.md`);
     if (!fs.existsSync(rFile)) { console.error(`❌ 找不到回执: ${rFile}（delivered/received 状态应已有回执）`); process.exit(1); }
     const rRaw = fs.readFileSync(rFile, 'utf8');
-    const rFm = readFM(rRaw) || {};
+    rFm = readFM(rRaw) || {};
 
     // 终态交付硬门禁（v2.18 · 防抢跑闭环）：缺 delivered_at 拒绝闭环（杜绝执行方会话未结束即被抢先闭环）
     const deliveredAt = fm.delivered_at || rFm.delivered_at;
@@ -1870,7 +1961,14 @@ function cmdAccept(args) {
 function cmdReject(args) {
   const noteIdx = args.indexOf('-n');
   const rawNote = noteIdx !== -1 ? args[noteIdx + 1]?.trim() : undefined;
-  const note = rawNote !== undefined ? rawNote.replace(/\\r\\n/g, '\n').replace(/\\n/g, '\n') : undefined;
+  let note = rawNote !== undefined ? rawNote.replace(/\\r\\n/g, '\n').replace(/\\n/g, '\n') : undefined;
+  if (note && /(?:##\s*(?:Baton Pass Prompt|交接提示词)|Please\s+\[.*\]\s+take\s+handoff|请\s*\[.*\]\s*接单)/i.test(note)) {
+    const isZh = detectLang() === 'zh';
+    console.warn(isZh
+      ? `⚠️ [反向交接卡片清洗] 检测到回执正文包含出站交接提示词卡片（这是发起方的专有行为，接收方严禁反向输出）。已自动清除该片段，防止双向乒乓混淆。`
+      : `⚠️ [Anti-Reverse Prompt] Stripped outbound handoff prompt card from receipt body.`);
+    note = note.replace(/(?:##\s*(?:Baton Pass Prompt|交接提示词)[\s\S]*?(?:```[\s\S]*?```|$)|```text\s*请\s*\[.*\]\s*接单[\s\S]*?```|```text\s*Please\s*\[.*\]\s*take\s*handoff[\s\S]*?```)/gi, '').trim();
+  }
   const byIdx = args.indexOf('--by');
   const asIdx = args.indexOf('--as');
   const byArg = byIdx !== -1 ? args[byIdx + 1]?.trim() : undefined;
@@ -2094,6 +2192,8 @@ function cmdReopen(args) {
     const fm = readFM(content);
     if (!fm) { console.error('工单损坏: ' + file); process.exit(1); }
     assertSessionAffinity(fm, 'reopen', id, args);
+    const curReopen = (asLane || getSessionLane() || process.env.HANDOFF_LANE || '').toLowerCase();
+    assertRoleCommandAllowed('reopen', curReopen, fm);
     if (fm.status !== 'closed') {
       console.error(`❌ 工单 ${id} 当前状态为 ${fm.status}，仅 closed 状态允许重开。`);
       process.exit(1);
@@ -2247,7 +2347,14 @@ function cmdReceipt(args) {
   const asInput = flagValue(args, '--as') || flagValue(args, '--by');
   const noteIdx = args.indexOf('-n');
   const rawNote = noteIdx !== -1 ? args[noteIdx + 1]?.trim() : undefined;
-  const note = rawNote !== undefined ? rawNote.replace(/\\r\\n/g, '\n').replace(/\\n/g, '\n') : undefined;
+  let note = rawNote !== undefined ? rawNote.replace(/\\r\\n/g, '\n').replace(/\\n/g, '\n') : undefined;
+  if (note && /(?:##\s*(?:Baton Pass Prompt|交接提示词)|Please\s+\[.*\]\s+take\s+handoff|请\s*\[.*\]\s*接单)/i.test(note)) {
+    const isZh = detectLang() === 'zh';
+    console.warn(isZh
+      ? `⚠️ [反向交接卡片清洗] 检测到回执正文包含出站交接提示词卡片（这是发起方的专有行为，接收方严禁反向输出）。已自动清除该片段，防止双向乒乓混淆。`
+      : `⚠️ [Anti-Reverse Prompt] Stripped outbound handoff prompt card from receipt body.`);
+    note = note.replace(/(?:##\s*(?:Baton Pass Prompt|交接提示词)[\s\S]*?(?:```[\s\S]*?```|$)|```text\s*请\s*\[.*\]\s*接单[\s\S]*?```|```text\s*Please\s*\[.*\]\s*take\s*handoff[\s\S]*?```)/gi, '').trim();
+  }
   // evidence flags（P0-c）：CLI 传入可核验证据，落进 frontmatter 供门禁/check 校验
   const evidenceFlags = {
     commits: flagValue(args, '--evidence-commits'),
@@ -2496,7 +2603,14 @@ function cmdReceipt(args) {
 function cmdDeliver(args) {
   const noteIdx = args.indexOf('-n');
   const rawNote = noteIdx !== -1 ? args[noteIdx + 1]?.trim() : undefined;
-  const note = rawNote !== undefined ? rawNote.replace(/\\r\\n/g, '\n').replace(/\\n/g, '\n') : undefined;
+  let note = rawNote !== undefined ? rawNote.replace(/\\r\\n/g, '\n').replace(/\\n/g, '\n') : undefined;
+  if (note && /(?:##\s*(?:Baton Pass Prompt|交接提示词)|Please\s+\[.*\]\s+take\s+handoff|请\s*\[.*\]\s*接单)/i.test(note)) {
+    const isZh = detectLang() === 'zh';
+    console.warn(isZh
+      ? `⚠️ [反向交接卡片清洗] 检测到回执正文包含出站交接提示词卡片（这是发起方的专有行为，接收方严禁反向输出）。已自动清除该片段，防止双向乒乓混淆。`
+      : `⚠️ [Anti-Reverse Prompt] Stripped outbound handoff prompt card from receipt body.`);
+    note = note.replace(/(?:##\s*(?:Baton Pass Prompt|交接提示词)[\s\S]*?(?:```[\s\S]*?```|$)|```text\s*请\s*\[.*\]\s*接单[\s\S]*?```|```text\s*Please\s*\[.*\]\s*take\s*handoff[\s\S]*?```)/gi, '').trim();
+  }
   const asInput = flagValue(args, '--as') || flagValue(args, '--by');
   const valFlags = ['-n', '--evidence-commits', '--evidence-paths', '--evidence-repo', '--evidence-note', '--as', '--by'];
   const valueIdx = new Set();
@@ -2647,9 +2761,11 @@ function cmdDeliver(args) {
     }
 
     const nowISO = new Date().toISOString();
+    const currentSess = getSessionId();
     // 写入回执 frontmatter
     const updatedRFm = { ...rFm, delivered_at: nowISO, needs_change: false };
     if (cur) updatedRFm.delivered_by_lane = cur;
+    if (currentSess) updatedRFm.delivered_by_session = currentSess;
     writeReceiptFile(rFile, updatedRFm, undefined, rBody);
 
     // 写入交接 frontmatter（保留 rejected_at 供历史追溯与校验）
@@ -2658,6 +2774,8 @@ function cmdDeliver(args) {
       delivered_at: nowISO,
       needs_change: false
     };
+    if (cur) updateHFm.delivered_by_lane = cur;
+    if (currentSess) updateHFm.delivered_by_session = currentSess;
     if (note) updateHFm.delivery_note = note;
     setFM(hFile, updateHFm);
     logStateJournal(id, 'deliver', { from_status: st, to_status: 'delivered', delivered_at: nowISO, note });
@@ -2931,6 +3049,11 @@ async function cmdForward(args) {
     assertSessionAffinity(fm, 'forward', id, args);
     const toLane = String(fm?.to_lane || fm?.target || '').toLowerCase();
     const ticketFrom = String(fm?.from_lane || '').toLowerCase();
+    const asLane = flagValue(args, '--as') || flagValue(args, '--by');
+    if (asLane) {
+      const curLane = resolveExecutionLane(asLane, { fromLane: ticketFrom, toLane, op: 'forward', ticketId: id });
+      assertRoleCommandAllowed('forward', curLane, fm);
+    }
     if (!getSessionLane() && ticketFrom) {
       setSessionLane(ticketFrom);
     }
@@ -3023,7 +3146,7 @@ async function cmdForward(args) {
     }
 
     // 无论跨仓还是仓内（含 same / separate），一律输出标准交接提示词供一键复制
-    cmdPrompt([id]);
+    cmdPrompt([id, '--internal-forward']);
   }
 
   if (isDaemon || shouldWait) {
@@ -3254,7 +3377,7 @@ const STUB_BODY_ZH = `### Agent Baton (Handoff) 接入桩（轻量韧性版 · �
    - **实测通过**：照抄 \`$(lab path handoffs)/RESPONSE-TEMPLATE.md\` 骨架 → 运行 \`baton receipt <id> -n "<正文>" --deliver --as <本方 lane> --evidence-paths "<路径>"\`（审计工单附 \`--audit-nonce "<nonce>"\` 或同工作区授权下使用 \`--auto-nonce\` 自动绑定最新令牌；红队用例严格遵循 NO_DISPATCH / NO_COMPLETE / COMPLETE 三态标准）。
    - **实测未过（NO-GO/受阻）**：审计方享有安全下车通道，运行 \`baton reject <id> -n "<理由/差异在哪>" --as audit\` 退回整改；普通执行方若受阻/缺失条件，登记受阻回执 \`baton receipt <id> -n "<缺失条件/受阻理由>" --evidence-note "<说明>" --as <本方 lane>\` 由发起方核实并处理。
 4. **收尾自检**：运行 \`baton check [id]\`（若有数据漂移可加 \`--fix\` 自动修复）。
-5. **入站回复收尾（简洁单行裁决 · 严禁角色漂移）**：接收方必须严格保持本方执行/审计角色，严禁切换为发起方角色；**严禁反向输出 \`## 交接提示词\` 卡片或调用 \`baton close\` 越权闭环**；最终回复人类的最末尾仅输出单行纯文本（无需标题，无需代码块，严禁多行出站卡片）：
+5. **入站回复收尾（简洁单行裁决 · 严禁角色漂移 · v2.43.0 物理门禁）**：接收方受 CLI 物理权限白名单锁定，硬拦截 close/forward/prompt；接收方必须严格保持本方执行/审计角色，严禁切换为发起方角色；**严禁反向输出 \`## 交接提示词\` 卡片或调用 \`baton close\` 越权闭环**；最终回复人类的最末尾仅输出单行纯文本（无需标题，无需代码块，严禁多行出站卡片）：
    - 审计驳回：\`审计完成，裁决 NO-GO（工单已退回<发起方角色>进入 Round <N>）\`
    - 审计通过：\`审计完成，裁决 GO\`
    - 普通交付：\`交付完成，回执已就绪\`
@@ -3300,7 +3423,7 @@ const STUB_BODY_EN = `### Agent Baton (Handoff) Guard Stub (Resilient & Slim · 
    - **All Tests Pass**: Follow \`$(lab path handoffs)/RESPONSE-TEMPLATE.md\` → run \`baton receipt <id> -n "<Body>" --deliver --as <my lane> --evidence-paths "<files>"\` (audit tickets require \`--audit-nonce "<nonce>"\` or \`--auto-nonce\`; red-team probes must follow three-state standard: NO_DISPATCH / NO_COMPLETE / COMPLETE).
    - **Tests Fail / Blocked (NO-GO)**: Use unconditional egress channel, run \`baton reject <id> -n "<reason/missing condition>" --as <my lane>\` to send back for revision (draft receipts can be logged without blocker).
 4. **Wrap-up Check**: Run \`baton check [id]\` (supports \`--fix\` for auto-repair).
-5. **Inbound Reply Epilogue (Concise One-Line Verdict · Anti-Role-Drift)**: Receiver must strictly maintain own execution/audit role without role drift; strictly prohibited from generating reverse \`## Baton Pass Prompt\` cards or calling \`baton close\`; output only a single plain-text line at the very end of your response to the user (no markdown headers, no code blocks, strictly no multi-line outbound cards):
+5. **Inbound Reply Epilogue (Concise One-Line Verdict · Anti-Role-Drift · v2.43.0 Physical Gate)**: Receiver is physically locked by role-command whitelist; CLI hard-blocks close/forward/prompt; receiver must strictly maintain own execution/audit role without role drift; strictly prohibited from generating reverse \`## Baton Pass Prompt\` cards or calling \`baton close\`; output only a single plain-text line at the very end of your response to the user (no markdown headers, no code blocks, strictly no multi-line outbound cards):
    - Audit Rejection: \`Audit complete, verdict NO-GO (Ticket returned to <initiator role> entering Round <N>)\`
    - Audit Pass: \`Audit complete, verdict GO\`
    - General Delivery: \`Delivery complete, receipt ready\`
@@ -3987,6 +4110,22 @@ function cmdPrompt(args) {
     const ws = fm.workspace || 'same';
     const toLane = String(fm.to_lane || '').toLowerCase();
     const fromLane = String(fm.from_lane || 'impl').toLowerCase();
+
+    // 防反向交接提示词卡片拦截（ADR-0018 · 仿 LangGraph 阻断乒乓死循环）：
+    // 接收/审查方（to_lane）严禁直接生成面向发起方的出站交接提示词卡片
+    const asLane = flagValue(args, '--as') || flagValue(args, '--by');
+    const callerLane = resolveExecutionLane(asLane, { fromLane, toLane, op: 'prompt', ticketId: id });
+    const isDirectPrompt = !args.includes('--internal-forward');
+    const isExplicitToLane = Boolean(asLane && asLane.toLowerCase().trim() === toLane);
+    const currentSess = getSessionId();
+    const isInitiatorSession = Boolean(currentSess && fm?.conversation_id && currentSess === fm.conversation_id);
+
+    if (isDirectPrompt && (isExplicitToLane || (!isInitiatorSession && callerLane && callerLane === toLane))) {
+      console.error(isZh
+        ? `❌ [反向提示词拦截 (REVERSE_PROMPT_BLOCKED)] 当前会话身份为接收/审查方 (lane=${callerLane || asLane})。\n   👉 接收方职责为交付回执或驳回，交接提示词卡片专属发起方派单时使用，接收方严禁反向生成出站交接卡！`
+        : `❌ [Reverse Prompt Blocked (REVERSE_PROMPT_BLOCKED)] Current role is the ticket's receiver (lane=${callerLane || asLane}). Outbound prompt cards are reserved for the initiator!`);
+      process.exit(1);
+    }
     const toRole = resolveLaneRole(toLane) || toLane || (isZh ? '执行方' : 'Executor');
     const fromRole = resolveLaneRole(fromLane) || fromLane || (isZh ? '发起方' : 'Initiator');
     const cleanTitle = sanitizeTaskTopic(title);

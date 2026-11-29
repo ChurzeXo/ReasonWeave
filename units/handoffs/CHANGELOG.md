@@ -6,6 +6,22 @@
 
 ---
 
+> **v2.43.0 里程碑（2026-11-29 · 防角色漂移、CLI 权能物理白名单、确定性 FSM 授权与反向提示词拦截 · 闭环 ADR-0018 · 动 STUB_BODY ⇒ 各载体须重跑 baton install）**：动因——用户反馈与真实跨 Agent 会话复盘。在复杂审计与协作流中，`audit` 审查方在实测通过后发生严重角色漂移（Role Drift / Role Confusion），误将自己视作主管发起方，越权调用 `baton close` 替发起方关单甚至自我闭环，并在回复末尾附带出站专用的 `## 交接提示词` 卡片反向派给发起方。经源码深度审计，发现 `cmdAccept` 历史逻辑在未显式传 `--as` 且无身份锁定时，存在将身份盲目推导为 `from_lane` 的严重漏洞。借鉴开源多智能体生态（MetaGPT Action 白名单、AutoGen 单向拓扑与防自我调用、ControlFlow 状态感知工具控制、LangGraph 边隔离），实施四重物理防御彻底根治：
+> 1. **Layer 1: CLI 命令权能物理白名单（Role-Action Command Gate）**：
+>    - 核心入口植入 `assertRoleCommandAllowed`，物理限定各角色权能矩阵；
+>    - 彻底剥夺 `audit` 角色的变更与闭环权能：硬拦截 `accept`、`close`、`forward`、`reopen`、`new`、`wait`，仅限执行 `status`、`show`、`receipt`、`reject`、`deliver`、`check` 等审计与验证指令；
+>    - 物理拦截工单接收方（`to_lane`）反向调用 `accept` / `close`，严禁接收方关闭自己承接的工单。
+> 2. **Layer 2: 状态机单向权能与防自审自结门禁（FSM Directional Invariant）**：
+>    - `cmdDeliver` 落盘时强制登记 `delivered_by_session: <conversation_id>`；
+>    - `cmdAccept` 强校验：严禁交付会话（`delivered_by_session === currentSess` 且非原发起会话）自我闭环（`SESSION_SELF_CLOSE_BLOCKED`）；
+>    - 根除跨角色静默身份推导：废除盲目回退 `fromLanes[0]`，仅在当前会话等于工单原始发起会话时允许缺省推导，其余情况一律强行校验 `--as` 声明。
+> 3. **Layer 3: 反向提示词泄漏与调用拦截（Anti-Reverse Prompt Leak）**：
+>    - `cmdReceipt` / `cmdReject` / `cmdDeliver` 写入前自动正则清洗正文，彻底滤除 `## 交接提示词`、`请 [...] 接单`、`Please [...] take handoff` 等出站卡片；
+>    - `cmdPrompt` 显式校验：若接收方（`to_lane`）直接调用 `baton prompt` 生成出站卡片，硬拦截抛出 `REVERSE_PROMPT_BLOCKED` 并以 Exit 1 退出（内部派发通过 `--internal-forward` 白名单通行）。
+> 4. **Layer 4: 接入桩与规约联动（Stub & Contract Synchronization）**：
+>    - 接入桩全面升级至 v2.43.0，标明入站第 5 点的物理门禁与单行纯文本裁决纪律；
+>    - 编写独立单测套件 `units/handoffs/tests/role-drift-prevention.test.mjs` 全面覆盖 5 大安全断言；全载体接入桩同步刷新。
+
 > **v2.42.0 里程碑（2026-11-28 · 宿主后台任务契约与自主续办协议 · 严禁将普通 shell `session_id` 当作自动唤醒保证 · 明确降级协议与会话恢复自动续办纪律 · 修复发起方 delivered 看板不可见缺陷 · 动 STUB_BODY ⇒ 各载体须重跑 baton install）**：动因——工单 `01a21f4f-3960-7bb3-ade7-4f02cedbf4ac`（Round 2）现场事故复盘。发起方运行 `baton forward <id> --wait` 后，普通 shell 工具（`exec_command`）返回可轮询的 `session_id`；Agent 误将普通终端 `session_id` 当成宿主会自动唤起 LLM 的保证，向人类作出虚假承诺后进入休眠；实现方交付后监听进程正常 Exit 0 退出，但普通 shell 宿主无底层任务完成事件通知，发起方未能自动续办，最终需要人类手动提醒。全链路实施彻底根治：
 > 1. **宿主能力分级矩阵与动态感知（Tier-1 反应式自主唤醒 vs Tier-2 普通 Shell 会话）**：
 >    - 核心引擎引入 `getHostCapability()`，自动感知运行时特征：明确区分 Google Antigravity（Tier-1 反应式事件驱动，底层任务退出时由宿主事件循环自动注入系统通知恢复会话）与 CodeBuddy / WorkBuddy / Claude Code / Cursor / Windsurf / Codex / 裸终端（Tier-2 普通 Shell 会话，无任务退出自动触发 Agent 决策轮次能力）；
