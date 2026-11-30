@@ -1,7 +1,7 @@
 # 19. ReasonWeave Dual-Bridge 双桥架构与 MCP 2.0 基础设施演进
 
 - **ID**: BACKLOG-20261130-02
-- **状态**: 待排期 (Backlog)
+- **状态**: 核心实现已落地 (Phase 1–3 Bridges Ready · 待真机客户端联调与合流)
 - **优先级**: P0
 - **创建日期**: 2026-11-30
 - **所属 Unit**: `units/handoffs`, `units/skills`, `units/review-gate`, `units/orphan`, `units/backlog`, `units/adr`, 全局治理

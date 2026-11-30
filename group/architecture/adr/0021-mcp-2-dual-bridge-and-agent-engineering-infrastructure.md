@@ -89,19 +89,19 @@ ReasonWeave（原 lab-agent-toolkit）坚守宪法 T1（`Hooks are Law, Prompts 
 ## 3. 实施演进规划 (Phased Roadmap)
 
 ### Phase 1: 协议验证与 MCP Server 最小可行内核 (PoC / MVI)
-- [ ] 搭建 `units/mcp-server`（或集成于根目录 `bin/lab-mcp.mjs`）；
-- [ ] 实现 `Task Bridge` 原型：打通 `baton_forward` / `baton_status` 的 MCP Tasks 封装；
-- [ ] 验证 Antigravity 与 Claude Code 环境下的原生唤醒与状态推进。
+- [x] 搭建 `units/mcp-server`（支持 `rw-mcp` / `lab mcp`）；
+- [x] 实现 `Task Bridge` 原型：打通 `baton_forward` / `baton_status` 等 9 项工具的 MCP Tasks 封装；
+- [ ] 验证 Antigravity 与 Claude Code 环境下的原生唤醒与状态推进（已完成 Stdio E2E 握手与工具查询验证）。
 
 ### Phase 2: Skills 与 Elicitation 门禁挂载
-- [ ] 将 `units/skills`（`test-driven-development`, `systematic-debugging`）打包为 Skills over MCP 动态下发；
-- [ ] 为 `baton accept`、`baton reject` 与 `orphan clean` 接入 MCP Elicitation 交互表单；
+- [x] 将 `units/skills`（`test-driven-development`, `systematic-debugging` 等 4 套技能）打包为 Skills over MCP 动态下发；
+- [x] 为 `baton accept`、`baton reject` 与 `orphan clean` 接入 MCP Elicitation 交互表单与闭环核验；
 - [ ] 试行消费仓接入桩精简（提供零静态桩的 MCP 接入模式）。
 
 ### Phase 3: File Uploads 证据链与全生态治理
-- [ ] 跟踪 MCP File Uploads 规范演进，打通 SAST 扫描结果与测试报告的直传挂载；
-- [ ] 落地 `backlog_triage` 交互式批量拍板工具；
-- [ ] 更新最高工程宪法（`constitution.md`），将 Dual-Bridge 协作纪律正式入宪。
+- [x] 落地 Evidence Bridge（`evidence_attach` / `evidence_query`），打通测试报告、SAST 扫描结果的直传挂载与切片检索；
+- [x] 落地 `backlog_list` 与 `backlog_triage` 交互式批量拍板工具；
+- [ ] 更新最高工程宪法（`constitution.md`），将 Dual-Bridge 协作纪律正式入宪（须经人类审查批准）。
 
 ---
 
