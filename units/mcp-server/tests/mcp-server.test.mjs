@@ -63,6 +63,18 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
     assert.equal(out2, expectedVersion);
   });
 
+  it('兼容 npm link 全局符号链接执行 (--version / inspect 正常输出)', () => {
+    const sandbox = createSandbox();
+    try {
+      const symlinkPath = path.join(sandbox.dir, 'rw-mcp-link');
+      fs.symlinkSync(CLI_PATH, symlinkPath);
+      const out = execFileSync(process.execPath, [symlinkPath, '--version'], { encoding: 'utf8' }).trim();
+      assert.equal(out, expectedVersion);
+    } finally {
+      sandbox.cleanup();
+    }
+  });
+
   it('支持 --help 与 -h 选项，退出码为 0 且包含关键命令说明', () => {
     const out1 = execFileSync(process.execPath, [CLI_PATH, '--help'], { encoding: 'utf8' });
     assert.match(out1, /ReasonWeave MCP Server CLI/);

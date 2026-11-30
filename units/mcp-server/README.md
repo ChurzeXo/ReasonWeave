@@ -1,6 +1,6 @@
 # units/mcp-server — ReasonWeave MCP 2.0 智能体工程协议服务器
 
-**版本**: v0.2.0  
+**版本**: v0.2.1  
 **定位**: 将 ReasonWeave 研发纪律机件（Baton、Skills、Review-Gate、Orphan、Backlog、ADR）无缝桥接为标准 MCP 2.0 服务的适配引擎。  
 **关联合约**: ADR-0021 (ReasonWeave Dual-Bridge 架构与 MCP 2.0 演进)
 
@@ -37,11 +37,11 @@ rw-mcp --version
 
 ---
 
-## 3. 架构设计 (v0.2.0 · Dual-Bridge 全能力)
+## 3. 架构设计 (v0.2.1 · Dual-Bridge 全能力)
 
 ```
 units/mcp-server/
-├── VERSION.md                    # 单一事实源版本号 (0.2.0)
+├── VERSION.md                    # 单一事实源版本号 (0.2.1)
 ├── CHANGELOG.md                  # 模块变更记录
 ├── README.md                     # 本说明文档
 ├── AGENTS.md                     # 面向 Agent 的开发与接入规范

@@ -2,6 +2,12 @@
 
 All notable changes to this unit will be documented in this file.
 
+## [0.2.1] - 2026-12-01
+
+### Fixed
+- 修复 `mcp-server.mjs` 在全局安装（`npm install -g` / `npm link`）符号链接下因 `path.resolve(process.argv[1]) !== __filename` 导致直接执行静默退出的问题，改用 `fs.realpathSync` 兼容符号链接；
+- 新增符号链接 CLI 执行回归测试。
+
 ## [0.2.0] - 2026-11-30
 
 ### Added

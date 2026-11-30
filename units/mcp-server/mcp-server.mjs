@@ -124,8 +124,17 @@ async function main() {
   process.exit(1);
 }
 
-// 仅在作为主模块直接执行时运行 main()
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename)) {
+// 仅在作为主模块直接执行时运行 main()（使用 realpathSync 兼容 npm link / 全局安装符号链接）
+function isDirectExecution() {
+  if (!process.argv[1]) return false;
+  try {
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(__filename);
+  } catch {
+    return path.resolve(process.argv[1]) === path.resolve(__filename);
+  }
+}
+
+if (isDirectExecution()) {
   main().catch((err) => {
     console.error(`mcp-server 启动失败: ${err.message}`);
     process.exit(1);
