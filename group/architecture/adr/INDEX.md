@@ -27,6 +27,7 @@
 | 0018 | Agent Baton 防角色漂移、命令权能物理白名单与确定性 FSM 授权架构决策 | 🔒 Frozen | 2026-11-29 | handoffs / global | `0018-role-drift-prevention-and-deterministic-fsm-authorization.md` |
 | 0019 | 声明式 Role-Action 权能矩阵、会话-工单互斥锁与跨平台监听韧性架构决策 | 🔒 Frozen | 2026-11-30 | handoffs / global | `0019-declarative-role-action-matrix-session-ticket-affinity-and-cross-platform-resilience.md` |
 | 0020 | 多 Unit Git 分支管理、工作区物理隔离与提交原子性纪律 | 🔒 Frozen | 2026-11-30 | global / worktree / playbook / 全体 Unit | `0020-multi-unit-git-branching-and-isolation-discipline.md` |
+| 0021 | ReasonWeave Dual-Bridge 架构与 MCP 2.0 智能体工程基础设施演进 | Proposed | 2026-11-30 | handoffs / skills / orphan / review-gate / backlog / adr / global | `0021-mcp-2-dual-bridge-and-agent-engineering-infrastructure.md` |
 
 ## 状态说明
 - **Proposed** — 已起草，等待评审。不入 Agent 上下文。
