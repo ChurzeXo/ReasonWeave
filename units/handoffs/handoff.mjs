@@ -3669,13 +3669,13 @@ const STUB_BODY_ZH = `### Agent Baton (Handoff) 接入桩（轻量韧性版 · �
 4. **出站回复收尾（交接提示词规范）**：出站由发起方统一计算与推进 Round 轮次；回复最末块必须固定为独立代码块，方便人类一键复制给接收方 Agent（其后无任何正文）：
    ## Baton Pass Prompt
    \`\`\`text
-   请 [<to_lane>] 接单：
-   [发起角色] [<from_lane>]
-   [任务主题] <主题>
-   [任务轮次] Round <round>（第 <round> 轮复审）
-   [工单编号] [<conversation_id>]
-   [工单路径] <交接路径>
-   [接单指令] baton lane <to_lane>（或操作时附带 --as <to_lane>）
+   Please [<to_lane>] take handoff:
+   [Initiator] [<from_lane>]
+   [Task Topic] <Title>
+   [Task Round] Round <round> (Review Round <round>)
+   [Ticket ID] [<conversation_id>]
+   [Ticket Path] <Path>
+   [Assignee Instruction] baton lane <to_lane> (or pass --as <to_lane>)
    \`\`\`
 
 详见 \`$(lab path handoffs)/AGENT-GUIDE.md\` 获取完整版 Preflight。`;
@@ -4436,33 +4436,24 @@ function cmdPrompt(args) {
         : `❌ [Reverse Prompt Blocked (REVERSE_PROMPT_BLOCKED)] Current role is the ticket's receiver (lane=${callerLane || asLane}). Outbound prompt cards are reserved for the initiator!`);
       process.exit(1);
     }
-    const toRole = toLane || (isZh ? '执行方' : 'Executor');
-    const fromRole = fromLane || (isZh ? '发起方' : 'Initiator');
+    const toRole = toLane || 'executor';
+    const fromRole = fromLane || 'initiator';
     const cleanTitle = sanitizeTaskTopic(title);
     const round = Number(fm.round || 1);
-    const roundLineZh = round > 1 ? `[任务轮次] Round ${round}（第 ${round} 轮复审）\n` : '';
-    const roundLineEn = round > 1 ? `[Task Round] Round ${round} (Review Round ${round})\n` : '';
-    const profileLineZh = fm.tool_profile === 'readonly' ? `[工具约束] tool_profile=readonly（只读探查：严格禁止修改生产源码）\n` : '';
-    const profileLineEn = fm.tool_profile === 'readonly' ? `[Tool Profile] tool_profile=readonly (Read-only: Prohibited from modifying production code)\n` : '';
+    const roundLine = round > 1 ? `[Task Round] Round ${round} (Review Round ${round})\n` : '';
+    const profileLine = fm.tool_profile === 'readonly' ? `[Tool Profile] tool_profile=readonly (Read-only: Prohibited from modifying production code)\n` : '';
     const convId = fm.conversation_id || getSessionId();
     const promptId = convId || id;
-    const initiatorLineZh = `[发起角色] [${fromRole}]\n`;
-    const initiatorLineEn = `[Initiator] [${fromRole}]\n`;
+    const initiatorLine = `[Initiator] [${fromRole}]\n`;
     const isAuditLane = (toLane === 'audit');
-    const roleAnchorZh = isAuditLane ? `[角色锚定] 本会话即为独立审计沙箱，请直接作为审计执行员进行独立测试与核验（切勿触发派单逻辑）\n` : '';
-    const roleAnchorEn = isAuditLane ? `[Role Anchor] This session is an isolated audit sandbox. Act directly as the audit verifier to execute and verify tests (do not trigger dispatch/forwarding logic).\n` : '';
-    const instructionLineZh = `\n[接单指令] baton lane ${toLane}（或操作时附带 --as ${toLane}）`;
-    const instructionLineEn = `\n[Assignee Instruction] baton lane ${toLane} (or pass --as ${toLane})`;
+    const roleAnchor = isAuditLane ? `[Role Anchor] This session is an isolated audit sandbox. Act directly as the audit verifier to execute and verify tests (do not trigger dispatch/forwarding logic).\n` : '';
+    const instructionLine = `\n[Assignee Instruction] baton lane ${toLane} (or pass --as ${toLane})`;
 
-    const promptCardTextZh = (ws === 'worktree')
-      ? `请 [${toRole}] 在隔离工作树接单：\n${initiatorLineZh}${roleAnchorZh}[任务主题] ${cleanTitle}\n${roundLineZh}${profileLineZh}[工作树路径] ${path.join('.worktrees', id)}\n[工单编号] [${promptId}]\n[工单路径] ${display}${instructionLineZh}`.trimEnd()
-      : `请 [${toRole}] 接单：\n${initiatorLineZh}${roleAnchorZh}[任务主题] ${cleanTitle}\n${roundLineZh}${profileLineZh}[工单编号] [${promptId}]\n[工单路径] ${display}${instructionLineZh}`.trimEnd();
+    const promptCardText = (ws === 'worktree')
+      ? `Please [${toRole}] take handoff in isolated worktree:\n${initiatorLine}${roleAnchor}[Task Topic] ${cleanTitle}\n${roundLine}${profileLine}[Worktree] ${path.join('.worktrees', id)}\n[Ticket ID] [${promptId}]\n[Ticket Path] ${display}${instructionLine}`.trimEnd()
+      : `Please [${toRole}] take handoff:\n${initiatorLine}${roleAnchor}[Task Topic] ${cleanTitle}\n${roundLine}${profileLine}[Ticket ID] [${promptId}]\n[Ticket Path] ${display}${instructionLine}`.trimEnd();
 
-    const promptCardTextEn = (ws === 'worktree')
-      ? `Please [${toRole}] take handoff in isolated worktree:\n${initiatorLineEn}${roleAnchorEn}[Task Topic] ${cleanTitle}\n${roundLineEn}${profileLineEn}[Worktree] ${path.join('.worktrees', id)}\n[Ticket ID] [${promptId}]\n[Ticket Path] ${display}${instructionLineEn}`.trimEnd()
-      : `Please [${toRole}] take handoff:\n${initiatorLineEn}${roleAnchorEn}[Task Topic] ${cleanTitle}\n${roundLineEn}${profileLineEn}[Ticket ID] [${promptId}]\n[Ticket Path] ${display}${instructionLineEn}`.trimEnd();
-
-    const chosenPromptText = isZh ? promptCardTextZh : promptCardTextEn;
+    const chosenPromptText = promptCardText;
     writeLatestPrompt(chosenPromptText, cleanTitle, id);
     const clipOk = copyToClipboard(chosenPromptText);
 
@@ -4558,20 +4549,17 @@ function cmdPrompt(args) {
     process.exit(3);
   }
 
-  const targetLabel = pTarget || (isZh ? 'dependency' : 'dependency');
+  const targetLabel = pTarget || 'dependency';
   const cleanTitle = sanitizeTaskTopic(title);
   const round = Number(readFM(content)?.round || 1);
-  const roundLineZh = round > 1 ? `[任务轮次] Round ${round}（第 ${round} 轮复审）\n` : '';
-  const roundLineEn = round > 1 ? `[Task Round] Round ${round} (Review Round ${round})\n` : '';
+  const roundLine = round > 1 ? `[Task Round] Round ${round} (Review Round ${round})\n` : '';
   const convId = readFM(content)?.conversation_id || getSessionId();
   const promptId = convId || id;
   const crossIsAudit = (String(readFM(content)?.to_lane || '').toLowerCase() === 'audit');
-  const crossRoleAnchorZh = crossIsAudit ? `[角色锚定] 本会话即为独立审计沙箱，请直接作为审计执行员进行独立测试与核验（切勿触发派单逻辑）\n` : '';
-  const crossRoleAnchorEn = crossIsAudit ? `[Role Anchor] This session is an isolated audit sandbox. Act directly as the audit verifier to execute and verify tests (do not trigger dispatch/forwarding logic).\n` : '';
+  const crossRoleAnchor = crossIsAudit ? `[Role Anchor] This session is an isolated audit sandbox. Act directly as the audit verifier to execute and verify tests (do not trigger dispatch/forwarding logic).\n` : '';
 
-  const promptCardTextZh = `请 [${targetLabel}] 接单：\n${crossRoleAnchorZh}[任务主题] ${cleanTitle}\n${roundLineZh}[工单编号] [${promptId}]\n[工单路径] ${display}`.trimEnd();
-  const promptCardTextEn = `Please [${targetLabel}] take handoff:\n${crossRoleAnchorEn}[Task Topic] ${cleanTitle}\n${roundLineEn}[Ticket ID] [${promptId}]\n[Ticket Path] ${display}`.trimEnd();
-  const chosenPromptText = isZh ? promptCardTextZh : promptCardTextEn;
+  const promptCardText = `Please [${targetLabel}] take handoff:\n${crossRoleAnchor}[Task Topic] ${cleanTitle}\n${roundLine}[Ticket ID] [${promptId}]\n[Ticket Path] ${display}`.trimEnd();
+  const chosenPromptText = promptCardText;
   writeLatestPrompt(chosenPromptText, cleanTitle, id);
   const clipOk = copyToClipboard(chosenPromptText);
 

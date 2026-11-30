@@ -1271,10 +1271,10 @@ status: draft
     content = content.replace(/# .*/, '# ADR-073专项C-多轨EventInbox幂等去重与防风暴双盲审计 · Round 2 (修复xx问题)');
     fs.writeFileSync(ticketFile, content, 'utf8');
 
-    // 3. 验证 prompt 产出的提示词中 [任务主题] 必须纯净剔除轮次噪音
+    // 3. 验证 prompt 产出的提示词中 [Task Topic] 必须纯净剔除轮次噪音
     const promptRes = runBaton(tmpDir, `prompt ${id}`, { BATON_LANG: 'zh' });
     assert.equal(promptRes.status, 0);
-    assert.match(promptRes.stdout, /\[任务主题\] ADR-073专项C-多轨EventInbox幂等去重与防风暴双盲审计/);
+    assert.match(promptRes.stdout, /\[Task Topic\] ADR-073专项C-多轨EventInbox幂等去重与防风暴双盲审计/);
     assert.ok(!promptRes.stdout.includes('· Round 2'), '任务主题严禁包含 · Round 2 噪音');
     assert.ok(!promptRes.stdout.includes('修复xx问题'), '任务主题严禁包含修复噪音');
 
@@ -1288,8 +1288,9 @@ status: draft
 
     // 6. 验证驳回裁决提示词（简洁单行：审计完成，裁决 NO-GO；严禁接收方输出多行出站交接卡片）
     assert.match(rejectRes.stdout, /审计完成，裁决 NO-GO（工单已退回实现方进入 Round 2）/);
-    assert.doesNotMatch(rejectRes.stdout, /\[任务主题\]/);
+    assert.doesNotMatch(rejectRes.stdout, /\[Task Topic\]/);
     assert.doesNotMatch(rejectRes.stdout, /\[工单编号\]/);
+    assert.doesNotMatch(rejectRes.stdout, /\[Ticket ID\]/);
     assert.doesNotMatch(rejectRes.stdout, /\[驳回角色\]/);
     assert.doesNotMatch(rejectRes.stdout, /\[驳回理由\]/);
 
@@ -1297,8 +1298,8 @@ status: draft
     const fwdRound2 = runBaton(tmpDir, `forward ${id} --no-wait`, { BATON_AGENT_HOST: 'antigravity', BATON_LANG: 'zh' });
     assert.equal(fwdRound2.status, 0);
     const promptRound2 = runBaton(tmpDir, `prompt ${id}`, { BATON_LANG: 'zh' });
-    assert.match(promptRound2.stdout, /\[任务轮次\] Round 2（第 2 轮复审）/);
-    assert.match(promptRound2.stdout, /\[任务主题\] ADR-073专项C-多轨EventInbox幂等去重与防风暴双盲审计/);
+    assert.match(promptRound2.stdout, /\[Task Round\] Round 2 \(Review Round 2\)/);
+    assert.match(promptRound2.stdout, /\[Task Topic\] ADR-073专项C-多轨EventInbox幂等去重与防风暴双盲审计/);
 
     // 验证驳回理由精准写入工单与回执
     const ticketBody = fs.readFileSync(path.join(tmpDir, '.handoffs', 'handoffs', `${id}.md`), 'utf8');
@@ -1336,9 +1337,9 @@ status: draft
     const showA = runBaton(tmpDir, `show ${idA}`, { BATON_SESSION_ID: sessionA });
     assert.match(showA.stdout, new RegExp(`conversation_id:\\s*${sessionA}`));
 
-    // 3. 验证 prompt 提示词中 [工单编号] 锚定 conversation_id（消除冗余独立行）
+    // 3. 验证 prompt 提示词中 [Ticket ID] 锚定 conversation_id（消除冗余独立行）
     const promptZh = runBaton(tmpDir, `prompt ${idA}`, { BATON_SESSION_ID: sessionA, BATON_LANG: 'zh' });
-    assert.match(promptZh.stdout, new RegExp(`\\[工单编号\\] \\[${sessionA}\\]`), '中文提示词中 [工单编号] 必须使用 conversation_id');
+    assert.match(promptZh.stdout, new RegExp(`\\[(?:工单编号|Ticket ID)\\] \\[${sessionA}\\]`), '提示词中 [Ticket ID] 必须使用 conversation_id');
 
     const promptEn = runBaton(tmpDir, `prompt ${idA}`, { BATON_SESSION_ID: sessionA, BATON_LANG: 'en' });
     assert.match(promptEn.stdout, new RegExp(`\\[Ticket ID\\] \\[${sessionA}\\]`), '英文提示词中 [Ticket ID] 必须使用 conversation_id');
@@ -1492,8 +1493,8 @@ status: draft
     const fwdRes = runBaton(tmpDir, `forward ${id} --no-wait`, { BATON_AGENT_HOST: 'antigravity', BATON_LANG: 'zh' });
     assert.equal(fwdRes.status, 0);
     const promptRes = runBaton(tmpDir, `prompt ${id}`, { BATON_LANG: 'zh' });
-    assert.match(promptRes.stdout, /\[任务轮次\] Round 2（第 2 轮复审）/);
-    assert.match(promptRes.stdout, /请 \[(?:audit|审计方)\] 接单：/);
+    assert.match(promptRes.stdout, /\[Task Round\] Round 2 \(Review Round 2\)/);
+    assert.match(promptRes.stdout, /Please \[(?:audit|Audit)\] take handoff:/);
 
     // 4. 接收方 B (audit) 重新复审通过并交付 (GO)
     const nonce = runBaton(tmpDir, `show ${id} --nonce`).stdout.trim();
@@ -1533,10 +1534,10 @@ status: draft
     assert.match(content, new RegExp(`handoff_id:\\s*${testSession}`), 'handoff_id 必须为会话 ID');
     assert.match(content, new RegExp(`conversation_id:\\s*${testSession}`), 'conversation_id 必须为会话 ID');
 
-    // 出站提示词验证：[工单编号] 与 [工单路径] 严格指向同唯一会话 ID
+    // 出站提示词验证：[Ticket ID] 与 [Ticket Path] 严格指向同唯一会话 ID
     const promptRes = runBaton(tmpDir, `prompt ${id}`, { BATON_SESSION_ID: testSession, BATON_LANG: 'zh' });
-    assert.match(promptRes.stdout, new RegExp(`\\[工单编号\\] \\[${testSession}\\]`));
-    assert.match(promptRes.stdout, new RegExp(`\\[工单路径\\] .*?\\.handoffs/handoffs/${testSession}\\.md`));
+    assert.match(promptRes.stdout, new RegExp(`\\[(?:工单编号|Ticket ID)\\] \\[${testSession}\\]`));
+    assert.match(promptRes.stdout, new RegExp(`\\[(?:工单路径|Ticket Path)\\] .*?\\.handoffs/handoffs/${testSession}\\.md`));
 
     // 2. 跨会话硬门禁 (Anti-Cross-Session Hard Gate)：
     // 异源外部会话 (externalSession) 尝试推进 (forward) 工单，必须被物理阻断
@@ -1754,7 +1755,7 @@ status: draft
     assert.ok(fs.existsSync(latestPromptFile), '.latest-prompt.txt 文件必须物理存在');
     const promptContent = fs.readFileSync(latestPromptFile, 'utf8');
     assert.ok(promptContent.includes(id1), '物理镜像必须包含当前工单编号');
-    assert.ok(promptContent.includes('请 [impl] 接单') || promptContent.includes('请 [实现方] 接单') || promptContent.includes('请 [执行方] 接单'), '物理镜像必须包含标准提示词内容');
+    assert.ok(promptContent.includes('Please [impl] take handoff') || promptContent.includes('请 [impl] 接单') || promptContent.includes('请 [实现方] 接单') || promptContent.includes('请 [执行方] 接单'), '物理镜像必须包含标准提示词内容');
 
     // 5. Cursor (.cursorrules) 与 GitHub Copilot (.github/copilot-instructions.md) 载体扩展
     const cursorFile = path.join(tmpDir, '.cursorrules');
@@ -1870,12 +1871,12 @@ status: draft
     assert.match(content1, /from_lane:\s*impl/, '建单时未传 --from 必须自动推导为 impl，严禁为空字符串');
     assert.match(content1, /to_lane:\s*audit/);
 
-    // 2. 出站提示词显式双向角色锚定：包含 [发起角色] 与 [接单指令]
+    // 2. 出站提示词显式双向角色锚定：包含 [Initiator] 与 [Assignee Instruction]
     const promptRes = runBaton(tmpDir, `prompt ${id1}`, { BATON_LANG: 'zh' });
     assert.equal(promptRes.status, 0);
-    assert.match(promptRes.stdout, /请 \[(?:audit|审计方)\] 接单：/, '必须保持首行接单角色不变');
-    assert.match(promptRes.stdout, /\[发起角色\] \[(?:impl|实现方)\]/, '出站提示词必须包含显式 [发起角色]');
-    assert.match(promptRes.stdout, /\[接单指令\] baton lane audit/, '出站提示词必须包含 [接单指令] 指引接收端锁定会话');
+    assert.match(promptRes.stdout, /Please \[(?:audit|Audit)\] take handoff:/, '必须保持首行接单角色不变');
+    assert.match(promptRes.stdout, /\[Initiator\] \[(?:impl|实现方)\]/, '出站提示词必须包含显式 [Initiator]');
+    assert.match(promptRes.stdout, /\[Assignee Instruction\] baton lane audit/, '出站提示词必须包含 [Assignee Instruction] 指引接收端锁定会话');
 
     // 3. 接收方执行 deliver 时，输出指引必须纯净，严禁包含 baton close 诱导词
     const rawTicket1 = [

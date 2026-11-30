@@ -246,7 +246,7 @@ ln -sf ~/dev-templates/hooks/pre-commit-miniprogram .git/hooks/pre-commit
 
 <!-- handoff-stub:v2.1 begin -->
 <!-- generated — do not edit -->
-<!-- stub:sha256:47fe5e95 -->
+<!-- stub:sha256:dc191919 -->
 ### Agent Baton (Handoff) 接入桩（轻量韧性版 · 细则以 $(lab path handoffs)/README.md 契约 v2.45.0 为准）
 
 **核心守卫与身份（强制）**
@@ -281,13 +281,13 @@ ln -sf ~/dev-templates/hooks/pre-commit-miniprogram .git/hooks/pre-commit
 4. **出站回复收尾（交接提示词规范）**：出站由发起方统一计算与推进 Round 轮次；回复最末块必须固定为独立代码块，方便人类一键复制给接收方 Agent（其后无任何正文）：
    ## Baton Pass Prompt
    ```text
-   请 [<to_lane>] 接单：
-   [发起角色] [<from_lane>]
-   [任务主题] <主题>
-   [任务轮次] Round <round>（第 <round> 轮复审）
-   [工单编号] [<conversation_id>]
-   [工单路径] <交接路径>
-   [接单指令] baton lane <to_lane>（或操作时附带 --as <to_lane>）
+   Please [<to_lane>] take handoff:
+   [Initiator] [<from_lane>]
+   [Task Topic] <Title>
+   [Task Round] Round <round> (Review Round <round>)
+   [Ticket ID] [<conversation_id>]
+   [Ticket Path] <Path>
+   [Assignee Instruction] baton lane <to_lane> (or pass --as <to_lane>)
    ```
 
 详见 `$(lab path handoffs)/AGENT-GUIDE.md` 获取完整版 Preflight。
