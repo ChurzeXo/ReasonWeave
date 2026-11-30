@@ -25,6 +25,7 @@
 | 0016 | 跨客户端交接角色锚定、CLI 执行态分流与状态机归属确定性架构决策 | 🔒 Frozen | 2026-11-24 | handoffs / global | `0016-cross-client-role-pinning-and-state-machine-deterministic-attribution.md` |
 | 0017 | 三态裁决体系、宿主基座指纹与 AEF 2.0 研发纪律升维架构决策 | 🔒 Frozen | 2026-11-26 | global / constitution / handoffs / playbook | `0017-three-state-verdict-runtime-fingerprinting-and-aef-2-discipline.md` |
 | 0018 | Agent Baton 防角色漂移、命令权能物理白名单与确定性 FSM 授权架构决策 | 🔒 Frozen | 2026-11-29 | handoffs / global | `0018-role-drift-prevention-and-deterministic-fsm-authorization.md` |
+| 0019 | 声明式 Role-Action 权能矩阵、会话-工单互斥锁与跨平台监听韧性架构决策 | 🔒 Frozen | 2026-11-30 | handoffs / global | `0019-declarative-role-action-matrix-session-ticket-affinity-and-cross-platform-resilience.md` |
 
 ## 状态说明
 - **Proposed** — 已起草，等待评审。不入 Agent 上下文。

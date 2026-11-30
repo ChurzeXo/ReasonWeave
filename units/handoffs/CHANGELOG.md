@@ -6,6 +6,21 @@
 
 ---
 
+> **v2.44.0 里程碑（2026-11-30 · 声明式 Role-Action 权能矩阵、会话-工单互斥粘性锁、动态角色权能锚定 Banner 与跨平台韧性增强 · 闭环 ADR-0019 & Backlog #17 · 动 STUB_BODY ⇒ 各载体须重跑 baton install）**：动因——深入调研业界成熟开源项目（MetaGPT Role-Action 白名单与动作截断、LangGraph thread_id 上下文隔离、ai-agent-handoff 单向因果协议与跨平台文件锁退避机制），对 Baton 进行架构级加固：
+> 1. **声明式法定权能矩阵（ROLE_ACTION_MATRIX · 借鉴 MetaGPT set_actions）**：
+>    - 将角色可用动作以声明式顶层常数严格封口（Initiator / Executor / Audit）；
+>    - 执行动作前强制由 `assertRoleCommandAllowed` 进行拦截，彻底杜绝大模型在长上下文中通过思维链“说服自己”越权关单；
+> 2. **会话-工单互斥粘性锁（Anti-Cross-Ticket Contamination · 借鉴 LangGraph thread_id）**：
+>    - 接单 Agent 在当前会话上下文内只能处理同一份工单（一单到底）；
+>    - 会话一旦锁定工单（`bound_ticket`），严禁跨工单提交写操作（`receipt` / `deliver` / `reject`），直接抛出 `CROSS_TICKET_CONTAMINATION_BLOCKED` 拦截；
+>    - 支持多轮次流转（Round 1..N）单调递增继承；验收闭环后自动解绑；紧急运维提供 `--force-ticket` 逃生通道；
+> 3. **动态角色权能横幅输出（Context Re-anchoring · 借鉴 MetaGPT Prefix / RoleFix）**：
+>    - 在 `lane`、`status`、`show` 等常用查询命令中自动注入角色权能锚定 Banner（`[Baton 角色锚定]`），明确标出当前身份的法定可用动作与物理禁止动作，持续重锚大模型注意力；
+> 4. **跨平台与 Windows 文件锁指数退避自愈**：
+>    - 引入 `safeReadFileWithRetry` 与 `writeAtomic` 指数退避重试（3 次，50ms / 100ms / 200ms），彻底解决 Windows NTFS 下因杀毒软件或编辑器排他锁导致的 `EBUSY` / `EPERM` 崩溃；
+>    - 统一文件路径归一化 `normalizeFsPath` 与工单 ID 大小写不敏感解析 `resolveTicketId`；
+> 5. **全量单测与文档同步**：新增独立测试套件 `units/handoffs/tests/role-action-affinity.test.mjs` 6 大测试用例 100% 通过；全载体接入桩同步升级至 v2.44.0。
+
 > **v2.43.0 里程碑（2026-11-29 · 防角色漂移、CLI 权能物理白名单、确定性 FSM 授权与反向提示词拦截 · 闭环 ADR-0018 · 动 STUB_BODY ⇒ 各载体须重跑 baton install）**：动因——用户反馈与真实跨 Agent 会话复盘。在复杂审计与协作流中，`audit` 审查方在实测通过后发生严重角色漂移（Role Drift / Role Confusion），误将自己视作主管发起方，越权调用 `baton close` 替发起方关单甚至自我闭环，并在回复末尾附带出站专用的 `## 交接提示词` 卡片反向派给发起方。经源码深度审计，发现 `cmdAccept` 历史逻辑在未显式传 `--as` 且无身份锁定时，存在将身份盲目推导为 `from_lane` 的严重漏洞。借鉴开源多智能体生态（MetaGPT Action 白名单、AutoGen 单向拓扑与防自我调用、ControlFlow 状态感知工具控制、LangGraph 边隔离），实施四重物理防御彻底根治：
 > 1. **Layer 1: CLI 命令权能物理白名单（Role-Action Command Gate）**：
 >    - 核心入口植入 `assertRoleCommandAllowed`，物理限定各角色权能矩阵；

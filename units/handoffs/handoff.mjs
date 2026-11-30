@@ -794,17 +794,26 @@ function resolveTicketId(id) {
   const clean = String(id).trim().replace(/\.md$/, '').replace(/-resp$/, '');
   const direct = path.join(H_DIR, `${clean}.md`);
   if (fs.existsSync(direct)) return clean;
-  // 支持通过 conversation_id 或 UUID 前缀反查工单 ID
+  // 支持通过 conversation_id 或 UUID 前缀反查工单 ID（支持大小写不敏感与跨平台路径）
   if (fs.existsSync(H_DIR)) {
     try {
       const files = fs.readdirSync(H_DIR).filter(f => f.endsWith('.md') && f.toUpperCase() !== 'README.MD');
+      const cleanLower = clean.toLowerCase();
+      // 1. 优先查文件名（大小写不敏感匹配）
+      for (const f of files) {
+        if (f.toLowerCase().replace(/\.md$/, '') === cleanLower) {
+          return f.replace(/\.md$/, '');
+        }
+      }
+      // 2. 查 frontmatter 中的 conversation_id / handoff_id
       const matches = [];
       for (const f of files) {
         try {
-          const raw = fs.readFileSync(path.join(H_DIR, f), 'utf8');
+          const raw = safeReadFileWithRetry(path.join(H_DIR, f), 'utf8');
           const fm = readFM(raw);
           if (fm && fm.conversation_id) {
-            if (fm.conversation_id === clean || fm.conversation_id.startsWith(clean)) {
+            const convLower = String(fm.conversation_id).toLowerCase();
+            if (convLower === cleanLower || convLower.startsWith(cleanLower)) {
               matches.push(fm.handoff_id || f.replace(/\.md$/, ''));
             }
           }
@@ -817,6 +826,33 @@ function resolveTicketId(id) {
     } catch {}
   }
   return clean;
+}
+
+/** 安全读取文件，针对 Windows/NTFS 独占锁 (EBUSY / EPERM) 实施毫秒级指数退避自愈重试 */
+function safeReadFileWithRetry(filePath, encoding = 'utf8', retries = 3) {
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      return fs.readFileSync(filePath, encoding);
+    } catch (err) {
+      if ((err.code === 'EBUSY' || err.code === 'EPERM') && attempt < retries) {
+        const delay = 50 * Math.pow(2, attempt);
+        const start = Date.now();
+        while (Date.now() - start < delay) {}
+        continue;
+      }
+      throw err;
+    }
+  }
+}
+
+/** 跨平台路径统一归一化（Windows 下统一小写正斜杠，消除盘符与大小写判定分裂） */
+function normalizeFsPath(p) {
+  if (!p) return '';
+  let norm = path.normalize(path.resolve(p));
+  if (process.platform === 'win32') {
+    norm = norm.toLowerCase().replaceAll('\\', '/');
+  }
+  return norm;
 }
 
 function readFM(content) {
@@ -845,17 +881,33 @@ function fmtVal(v) {
   return v;
 }
 
-/** 原子写入文件（write tmp + rename），防止并发或意外中断写半截 */
+/** 原子写入文件（write tmp + rename），针对 Windows 独占锁实施重试自愈 */
 function writeAtomic(file, content) {
   const dir = path.dirname(file);
   try { if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true }); } catch {}
   const tmp = path.join(dir, `.${path.basename(file)}.tmp.${process.pid}.${Date.now()}`);
   fs.writeFileSync(tmp, content, 'utf8');
-  try {
-    fs.renameSync(tmp, file);
-  } catch {
-    fs.copyFileSync(tmp, file);
-    try { fs.unlinkSync(tmp); } catch {}
+  let renamed = false;
+  for (let attempt = 0; attempt <= 3; attempt++) {
+    try {
+      fs.renameSync(tmp, file);
+      renamed = true;
+      break;
+    } catch (err) {
+      if ((err.code === 'EBUSY' || err.code === 'EPERM') && attempt < 3) {
+        const delay = 50 * Math.pow(2, attempt);
+        const start = Date.now();
+        while (Date.now() - start < delay) {}
+        continue;
+      }
+      break;
+    }
+  }
+  if (!renamed) {
+    try {
+      fs.copyFileSync(tmp, file);
+      try { fs.unlinkSync(tmp); } catch {}
+    } catch {}
   }
 }
 
@@ -1112,16 +1164,49 @@ function assertNoUnrecognizedSession(op, args = []) {
   process.exit(1);
 }
 
+function getSessionData() {
+  try {
+    const k = getSessionId();
+    if (!k || k === 'global' || k.startsWith('ppid-')) return {};
+    const f = path.join(SESSIONS_DIR, `${k}.json`);
+    if (fs.existsSync(f)) {
+      return JSON.parse(safeReadFileWithRetry(f, 'utf8')) || {};
+    }
+  } catch {}
+  return {};
+}
+
+function setSessionData(patch) {
+  try {
+    const k = getSessionId();
+    if (!k || k === 'global' || k.startsWith('ppid-')) return;
+    if (!fs.existsSync(SESSIONS_DIR)) fs.mkdirSync(SESSIONS_DIR, { recursive: true });
+    const f = path.join(SESSIONS_DIR, `${k}.json`);
+    let current = {};
+    if (fs.existsSync(f)) {
+      try { current = JSON.parse(safeReadFileWithRetry(f, 'utf8')) || {}; } catch {}
+    }
+    const merged = { ...current, ...patch, ppid: process.ppid, ts: new Date().toISOString() };
+    writeAtomic(f, JSON.stringify(merged, null, 2));
+  } catch {}
+}
+
 function getSessionLane() {
+  const data = getSessionData();
+  return data.lane ? String(data.lane).toLowerCase() : '';
+}
+
+function setSessionLane(lane) {
+  if (!lane) return;
+  setSessionData({ lane: String(lane).toLowerCase() });
+}
+
+function clearSessionLane() {
   try {
     const k = getSessionId();
     const f = path.join(SESSIONS_DIR, `${k}.json`);
-    if (fs.existsSync(f)) {
-      const data = JSON.parse(fs.readFileSync(f, 'utf8'));
-      if (data && data.lane) return String(data.lane).toLowerCase();
-    }
+    if (fs.existsSync(f)) fs.unlinkSync(f);
   } catch {}
-  return '';
 }
 
 /** 跨会话操作硬门禁（Anti-Cross-Session Hard Gate · v2.36.0 宪法 T6）：
@@ -1144,35 +1229,78 @@ function assertSessionAffinity(fm, op, id, args = []) {
   if (ticketSession && curSession !== ticketSession && !ticketSession.startsWith(curSession) && !curSession.startsWith(ticketSession)) {
     const isZh = detectLang() === 'zh';
     if (isZh) {
-      console.error(`\n❌ 跨会话操作拦截 (CROSS_SESSION_MUTATION_BLOCKED):`);
-      console.error(`   工单 [${id}] 归属于会话 [${ticketSession}]，当前活跃会话为 [${curSession}]。`);
-      console.error(`   根据 AEF 最高工程宪法（防串扰与会话隔离铁律），严禁跨会话处理或推进外部工单！`);
-      console.error(`   👉 请切换至原发起会话（${ticketSession}）执行 ${op}，或在终端使用 --force-session 显式覆盖。\n`);
+      console.error(`\n❌ 跨会话操作硬门禁拦截 (CROSS_SESSION_MUTATION_BLOCKED):`);
+      console.error(`   当前工单 [${id}] 归属于会话 [${ticketSession}]，但当前活跃会话为 [${curSession}]！`);
+      console.error(`   根据 v2.36.0 宪法 T6 严禁跨会话处理工单律，推进 (forward)、闭环 (accept/close) 与重开 (reopen) 仅限原工单发起会话执行。`);
+      console.error(`   👉 请切换回原发起会话处理，或在新建工单下流转。\n`);
     } else {
       console.error(`\n❌ Cross-Session Mutation Blocked (CROSS_SESSION_MUTATION_BLOCKED):`);
-      console.error(`   Ticket [${id}] belongs to session [${ticketSession}], but current session is [${curSession}].`);
-      console.error(`   Cross-session ticket mutation is strictly prohibited (use --force-session to bypass).\n`);
+      console.error(`   Ticket [${id}] belongs to session [${ticketSession}], but current active session is [${curSession}]!`);
+      console.error(`   Per v2.36.0 constitution T6, forward/accept/reopen are restricted to the origin session.`);
+      console.error(`   👉 Switch back to the origin session or create a new ticket.\n`);
     }
     process.exit(1);
   }
 }
 
-function setSessionLane(lane) {
-  if (!lane) return;
-  try {
-    if (!fs.existsSync(SESSIONS_DIR)) fs.mkdirSync(SESSIONS_DIR, { recursive: true });
-    const k = getSessionId();
-    const f = path.join(SESSIONS_DIR, `${k}.json`);
-    fs.writeFileSync(f, JSON.stringify({ lane: String(lane).toLowerCase(), ppid: process.ppid, ts: new Date().toISOString() }, null, 2), 'utf8');
-  } catch {}
+/**
+ * 校验会话-工单互斥粘性锁（Anti-Cross-Ticket Contamination · ADR-0019 / 借鉴 LangGraph thread_id）
+ * 同一接单 Agent 会话在同一上下文只能处理同一份工单（一单到底），严禁向外部工单提交写操作。
+ */
+function assertTicketAffinity(ticketId, op, args = []) {
+  if (args.includes('--force-ticket') || process.env.BATON_FORCE_TICKET === '1') {
+    return;
+  }
+  const curSession = getSessionId();
+  if (!curSession || curSession === 'global' || curSession.startsWith('ppid-')) {
+    return;
+  }
+  const sessData = getSessionData();
+  const boundTicket = sessData.bound_ticket;
+  if (!boundTicket) {
+    return;
+  }
+
+  const normBound = String(boundTicket).toLowerCase().trim();
+  const normTarget = String(ticketId).toLowerCase().trim();
+
+  if (normBound !== normTarget) {
+    const isZh = detectLang() === 'zh';
+    if (isZh) {
+      console.error(`\n❌ 跨工单污染拦截 (CROSS_TICKET_CONTAMINATION_BLOCKED):`);
+      console.error(`   当前活跃会话 [${curSession}] 已锁定处理工单 [${boundTicket}]（Round ${sessData.bound_round || 1}），`);
+      console.error(`   检测到对不同工单 [${ticketId}] 的越界写操作（baton ${op}）！`);
+      console.error(`   根据 ADR-0019 单会话一单到底律，同一上下文只能处理同一份工单，严禁串单操作。`);
+      console.error(`   👉 若需强制操作，请在终端追加 --force-ticket，或开启全新 Agent 会话。\n`);
+    } else {
+      console.error(`\n❌ Cross-Ticket Contamination Blocked (CROSS_TICKET_CONTAMINATION_BLOCKED):`);
+      console.error(`   Current session [${curSession}] is locked to ticket [${boundTicket}] (Round ${sessData.bound_round || 1}),`);
+      console.error(`   but attempted to perform '${op}' on different ticket [${ticketId}].`);
+      console.error(`   Per ADR-0019 single-ticket exclusive invariant, cross-ticket mutations in the same context are prohibited.`);
+      console.error(`   👉 Use --force-ticket to bypass, or open a fresh agent session.\n`);
+    }
+    process.exit(1);
+  }
 }
 
-function clearSessionLane() {
-  try {
-    const k = getSessionId();
-    const f = path.join(SESSIONS_DIR, `${k}.json`);
-    if (fs.existsSync(f)) fs.unlinkSync(f);
-  } catch {}
+/** 绑定或自动递增当前会话与工单的亲和锁 */
+function bindSessionTicket(ticketId, round = 1, force = false) {
+  if (!ticketId) return;
+  const curSession = getSessionId();
+  if (!curSession || curSession === 'global' || curSession.startsWith('ppid-')) {
+    return;
+  }
+  const sessData = getSessionData();
+  const normTarget = String(ticketId).trim();
+  const r = Number(round) || 1;
+  if (force || !sessData.bound_ticket || String(sessData.bound_ticket).toLowerCase() === normTarget.toLowerCase()) {
+    setSessionData({
+      bound_ticket: normTarget,
+      bound_round: (force && String(sessData.bound_ticket).toLowerCase() !== normTarget.toLowerCase())
+        ? r
+        : Math.max(Number(sessData.bound_round) || 1, r)
+    });
+  }
 }
 
 /** 获取或生成审计私钥凭据（.handoffs/.secrets/audit.token 或 BATON_AUDIT_TOKEN） */
@@ -1269,7 +1397,29 @@ function resolveExecutionLane(asInput, ctx = {}) {
 }
 
 /**
- * 校验当前角色执行该命令的合法性（防角色漂移物理门禁 · ADR-0018 / 仿 MetaGPT Role-Action 白名单与 AutoGen 状态机约束）
+ * Baton 角色-动作法定权能矩阵 (Role-Action Capability Matrix · ADR-0019 / 借鉴 MetaGPT set_actions)
+ * 严格划分各角色（Initiator / Executor / Auditor）在状态机流转中所允许执行的命令白名单。
+ */
+const ROLE_ACTION_MATRIX = {
+  // 发起角色 (Initiator / from_lane)：负责工单生命周期调度、推进与最终验收
+  initiator: new Set([
+    'new', 'forward', 'wait', 'prompt', 'accept', 'close', 
+    'reopen', 'reject', 'show', 'status', 'check', 'brief', 'drift', 'sync', 'lane'
+  ]),
+
+  // 执行角色 (Executor / to_lane=impl 等)：负责根据需求编写代码并提供证据
+  executor: new Set([
+    'show', 'status', 'receipt', 'deliver', 'check', 'wait', 'lane'
+  ]),
+
+  // 独立审查角色 (Auditor / to_lane=audit)：负责独立测试核验与反向裁决（严禁自审关单）
+  audit: new Set([
+    'show', 'status', 'receipt', 'deliver', 'reject', 'nonce', 'check', 'wait', 'lane'
+  ])
+};
+
+/**
+ * 校验当前角色执行该命令的合法性（防角色漂移物理门禁 · ADR-0018 & ADR-0019 / 借鉴 MetaGPT Role-Action 白名单）
  * 核心原则：用物理能力限制取代提示词礼貌提示。
  */
 function assertRoleCommandAllowed(op, lane, ticketFm = null) {
@@ -1277,13 +1427,49 @@ function assertRoleCommandAllowed(op, lane, ticketFm = null) {
   const l = lane.toLowerCase().trim();
   const isZh = detectLang() === 'zh';
 
+  const fromLanes = ticketFm?.from_lane ? String(ticketFm.from_lane).toLowerCase().split(/[,/]/).map(s => s.trim()) : [];
+  const toLane = String(ticketFm?.to_lane || ticketFm?.target || '').toLowerCase().trim();
+  const isInitiator = fromLanes.includes(l) || (!toLane && l !== 'audit');
+
+  let roleCategory = 'executor';
+  if (isInitiator) {
+    roleCategory = 'initiator';
+  } else if (l === 'audit') {
+    roleCategory = 'audit';
+  }
+
+  const allowedActions = ROLE_ACTION_MATRIX[roleCategory] || ROLE_ACTION_MATRIX.executor;
+  if (!allowedActions.has(op)) {
+    const roleTitleZh = roleCategory === 'initiator' ? '发起方' : (roleCategory === 'audit' ? '独立审计方' : '执行方');
+    const roleTitleEn = roleCategory === 'initiator' ? 'Initiator' : (roleCategory === 'audit' ? 'Auditor' : 'Executor');
+    if (isZh) {
+      console.error(`❌ [角色权限门禁拦截 (ROLE_ACTION_BLOCKED / ROLE_ACTION_VIOLATION)] 角色 [${l}]（${roleTitleZh}）法定权能无权执行动作 [baton ${op}]！`);
+      console.error(`   👉 该角色法定可用动作仅限: ${[...allowedActions].map(a => `baton ${a}`).join(', ')}`);
+      if (l === 'audit' && !isInitiator) {
+        console.error(`   👉 audit 角色为独立审查方，其职责为签署回执 (baton receipt --deliver) 或驳回 (baton reject)，严禁执行闭环 (baton ${op})！`);
+      } else if ((op === 'accept' || op === 'close') && !isInitiator) {
+        console.error(`   👉 终态验收闭环（accept/close）是发起方的专属特权，执行方禁止自审自闭环（严禁自审自闭环 / ANTI_SELF_CLOSE_BLOCKED）。`);
+      } else if ((op === 'receipt' || op === 'deliver') && isInitiator) {
+        console.error(`   👉 回执与交付（receipt/deliver）是接收方的专属职责，发起方禁止自填回执 (ANTI_SELF_RECEIPT_BLOCKED)。`);
+      }
+    } else {
+      console.error(`❌ [Role Action Blocked (ROLE_ACTION_BLOCKED / ROLE_ACTION_VIOLATION)] Role [${l}] (${roleTitleEn}) is not permitted to execute action [baton ${op}]!`);
+      console.error(`   👉 Allowed actions for this role: ${[...allowedActions].map(a => `baton ${a}`).join(', ')}`);
+      if (l === 'audit' && !isInitiator) {
+        console.error(`   👉 'audit' role is a reviewer: only allowed to submit receipt or reject, strictly prohibited from closing tickets (baton ${op})!`);
+      } else if ((op === 'accept' || op === 'close') && !isInitiator) {
+        console.error(`   👉 Ticket closure (accept/close) is reserved for the initiator; assignees cannot close their own tickets (执行方禁止自审自闭环 / ANTI_SELF_CLOSE_BLOCKED).`);
+      } else if ((op === 'receipt' || op === 'deliver') && isInitiator) {
+        console.error(`   👉 Submitting receipts (receipt/deliver) is reserved for assignees; initiators cannot submit receipts (禁止自填回执 / ANTI_SELF_RECEIPT_BLOCKED).`);
+      }
+    }
+    process.exit(1);
+  }
+
   // 1. audit 角色的硬性白名单约束：
   // audit 角色作为接收/审查方时，其职责为签署回执（receipt）或驳回（reject）
   // 严禁执行 accept/close（不可自审自闭环）、forward（不可替发起方派发）、reopen
   if (l === 'audit') {
-    const fromLanes = ticketFm?.from_lane ? String(ticketFm.from_lane).toLowerCase().split(/[,/]/).map(s => s.trim()) : [];
-    const isInitiator = fromLanes.includes('audit');
-
     if (!isInitiator) {
       if (op === 'accept' || op === 'close') {
         console.error(isZh
@@ -1308,19 +1494,49 @@ function assertRoleCommandAllowed(op, lane, ticketFm = null) {
 
   // 2. 如果工单信息已知：校验当前角色是否与工单角色存在逆向错位
   if (ticketFm) {
-    const toLane = String(ticketFm.to_lane || ticketFm.target || '').toLowerCase().trim();
-    const fromLane = String(ticketFm.from_lane || '').toLowerCase().trim();
-
     // 针对本工单的目标接收方（to_lane），无论其 lane 名称为何（audit / impl / pm / qa）：
     // 一律禁止对自己接收执行的工单执行 accept/close！
     if (toLane && l === toLane) {
       if (op === 'accept' || op === 'close') {
         console.error(isZh
-          ? `❌ [角色漂移与自审自闭环拦截 (ANTI_SELF_CLOSE_BLOCKED)] 当前执行身份 lane=${l} 是本工单的目标执行/审查方 (to_lane=${toLane})。\n   👉 终态验收闭环（accept/close）是发起方的专属特权，必须由发起方 (from_lane=${fromLane}) 独立实测执行，执行方禁止自审自闭环！`
-          : `❌ [Anti-Self-Close Blocked (ANTI_SELF_CLOSE_BLOCKED)] Role lane=${l} is the assignee (to_lane=${toLane}) of this ticket.\n   👉 Ticket closure (accept/close) is reserved for the initiator (from_lane=${fromLane}); assignees cannot close their own tickets (执行方禁止自审自闭环)!`);
+          ? `❌ [角色漂移与自审自闭环拦截 (ANTI_SELF_CLOSE_BLOCKED)] 当前执行身份 lane=${l} 是本工单的目标执行/审查方 (to_lane=${toLane})。\n   👉 终态验收闭环（accept/close）是发起方的专属特权，必须由发起方 (from_lane=${fromLanes.join('/')}) 独立实测执行，执行方禁止自审自闭环！`
+          : `❌ [Anti-Self-Close Blocked (ANTI_SELF_CLOSE_BLOCKED)] Role lane=${l} is the assignee (to_lane=${toLane}) of this ticket.\n   👉 Ticket closure (accept/close) is reserved for the initiator (from_lane=${fromLanes.join('/')}); assignees cannot close their own tickets (执行方禁止自审自闭环)!`);
         process.exit(1);
       }
     }
+  }
+}
+
+/** 动态角色权能横幅输出（Context Re-anchoring · ADR-0019 / 借鉴 MetaGPT Prefix 与 RoleFix） */
+function printRoleCapabilityBanner(lane, boundTicket = null, boundRound = 1) {
+  if (!lane) return;
+  const l = lane.toLowerCase().trim();
+  const isZh = detectLang() === 'zh';
+  const roleTitle = resolveLaneRole(l) || l;
+  const isAudit = l === 'audit';
+  const isInitiator = ['coordinator', 'arch', 'lead', 'product'].includes(l);
+  const ticketStr = boundTicket ? (isZh ? ` | 绑定工单: ${boundTicket} (Round ${boundRound || 1})` : ` | Bound Ticket: ${boundTicket} (Round ${boundRound || 1})`) : '';
+
+  if (isZh) {
+    const allowed = isInitiator
+      ? 'baton new / forward / wait / prompt / accept / close / reopen / status'
+      : (isAudit ? 'baton receipt (--deliver) / reject / nonce / status' : 'baton receipt (--deliver) / status / check');
+    const prohibited = isInitiator
+      ? '无（发起方主管全生命周期调度）'
+      : (isAudit ? 'baton accept / close (禁止自审自结) / forward / prompt' : 'baton accept / close (禁止越权关单) / forward / prompt');
+    console.log(`[Baton 角色锚定] 当前身份: 【${roleTitle} (${l})】${ticketStr}`);
+    console.log(`   - 法定可用: ${allowed}`);
+    console.log(`   - 物理禁止: ${prohibited}\n`);
+  } else {
+    const allowed = isInitiator
+      ? 'baton new / forward / wait / prompt / accept / close / reopen / status'
+      : (isAudit ? 'baton receipt (--deliver) / reject / nonce / status' : 'baton receipt (--deliver) / status / check');
+    const prohibited = isInitiator
+      ? 'None (Initiator manages lifecycle)'
+      : (isAudit ? 'baton accept / close (No self-closing) / forward / prompt' : 'baton accept / close (Assignee cannot close) / forward / prompt');
+    console.log(`[Role Anchor] Role: [${roleTitle} (${l})]${ticketStr}`);
+    console.log(`   - Allowed: ${allowed}`);
+    console.log(`   - Prohibited: ${prohibited}\n`);
   }
 }
 
@@ -1344,10 +1560,12 @@ function cmdLane(args) {
   if (targetLane) {
     const laneNorm = targetLane.toLowerCase().trim();
     setSessionLane(laneNorm);
+    const sessData = getSessionData();
     if (isJson) {
       console.log(JSON.stringify({ ok: true, session_id: getSessionId(), lane: laneNorm }));
     } else {
       console.log(isZh ? `✅ 当前会话身份已锁定为: ${laneNorm}` : `✅ Current session lane bound to: ${laneNorm}`);
+      printRoleCapabilityBanner(laneNorm, sessData.bound_ticket, sessData.bound_round || 1);
     }
     return;
   }
@@ -1367,6 +1585,9 @@ function cmdLane(args) {
     }, null, 2));
     return;
   }
+
+  const sessData = getSessionData();
+  printRoleCapabilityBanner(effectiveLane, sessData.bound_ticket, sessData.bound_round || 1);
 
   if (isZh) {
     console.log(`🔐 Agent Baton 会话身份状态:`);
@@ -1691,6 +1912,14 @@ function cmdNewIntra(args) {
 }
 
 function cmdStatus(args) {
+  const isJson = args.includes('--json');
+  if (!isJson) {
+    const curLane = (flagValue(args, '--as') || flagValue(args, '--by') || getSessionLane() || process.env.HANDOFF_LANE || '').toLowerCase().trim();
+    if (curLane) {
+      const sessData = getSessionData();
+      printRoleCapabilityBanner(curLane, sessData.bound_ticket, sessData.bound_round || 1);
+    }
+  }
   // 把解析到的根与模式显式传给 handoff-status.mjs，使其成为确定性入口（仓内根 ≠ 脚本目录）
   const filtered = args.filter(a => a !== '--root' && a !== '--mode' && !a.startsWith('--root=') && !a.startsWith('--mode='));
   try {
@@ -1937,6 +2166,12 @@ function cmdAccept(args) {
     logStateJournal(id, 'accept', { from_status: st, to_status: 'closed', accepted_at: now, note });
     console.log(`✅ 已审计闭环: ${id}（验收记录已写入交接文档）`);
 
+    // 清空会话锁定的工单（ADR-0019 会话闭环解绑）
+    const sessData = getSessionData();
+    if (sessData.bound_ticket && String(sessData.bound_ticket).toLowerCase() === String(id).toLowerCase()) {
+      setSessionData({ bound_ticket: '', bound_round: 1 });
+    }
+
     // 清理注册表避免孤儿文件 (D2)
     const watchFile = path.join(ROOT, '.watch', `${id}.json`);
     try { if (fs.existsSync(watchFile)) fs.unlinkSync(watchFile); } catch {}
@@ -1992,6 +2227,7 @@ function cmdReject(args) {
     const rawH = fs.readFileSync(file, 'utf8');
     const hFm = readFM(rawH);
     const st = hFm?.status;
+    assertTicketAffinity(id, 'reject', args);
 
     // 身份门禁：允许发起方驳回执行方交付，亦允许审计方（to_lane=audit）对被审工单给出驳回裁决
     let cur = resolveExecutionLane(asArg || byArg, { fromLane: hFm?.from_lane, toLane: hFm?.to_lane, op: 'reject', ticketId: id });
@@ -2037,6 +2273,8 @@ function cmdReject(args) {
       isFromLane = true;
     }
 
+    assertRoleCommandAllowed('reject', cur, hFm);
+
     if (st === 'draft' && !isAuditor && !isFromLane) {
       console.error(`❌ 交接 ${id} 当前为 draft，尚无登记回执或交付，不能驳回${fs.existsSync(path.join(R_DIR, `${id}-resp.md`)) ? `；检测到回执文件，请先 baton deliver ${id} 交付后再核验驳回` : ''}。`);
       process.exit(1);
@@ -2066,6 +2304,7 @@ function cmdReject(args) {
     const rFile = path.join(R_DIR, `${id}-resp.md`);
     let rHash = '';
     const nextRound = (Number(hFm?.round) || 1) + 1;
+    bindSessionTicket(id, nextRound);
     const rejEntry = `- 日期：${todayISO()}\n- 理由：${note}\n`;
     const rejTicketEntry = `- 轮次：Round ${nextRound}（驳回方: ${cur}）\n- 日期：${todayISO()}\n- 理由：${note}\n`;
     const updatedTicket = insertRejectionEntry(rawH, rejTicketEntry);
@@ -2376,8 +2615,10 @@ function cmdReceipt(args) {
   return withTicketLock(id, () => {
     const hFm = readFM(fs.readFileSync(hFile, 'utf8'));
     const st = hFm?.status;
+    assertTicketAffinity(id, explicitDeliver ? 'deliver' : 'receipt', args);
     // 防提前闭环（v2.13 / v2.25 P0-3 强化 / ADR-0008 Phase 2 显式声明）：发起方禁止自填回执，且仓内模式强制校验执行身份
     const cur = resolveExecutionLane(asInput, { fromLane: hFm?.from_lane, toLane: hFm?.to_lane, op: explicitDeliver ? 'deliver' : 'receipt', ticketId: id });
+    assertRoleCommandAllowed(explicitDeliver ? 'deliver' : 'receipt', cur, hFm);
     if (MODE === 'intra-repo') {
       const toLane = String(hFm?.to_lane || '').toLowerCase();
       const fromLane = String(hFm?.from_lane || '').toLowerCase();
@@ -2395,6 +2636,7 @@ function cmdReceipt(args) {
         process.exit(1);
       }
     }
+    bindSessionTicket(id, hFm?.round || 1, args.includes('--force-ticket') || process.env.BATON_FORCE_TICKET === '1');
     // 状态转换合法性内联（v2.6；v2.12.5 放开 draft）：draft/forwarded → received。
     if (st === 'draft') {
       console.log(`ℹ️ ${id} 仍为 draft（发起方未跑可选标记 forward）→ 直接登记回执（draft → received）。`);
@@ -2554,7 +2796,11 @@ function cmdReceipt(args) {
       writeReceiptFile(rFile, rFm, note, receiptStubIntra(id, hFm.from_lane || ''));
       setFM(hFile, { status: 'received', needs_change: needsChange });
       if (shouldDeliver) {
-        cmdDeliver([id, '--as', cur]);
+        const deliverArgs = [id, '--as', cur];
+        if (args.includes('--force-ticket')) deliverArgs.push('--force-ticket');
+        if (args.includes('--force-session')) deliverArgs.push('--force-session');
+        if (args.includes('--auto-nonce')) deliverArgs.push('--auto-nonce');
+        cmdDeliver(deliverArgs);
         return;
       }
       logStateJournal(id, 'receipt', {
@@ -2582,7 +2828,10 @@ function cmdReceipt(args) {
     const authorLabel = `${TARGET_LABELS[hTarget] || hTarget} 侧回执`;
     writeReceiptFile(rFile, rFm, note, receiptStub(id, authorLabel));
     if (shouldDeliver) {
-      cmdDeliver([id]);
+      const deliverArgs = [id];
+      if (args.includes('--force-ticket')) deliverArgs.push('--force-ticket');
+      if (args.includes('--force-session')) deliverArgs.push('--force-session');
+      cmdDeliver(deliverArgs);
       return;
     }
     setFM(hFile, { status: 'received', needs_change: needsChange, needs_iggle_change: needsChange });
@@ -2630,6 +2879,7 @@ function cmdDeliver(args) {
     const hRaw = fs.readFileSync(hFile, 'utf8');
     const hFm = readFM(hRaw) || {};
     const st = hFm?.status;
+    assertTicketAffinity(id, 'deliver', args);
     if (st === 'closed') {
       console.log(`↩️ ${id} 已闭环，跳过交付。`);
       return;
@@ -2644,6 +2894,8 @@ function cmdDeliver(args) {
 
     // 防提前闭环与越界交付（P0-3 修复 / ADR-0008 Phase 2 显式声明）
     const cur = resolveExecutionLane(asInput, { fromLane: hFm?.from_lane, toLane: hFm?.to_lane, op: 'deliver', ticketId: id });
+    assertRoleCommandAllowed('deliver', cur, hFm);
+    bindSessionTicket(id, hFm?.round || 1, args.includes('--force-ticket') || process.env.BATON_FORCE_TICKET === '1');
     if (MODE === 'intra-repo') {
       const toLane = String(hFm?.to_lane || '').toLowerCase();
       const fromLane = String(hFm?.from_lane || '').toLowerCase();
@@ -3270,6 +3522,12 @@ function cmdShow(args) {
     console.log(fm.audit_nonce);
     return;
   }
+  bindSessionTicket(id, fm?.round || 1);
+  const asLane = flagValue(args, '--as') || flagValue(args, '--by');
+  const curLane = resolveExecutionLane(asLane, { fromLane: fm?.from_lane, toLane: fm?.to_lane, op: 'show', ticketId: id });
+  if (curLane && !args.includes('--json')) {
+    printRoleCapabilityBanner(curLane, id, fm?.round || 1);
+  }
   const body = stripFM(raw);
   console.log(`# ${id}`);
   const keys = isResp
@@ -3364,7 +3622,7 @@ const STUB_BODY_ZH = `### Agent Baton (Handoff) 接入桩（轻量韧性版 · �
 
 **核心守卫与身份（强制）**
 - **物理工作区边界**：会话严格绑定当前宿主工作区，严禁跨仓 cd 操作外部代码；跨仓请输出交接提示词引导人类在目标仓 Agent 会话中派发。
-- **一单到底与会话ID统一（强制 · v2.36.0）**：工单物理 ID 即为会话 ID（全局唯一统一），严禁物理 ID 与会话 ID 分裂。所有轮次（Round 1..N）在原单同一 ID 下流转闭环，严禁轮次变异；任务主题全生命周期保持一致。
+- **一单到底与互斥粘性锁（强制 · v2.44.0）**：工单物理 ID 即为会话 ID（全局唯一统一），严禁物理 ID 与会话 ID 分裂。同一接单会话严格绑定单一工单（一单到底），严禁跨工单越界写操作（CROSS_TICKET_CONTAMINATION_BLOCKED）；所有轮次（Round 1..N）在原单同一 ID 下流转闭环，严禁轮次变异；任务主题全生命周期保持一致。
 - **严禁跨会话处理工单（最高宪法级隔离）**：工单全程严格绑定发起会话；严禁跨会话处理/推进/闭环外部工单（\`forward\`/\`accept\`/\`reopen\` 仅限原发起会话执行；接收方接单必须显式带工单编号，严禁从全局待办中盲目抢单）。
 - **命令形态与显式身份**：一律 \`baton <op>\` 或 \`handoff <op>\`。全面支持 \`--as <lane>\` 显式声明身份，同一会话无缝切换多工单。
 - **会话身份锁与凭证防伪**：支持 \`baton lane <lane>\` 锁定会话身份；环境绑定优先级 \`HANDOFF_LANE\` > \`baton lane\` > \`--as <lane>\`；审计交付必须持有 \`audit.token\` 密码学签章，禁止发起方跨角色自我闭环。
@@ -3377,7 +3635,7 @@ const STUB_BODY_ZH = `### Agent Baton (Handoff) 接入桩（轻量韧性版 · �
    - **实测通过**：照抄 \`$(lab path handoffs)/RESPONSE-TEMPLATE.md\` 骨架 → 运行 \`baton receipt <id> -n "<正文>" --deliver --as <本方 lane> --evidence-paths "<路径>"\`（审计工单附 \`--audit-nonce "<nonce>"\` 或同工作区授权下使用 \`--auto-nonce\` 自动绑定最新令牌；红队用例严格遵循 NO_DISPATCH / NO_COMPLETE / COMPLETE 三态标准）。
    - **实测未过（NO-GO/受阻）**：审计方享有安全下车通道，运行 \`baton reject <id> -n "<理由/差异在哪>" --as audit\` 退回整改；普通执行方若受阻/缺失条件，登记受阻回执 \`baton receipt <id> -n "<缺失条件/受阻理由>" --evidence-note "<说明>" --as <本方 lane>\` 由发起方核实并处理。
 4. **收尾自检**：运行 \`baton check [id]\`（若有数据漂移可加 \`--fix\` 自动修复）。
-5. **入站回复收尾（简洁单行裁决 · 严禁角色漂移 · v2.43.0 物理门禁）**：接收方受 CLI 物理权限白名单锁定，硬拦截 close/forward/prompt；接收方必须严格保持本方执行/审计角色，严禁切换为发起方角色；**严禁反向输出 \`## 交接提示词\` 卡片或调用 \`baton close\` 越权闭环**；最终回复人类的最末尾仅输出单行纯文本（无需标题，无需代码块，严禁多行出站卡片）：
+5. **入站回复收尾（简洁单行裁决 · 严禁角色漂移 · v2.44.0 物理门禁）**：接收方受 CLI 物理权限白名单锁定，硬拦截 close/forward/prompt；接收方必须严格保持本方执行/审计角色，严禁切换为发起方角色；**严禁反向输出 \`## 交接提示词\` 卡片或调用 \`baton close\` 越权闭环**；最终回复人类的最末尾仅输出单行纯文本（无需标题，无需代码块，严禁多行出站卡片）：
    - 审计驳回：\`审计完成，裁决 NO-GO（工单已退回<发起方角色>进入 Round <N>）\`
    - 审计通过：\`审计完成，裁决 GO\`
    - 普通交付：\`交付完成，回执已就绪\`
@@ -3410,7 +3668,7 @@ const STUB_BODY_EN = `### Agent Baton (Handoff) Guard Stub (Resilient & Slim · 
 
 **Core Guards & Identity (Mandatory)**
 - **Workspace Boundary**: Agent session is strictly pinned to active workspace. Never cross boundaries via cd to mutate external code; output a Baton Pass Prompt for cross-repo tasks.
-- **Single Ticket Lifecycle & Unified Session ID (Mandatory · v2.36.0)**: Ticket physical ID is conversation ID (unified), immutable across all rounds (Round 1..N); task topic remains constant.
+- **Single Ticket Lifecycle & Affinity Lock (Mandatory · v2.44.0)**: Ticket physical ID is conversation ID (unified), immutable across all rounds (Round 1..N); agent session strictly locked to single ticket per context (anti-cross-ticket contamination); task topic remains constant.
 - **Anti-Cross-Session Hard Gate (Constitutional Isolation)**: Tickets strictly bind to initiator conversation; cross-session mutation/closure (\`forward\`/\`accept\`/\`reopen\`) is prohibited. Receivers take tickets with explicit IDs.
 - **CLI Form & Explicit Identity**: Always use \`baton <op>\` or \`handoff <op>\`. Full support for \`--as <lane>\` explicit identity override, enabling multi-ticket processing within the same session.
 - **Session Lane Lock & Cryptographic Signatures**: Lock identity via \`baton lane <lane>\`; precedence is \`HANDOFF_LANE\` > \`baton lane\` > \`--as <lane>\`; audit delivery requires \`audit.token\` signatures.
@@ -3423,7 +3681,7 @@ const STUB_BODY_EN = `### Agent Baton (Handoff) Guard Stub (Resilient & Slim · 
    - **All Tests Pass**: Follow \`$(lab path handoffs)/RESPONSE-TEMPLATE.md\` → run \`baton receipt <id> -n "<Body>" --deliver --as <my lane> --evidence-paths "<files>"\` (audit tickets require \`--audit-nonce "<nonce>"\` or \`--auto-nonce\`; red-team probes must follow three-state standard: NO_DISPATCH / NO_COMPLETE / COMPLETE).
    - **Tests Fail / Blocked (NO-GO)**: Use unconditional egress channel, run \`baton reject <id> -n "<reason/missing condition>" --as <my lane>\` to send back for revision (draft receipts can be logged without blocker).
 4. **Wrap-up Check**: Run \`baton check [id]\` (supports \`--fix\` for auto-repair).
-5. **Inbound Reply Epilogue (Concise One-Line Verdict · Anti-Role-Drift · v2.43.0 Physical Gate)**: Receiver is physically locked by role-command whitelist; CLI hard-blocks close/forward/prompt; receiver must strictly maintain own execution/audit role without role drift; strictly prohibited from generating reverse \`## Baton Pass Prompt\` cards or calling \`baton close\`; output only a single plain-text line at the very end of your response to the user (no markdown headers, no code blocks, strictly no multi-line outbound cards):
+5. **Inbound Reply Epilogue (Concise One-Line Verdict · Anti-Role-Drift · v2.44.0 Physical Gate)**: Receiver is physically locked by role-command whitelist; CLI hard-blocks close/forward/prompt; receiver must strictly maintain own execution/audit role without role drift; strictly prohibited from generating reverse \`## Baton Pass Prompt\` cards or calling \`baton close\`; output only a single plain-text line at the very end of your response to the user (no markdown headers, no code blocks, strictly no multi-line outbound cards):
    - Audit Rejection: \`Audit complete, verdict NO-GO (Ticket returned to <initiator role> entering Round <N>)\`
    - Audit Pass: \`Audit complete, verdict GO\`
    - General Delivery: \`Delivery complete, receipt ready\`
