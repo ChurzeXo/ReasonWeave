@@ -6,6 +6,18 @@
 
 ---
 
+> **v2.45.0 里程碑（2026-11-30 · 出站提示词统一英文化与角色规范、回执状态流转硬门禁、发起方强制监听纪律 · 动 STUB_BODY ⇒ 各载体须重跑 baton install）**：动因——用户反馈与 Agent 实战规范加固：
+> 1. **转递提示词卡片与角色统一英文化（Baton Pass Prompt & Standard English Lane Roles）**：
+>    - 出站卡片标题统一为 `## Baton Pass Prompt`，无论中英文输出环境均保持一致，消除跨多客户端提示词识别歧义；
+>    - 提示词正文中的角色声明统一采用标准英文 lane/target（如 `请 [audit] 接单：`、`[发起角色] [impl]`），与 CLI 命令 `--as <lane>` 参数 100% 对齐，杜绝自然语言角色名称转换歧义；
+> 2. **回执状态流转硬门禁（State Transition Invariant in cmdCheck）**：
+>    - 在 `cmdCheckIntra` 与 `cmdCheckCross` 中增加硬门禁拦截：检测到回执 Markdown 文件已存在且包含实质结论/修改，但工单状态仍停留在 `draft` 或 `forwarded` 时，硬阻断报错 `[状态流转违例]`；
+>    - 严禁回执方仅手动编写或修改 Markdown 文件而不翻状态，强制必须调用 CLI（`baton receipt <id> --deliver` 或 `baton deliver <id>`）推进工单状态；
+> 3. **发起方强制后台监听纪律（Mandatory Listener Invariant for Initiators）**：
+>    - 在接入桩与 `RESPONSE-TEMPLATE.md` 中强化发起方约束：派发工单后必须立即开启后台监听探针（`baton forward <id> --wait` 或 `baton wait <id> --all`），严禁派发后漏开监听导致协作链路断裂；
+> 4. **规约与载体全面对齐（Contract & Stub Synchronization）**：
+>    - 更新 `RESPONSE-TEMPLATE.md`、`STUB_BODY_ZH`、`STUB_BODY_EN`，全载体接入桩同步升级至 v2.45.0。
+
 > **v2.44.0 里程碑（2026-11-30 · 声明式 Role-Action 权能矩阵、会话-工单互斥粘性锁、动态角色权能锚定 Banner 与跨平台韧性增强 · 闭环 ADR-0019 & Backlog #17 · 动 STUB_BODY ⇒ 各载体须重跑 baton install）**：动因——深入调研业界成熟开源项目（MetaGPT Role-Action 白名单与动作截断、LangGraph thread_id 上下文隔离、ai-agent-handoff 单向因果协议与跨平台文件锁退避机制），对 Baton 进行架构级加固：
 > 1. **声明式法定权能矩阵（ROLE_ACTION_MATRIX · 借鉴 MetaGPT set_actions）**：
 >    - 将角色可用动作以声明式顶层常数严格封口（Initiator / Executor / Audit）；

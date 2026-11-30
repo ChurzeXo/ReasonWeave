@@ -3631,28 +3631,28 @@ const STUB_BODY_ZH = `### Agent Baton (Handoff) 接入桩（轻量韧性版 · �
 **入站工作流（接单 · 交付 · 退回）**
 1. **查待办**：运行 \`baton status --as <本方 lane|target> --current\`（或全局 \`baton status --current\`）。
 2. **读工单**：运行 \`baton show <id>\`，根据验收判据改动本 lane 范围代码并实测。
-3. **交付或退回（实测为唯一准绳）**：
-   - **实测通过**：照抄 \`$(lab path handoffs)/RESPONSE-TEMPLATE.md\` 骨架 → 运行 \`baton receipt <id> -n "<正文>" --deliver --as <本方 lane> --evidence-paths "<路径>"\`（审计工单附 \`--audit-nonce "<nonce>"\` 或同工作区授权下使用 \`--auto-nonce\` 自动绑定最新令牌；红队用例严格遵循 NO_DISPATCH / NO_COMPLETE / COMPLETE 三态标准）。
+3. **交付或退回（实测为唯一准绳 · 必须调用 CLI 推进状态）**：
+   - **实测通过**：严格遵循 \`$(lab path handoffs)/RESPONSE-TEMPLATE.md\` 骨架撰写回执（包含状态/结论锚节与明确结论）→ 运行 \`baton receipt <id> -n "<正文>" --deliver --as <本方 lane> --evidence-paths "<路径>"\`（审计工单附 \`--audit-nonce "<nonce>"\` 或同工作区授权下使用 \`--auto-nonce\` 自动绑定最新令牌；红队用例严格遵循 NO_DISPATCH / NO_COMPLETE / COMPLETE 三态标准；**严禁只写 Markdown 文件不翻状态**，必须通过 CLI 推进工单状态至 delivered！）。
    - **实测未过（NO-GO/受阻）**：审计方享有安全下车通道，运行 \`baton reject <id> -n "<理由/差异在哪>" --as audit\` 退回整改；普通执行方若受阻/缺失条件，登记受阻回执 \`baton receipt <id> -n "<缺失条件/受阻理由>" --evidence-note "<说明>" --as <本方 lane>\` 由发起方核实并处理。
 4. **收尾自检**：运行 \`baton check [id]\`（若有数据漂移可加 \`--fix\` 自动修复）。
-5. **入站回复收尾（简洁单行裁决 · 严禁角色漂移 · v2.44.0 物理门禁）**：接收方受 CLI 物理权限白名单锁定，硬拦截 close/forward/prompt；接收方必须严格保持本方执行/审计角色，严禁切换为发起方角色；**严禁反向输出 \`## 交接提示词\` 卡片或调用 \`baton close\` 越权闭环**；最终回复人类的最末尾仅输出单行纯文本（无需标题，无需代码块，严禁多行出站卡片）：
+5. **入站回复收尾（简洁单行裁决 · 严禁角色漂移 · v2.44.0 物理门禁）**：接收方受 CLI 物理权限白名单锁定，硬拦截 close/forward/prompt；接收方必须严格保持本方执行/审计角色，严禁切换为发起方角色；**严禁反向输出 \`## Baton Pass Prompt\` 卡片或调用 \`baton close\` 越权闭环**；最终回复人类的最末尾仅输出单行纯文本（无需标题，无需代码块，严禁多行出站卡片）：
    - 审计驳回：\`审计完成，裁决 NO-GO（工单已退回<发起方角色>进入 Round <N>）\`
    - 审计通过：\`审计完成，裁决 GO\`
    - 普通交付：\`交付完成，回执已就绪\`
    后续 Round 轮次由发起方在出站重新转递时统筹计算并派发。
 
 **出站工作流（派发 · 监听 · 严禁漏开监听）**
-1. **建单与转递（单工单原子闭环 · 99%场景）**：\`baton new <target|lane> <type> "<标题>"\`，填写正文后直接作为宿主后台任务（如 \`WaitMsBeforeAsync: 500\`）运行 \`baton forward <id> --wait\`（双盲审计附加 \`--blind\` 脱敏思考自辩；单工单严禁使用 \`--async\` 拆分两步！）。
+1. **建单与转递（单工单原子闭环 · 99%场景）**：\`baton new <target|lane> <type> "<标题>"\`，填写正文后直接作为宿主后台任务（如 \`WaitMsBeforeAsync: 500\`）运行 \`baton forward <id> --wait\`（双盲审计附加 \`--blind\` 脱敏思考自辩；单工单严禁使用 \`--async\` 拆分两步！**派发后必须挂起监听，严禁漏开监听**）。
 2. **多单并发派发（仅限一次性派发多单）**：\`baton forward <id1> <id2> ... --async\`，派发后必须立即作为后台任务运行 \`baton wait <id1> <id2> ... --all\` 聚合监听平账（严禁将多单提示词混杂在同一个代码块内）。
 3. **宿主任务与降级监听纪律（强制 · v2.42.0）**：
    - **严禁将普通 shell \`session_id\` 当作自动唤醒保证**：\`exec_command\` 返回的 \`session_id\` 仅为普通终端会话，宿主无反应式自主唤醒机制；仅在确认宿主具备真正的任务完成事件驱动唤醒能力（如 Antigravity \`run_command\` 的 \`WaitMsBeforeAsync\`）时，才可宣称监听已自动接管。
    - **非反应式宿主降级协议**：在不支持后台任务完成自主唤醒的宿主中，必须在提示词前向人类明示「降级监听：只监听、不自动续办」，说明执行方交付后人类只需发送任意消息/按回车唤起本会话；
    - **会话恢复自动续办纪律**：任何会话恢复交互时，必须先运行 \`baton status --current\`，识别到 \`delivered\` 状态后自动进入 \`show → 独立实测复核 → close/reject\`，严禁要求用户重述已交付事实或粘贴回执！
 4. **出站回复收尾（交接提示词规范）**：出站由发起方统一计算与推进 Round 轮次；回复最末块必须固定为独立代码块，方便人类一键复制给接收方 Agent（其后无任何正文）：
-   ## 交接提示词
+   ## Baton Pass Prompt
    \`\`\`text
-   请 [<目标角色>] 接单：
-   [发起角色] [<发起角色>]
+   请 [<to_lane>] 接单：
+   [发起角色] [<from_lane>]
    [任务主题] <主题>
    [任务轮次] Round <round>（第 <round> 轮复审）
    [工单编号] [<conversation_id>]
@@ -3677,8 +3677,8 @@ const STUB_BODY_EN = `### Agent Baton (Handoff) Guard Stub (Resilient & Slim · 
 **Inbound Workflow (Receive · Deliver · Reject)**
 1. **Check Pending**: Run \`baton status --as <my lane|target> --current\` (or global \`baton status --current\`).
 2. **Inspect Ticket**: Run \`baton show <id>\`, implement scoped changes, and independently run tests.
-3. **Deliver or Reject (Empirical Tests are the Sole Authority)**:
-   - **All Tests Pass**: Follow \`$(lab path handoffs)/RESPONSE-TEMPLATE.md\` → run \`baton receipt <id> -n "<Body>" --deliver --as <my lane> --evidence-paths "<files>"\` (audit tickets require \`--audit-nonce "<nonce>"\` or \`--auto-nonce\`; red-team probes must follow three-state standard: NO_DISPATCH / NO_COMPLETE / COMPLETE).
+3. **Deliver or Reject (Empirical Tests are the Sole Authority · Must Update State via CLI)**:
+   - **All Tests Pass**: Strictly follow \`$(lab path handoffs)/RESPONSE-TEMPLATE.md\` skeleton (must include verdict section & clear verdict line) → run \`baton receipt <id> -n "<Body>" --deliver --as <my lane> --evidence-paths "<files>"\` (audit tickets require \`--audit-nonce "<nonce>"\` or \`--auto-nonce\`; red-team probes must follow three-state standard: NO_DISPATCH / NO_COMPLETE / COMPLETE; **prohibited from only creating Markdown without state transition**, must advance ticket state via CLI!).
    - **Tests Fail / Blocked (NO-GO)**: Use unconditional egress channel, run \`baton reject <id> -n "<reason/missing condition>" --as <my lane>\` to send back for revision (draft receipts can be logged without blocker).
 4. **Wrap-up Check**: Run \`baton check [id]\` (supports \`--fix\` for auto-repair).
 5. **Inbound Reply Epilogue (Concise One-Line Verdict · Anti-Role-Drift · v2.44.0 Physical Gate)**: Receiver is physically locked by role-command whitelist; CLI hard-blocks close/forward/prompt; receiver must strictly maintain own execution/audit role without role drift; strictly prohibited from generating reverse \`## Baton Pass Prompt\` cards or calling \`baton close\`; output only a single plain-text line at the very end of your response to the user (no markdown headers, no code blocks, strictly no multi-line outbound cards):
@@ -3688,7 +3688,7 @@ const STUB_BODY_EN = `### Agent Baton (Handoff) Guard Stub (Resilient & Slim · 
    Next Round calculation and outbound dispatch cards are exclusively managed by the initiator when re-forwarding.
 
 **Outbound Workflow (Dispatch · Listen · Mandatory Listener)**
-1. **Create & Forward (Single Ticket Atomic · 99% cases)**: \`baton new <target|lane> <type> "<Title>"\`, fill body, then run \`baton forward <id> --wait\` as a host background task (add \`--blind\` for double-blind audit; single-ticket \`--async\` split is strictly prohibited!).
+1. **Create & Forward (Single Ticket Atomic · 99% cases)**: \`baton new <target|lane> <type> "<Title>"\`, fill body, then run \`baton forward <id> --wait\` as a host background task (add \`--blind\` for double-blind audit; single-ticket \`--async\` split is strictly prohibited; **listener must be running, never forget listener**).
 2. **Concurrent Batch Dispatch (Multiple tickets only)**: \`baton forward <id1> <id2> ... --async\`, then immediately run \`baton wait <id1> <id2> ... --all\` as a host background task to clear debt (never bundle multiple tickets into one prompt card).
 3. **Host Task & Downgrade Protocol (Mandatory · v2.42.0)**:
    - **Prohibit treating shell \`session_id\` as auto-wakeup guarantee**: Shell \`session_id\` from \`exec_command\` represents an interactive shell session without reactive wakeup; only claim auto-managed listener when the host confirms an event-driven task completion hook (e.g. Antigravity \`run_command\` \`WaitMsBeforeAsync\`).
@@ -3697,8 +3697,8 @@ const STUB_BODY_EN = `### Agent Baton (Handoff) Guard Stub (Resilient & Slim · 
 4. **Outbound Reply Closing (Baton Pass Prompt)**: Initiator calculates and advances Round count; end outbound replies with an isolated code block for one-click human copying (no text after):
    ## Baton Pass Prompt
    \`\`\`text
-   Please [<Target Role>] take handoff:
-   [Initiator] [<Initiator Role>]
+   Please [<to_lane>] take handoff:
+   [Initiator] [<from_lane>]
    [Task Topic] <Title>
    [Task Round] Round <round> (Review Round <round>)
    [Ticket ID] [<conversation_id>]
@@ -3855,6 +3855,22 @@ function cmdCheckCross(args = []) {
     if (fm.status === 'closed' && !/^## (验收记录|Audit Record|Acceptance Record)/im.test(raw))
       problems.push(`[交接] status=closed 但缺「验收记录」节（须经 handoff accept <id> -n "<结论>" 闭环）: ${f}`);
 
+    // 状态流转硬门禁：防止回执方只写回执 Markdown 文件却漏跑 baton receipt / baton deliver 推进状态
+    const rPathCross = path.join(R_DIR, `${id}-resp.md`);
+    if ((fm.status === 'draft' || fm.status === 'forwarded') && fs.existsSync(rPathCross)) {
+      try {
+        const rRaw = fs.readFileSync(rPathCross, 'utf8');
+        const rBody = stripFM(rRaw);
+        const rFm = readFM(rRaw) || {};
+        const concl = extractConclusion(rBody);
+        const hasSubstance = Boolean(concl || (rBody && rBody.length > 50) || rFm.evidence_paths);
+        const isLegacy = fm.created && fm.created < '2026-11-15';
+        if (!isLegacy && hasSubstance) {
+          problems.push(`[状态流转违例] 检测到回执 receipts/${id}-resp.md 已存在且有实质内容，但工单状态仍停留在 ${fm.status}。回执方严禁只写 Markdown 文件不翻状态，必须调用 CLI (baton receipt ${id} --deliver 或 baton deliver ${id}) 推进工单状态！`);
+        }
+      } catch {}
+    }
+
     // 状态机语义不变量校验（v2.25 · P1-1 修复）
     if (fm.status === 'closed') {
       if (fm.rejected_at) {
@@ -3965,8 +3981,23 @@ function cmdCheckIntra(args = []) {
     if (fm.status === 'closed' && !/^## (验收记录|Audit Record|Acceptance Record)/im.test(raw))
       problems.push(`[交接] status=closed 但缺「验收记录」节（须经 handoff accept <id> -n "<结论>" 闭环）: ${f}`);
 
-    // needs_change 一致性校验与安全修复
+    // 状态流转硬门禁：防止回执方只写回执 Markdown 文件却漏跑 baton receipt / baton deliver 推进状态
     const rPath = path.join(R_DIR, `${id}-resp.md`);
+    if ((fm.status === 'draft' || fm.status === 'forwarded') && fs.existsSync(rPath)) {
+      try {
+        const rRaw = fs.readFileSync(rPath, 'utf8');
+        const rBody = stripFM(rRaw);
+        const rFm = readFM(rRaw) || {};
+        const concl = extractConclusion(rBody);
+        const hasSubstance = Boolean(concl || (rBody && rBody.length > 50) || rFm.evidence_paths);
+        const isLegacy = fm.created && fm.created < '2026-11-15';
+        if (!isLegacy && hasSubstance) {
+          problems.push(`[状态流转违例] 检测到回执 receipts/${id}-resp.md 已存在且有实质内容，但工单状态仍停留在 ${fm.status}。回执方严禁只写 Markdown 文件不翻状态，必须调用 CLI (baton receipt ${id} --deliver 或 baton deliver ${id}) 推进工单状态！`);
+        }
+      } catch {}
+    }
+
+    // needs_change 一致性校验与安全修复
     if (fs.existsSync(rPath)) {
       const rRaw = fs.readFileSync(rPath, 'utf8');
       const rFm = readFM(rRaw) || {};
@@ -4384,8 +4415,8 @@ function cmdPrompt(args) {
         : `❌ [Reverse Prompt Blocked (REVERSE_PROMPT_BLOCKED)] Current role is the ticket's receiver (lane=${callerLane || asLane}). Outbound prompt cards are reserved for the initiator!`);
       process.exit(1);
     }
-    const toRole = resolveLaneRole(toLane) || toLane || (isZh ? '执行方' : 'Executor');
-    const fromRole = resolveLaneRole(fromLane) || fromLane || (isZh ? '发起方' : 'Initiator');
+    const toRole = toLane || (isZh ? '执行方' : 'Executor');
+    const fromRole = fromLane || (isZh ? '发起方' : 'Initiator');
     const cleanTitle = sanitizeTaskTopic(title);
     const round = Number(fm.round || 1);
     const roundLineZh = round > 1 ? `[任务轮次] Round ${round}（第 ${round} 轮复审）\n` : '';
@@ -4394,8 +4425,8 @@ function cmdPrompt(args) {
     const profileLineEn = fm.tool_profile === 'readonly' ? `[Tool Profile] tool_profile=readonly (Read-only: Prohibited from modifying production code)\n` : '';
     const convId = fm.conversation_id || getSessionId();
     const promptId = convId || id;
-    const initiatorLineZh = `[发起角色] [${fromRole}]（${fromLane}）\n`;
-    const initiatorLineEn = `[Initiator] [${fromRole}] (${fromLane})\n`;
+    const initiatorLineZh = `[发起角色] [${fromRole}]\n`;
+    const initiatorLineEn = `[Initiator] [${fromRole}]\n`;
     const isAuditLane = (toLane === 'audit');
     const roleAnchorZh = isAuditLane ? `[角色锚定] 本会话即为独立审计沙箱，请直接作为审计执行员进行独立测试与核验（切勿触发派单逻辑）\n` : '';
     const roleAnchorEn = isAuditLane ? `[Role Anchor] This session is an isolated audit sandbox. Act directly as the audit verifier to execute and verify tests (do not trigger dispatch/forwarding logic).\n` : '';
@@ -4424,7 +4455,7 @@ function cmdPrompt(args) {
     if (isZh) {
       console.log(`📋 仓内交接 (${id}) · workspace=${ws}:`);
       console.log(`   主题: ${cleanTitle}`);
-      console.log(`\n## 交接提示词\n`);
+      console.log(`\n## Baton Pass Prompt\n`);
       console.log(`> 直接复制下方提示词，发送给接收方 Agent 接单：\n`);
       console.log(`\`\`\`text`);
       console.log(chosenPromptText);
@@ -4506,7 +4537,7 @@ function cmdPrompt(args) {
     process.exit(3);
   }
 
-  const targetLabel = pTarget ? (TARGET_LABELS[pTarget] || pTarget) : (isZh ? '依赖方' : 'dependency');
+  const targetLabel = pTarget || (isZh ? 'dependency' : 'dependency');
   const cleanTitle = sanitizeTaskTopic(title);
   const round = Number(readFM(content)?.round || 1);
   const roundLineZh = round > 1 ? `[任务轮次] Round ${round}（第 ${round} 轮复审）\n` : '';
@@ -4526,7 +4557,7 @@ function cmdPrompt(args) {
   if (isZh) {
     console.log(`📋 跨仓交接 (${id}) · target=${pTarget || 'unknown'}:`);
     console.log(`   主题: ${cleanTitle}`);
-    console.log(`\n## 交接提示词\n`);
+    console.log(`\n## Baton Pass Prompt\n`);
     console.log(`> 直接复制下方提示词，发送给接收方 Agent 接单：\n`);
     console.log(`\`\`\`text`);
     console.log(chosenPromptText);
