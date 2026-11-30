@@ -15,7 +15,71 @@ export class McpServer {
     this.version = options.version || '0.1.0';
     this.tools = new Map();
     this.tasks = new Map(); // task_id -> task_meta
+    this.skills = new Map(); // skill_name -> skill_meta
+    this.elicitations = new Map(); // elicitation_id -> state
     this.initialized = false;
+  }
+
+  /**
+   * 创建一个交互式确认请求 (Elicitation)
+   * @param {string} title
+   * @param {string} message
+   * @param {object} formSchema
+   * @returns {string} elicitationId
+   */
+  createElicitation(title, message, formSchema = {}) {
+    const id = `elicit_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    this.elicitations.set(id, {
+      id,
+      title,
+      message,
+      formSchema,
+      status: 'pending', // pending, confirmed, rejected, cancelled
+      response: null,
+      createdAt: new Date().toISOString(),
+    });
+    return id;
+  }
+
+  getElicitation(id) {
+    return this.elicitations.get(id) || null;
+  }
+
+  resolveElicitation(id, status, responseData = {}) {
+    const item = this.elicitations.get(id);
+    if (!item) return false;
+    item.status = status;
+    item.response = responseData;
+    item.resolvedAt = new Date().toISOString();
+    return true;
+  }
+
+  /**
+   * 注册一个 MCP 动态技能 (Skills over MCP)
+   * @param {string} name
+   * @param {string} description
+   * @param {string} content
+   * @param {object} metadata
+   */
+  registerSkill(name, description, content, metadata = {}) {
+    this.skills.set(name, {
+      name,
+      description,
+      content,
+      metadata,
+    });
+  }
+
+  getSkill(name) {
+    return this.skills.get(name) || null;
+  }
+
+  listSkills() {
+    return Array.from(this.skills.values()).map(({ name, description, metadata }) => ({
+      name,
+      description,
+      metadata,
+    }));
   }
 
   /**
@@ -83,6 +147,8 @@ export class McpServer {
             capabilities: {
               tools: { listChanged: false },
               tasks: { list: true, cancel: true },
+              skills: { list: true },
+              elicitation: { form: true },
             },
             serverInfo: {
               name: this.name,
@@ -170,6 +236,39 @@ export class McpServer {
           task.status = 'cancelled';
           task.updatedAt = new Date().toISOString();
           return createResponse(id, { task });
+        }
+
+        case 'skills/list': {
+          return createResponse(id, { skills: this.listSkills() });
+        }
+
+        case 'skills/get': {
+          const skillName = params?.name || params?.skill;
+          const skill = this.getSkill(skillName);
+          if (!skill) {
+            return createError(id, ErrorCodes.InvalidParams, `Skill not found: ${skillName}`);
+          }
+          return createResponse(id, { skill });
+        }
+
+        case 'elicitation/get': {
+          const elicitId = params?.id || params?.elicitationId;
+          const item = this.getElicitation(elicitId);
+          if (!item) {
+            return createError(id, ErrorCodes.InvalidParams, `Elicitation not found: ${elicitId}`);
+          }
+          return createResponse(id, { elicitation: item });
+        }
+
+        case 'elicitation/respond': {
+          const elicitId = params?.id || params?.elicitationId;
+          const status = params?.status || 'confirmed'; // confirmed, rejected, cancelled
+          const data = params?.data || {};
+          const ok = this.resolveElicitation(elicitId, status, data);
+          if (!ok) {
+            return createError(id, ErrorCodes.InvalidParams, `Elicitation not found: ${elicitId}`);
+          }
+          return createResponse(id, { success: true, elicitation: this.getElicitation(elicitId) });
         }
 
         default: {

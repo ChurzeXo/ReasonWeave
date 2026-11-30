@@ -2,6 +2,22 @@
 
 All notable changes to this unit will be documented in this file.
 
+## [0.2.0] - 2026-11-30
+
+### Added
+- **MCP 2.0 全能力双桥演进 (Phase 2 & Phase 3 · ADR-0021)**:
+  - **Skills over MCP (Phase 2A)**:
+    - 动态解析并暴露 `units/skills/catalog` 4 套官方原子技能（TDD, Debug, Verification, Brainstorming）；
+    - 实现原生 `skills/list` 与 `skills/get` 原语，以及兼容工具 `reasonweave_skills_list`、`reasonweave_skills_get`；
+  - **Gate Bridge (Phase 2B · Elicitation 门禁)**:
+    - 实现 MCP Elicitation 协议级交互拦截与表单 Schema；
+    - 为工单闭环（`gate_baton_accept`）、驳回（`gate_baton_reject`）与孤儿清理（`gate_orphan_clean`）挂载交互确认门禁；
+  - **Evidence Bridge (Phase 3A · 客观证据直传)**:
+    - 支持大测试日志、SAST 报告直传挂载工具 `evidence_attach`，计算 SHA-256 哈希凭据并落盘；
+    - 提供轻量切片检索工具 `evidence_query`，避免原始大文件挤占对话上下文；
+  - **Backlog Bridge (Phase 3B · 待办批量拍板)**:
+    - 引入 `backlog_list` 与 `backlog_triage` MCP 工具，支持通过 Elicitation 表单进行批量采纳、延后、废弃或转工单。
+
 ## [0.1.0] - 2026-11-30
 
 ### Added

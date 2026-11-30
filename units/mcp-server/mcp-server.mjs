@@ -5,6 +5,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { McpServer } from './src/core/server.mjs';
 import { registerTaskBridge } from './src/bridges/task-bridge.mjs';
+import { registerSkillsBridge } from './src/bridges/skills-bridge.mjs';
+import { registerGateBridge } from './src/bridges/gate-bridge.mjs';
+import { registerEvidenceBridge } from './src/bridges/evidence-bridge.mjs';
+import { registerBacklogBridge } from './src/bridges/backlog-bridge.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -30,6 +34,18 @@ export function createReasonWeaveMcpServer(options = {}) {
 
   // 挂载 Task Bridge (Baton 工单生命周期)
   registerTaskBridge(server, options);
+
+  // 挂载 Skills Bridge (微观工程技能按需切片动态下发)
+  registerSkillsBridge(server, options);
+
+  // 挂载 Gate Bridge (Elicitation 协议级高危动作确认门禁)
+  registerGateBridge(server, options);
+
+  // 挂载 Evidence Bridge (客观证据大文件直传与切片提取)
+  registerEvidenceBridge(server, options);
+
+  // 挂载 Backlog Bridge (待办捕获与交互式批量拍板)
+  registerBacklogBridge(server, options);
 
   return server;
 }
@@ -87,7 +103,14 @@ async function main() {
     for (const [name, tool] of server.tools.entries()) {
       console.log(`  • ${name}: ${tool.description}`);
     }
-    console.log(`\n  已注册能力: Tools (9 项), Tasks (原生支持)\n`);
+    console.log(`\n  已注册能力: Tools (${server.tools.size} 项), Tasks (原生支持), Skills (${server.skills.size} 项), Elicitation (协议确认门禁)\n`);
+    if (server.skills.size > 0) {
+      console.log(`  📚 动态微观技能清单 (Skills over MCP):`);
+      for (const [sname, s] of server.skills.entries()) {
+        console.log(`    - ${sname}: ${s.description.slice(0, 50)}...`);
+      }
+      console.log('');
+    }
     process.exit(0);
   }
 
