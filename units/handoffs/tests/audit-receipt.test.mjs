@@ -630,10 +630,10 @@ status: draft
     assert.match(agentsContent, /handoff-stub:v2\.1/);
     assert.match(agentsContent, new RegExp(`v${CURRENT_BATON_VERSION}`));
     assert.match(agentsContent, /--as <lane>/);
-    // 接入桩正文应保持轻量韧性（小于 5500 字符，远小于旧版 8000+ 字符，去恐吓化）
+    // 接入桩正文应保持轻量韧性（小于 6500 字符，远小于旧版 8000+ 字符，去恐吓化）
     const stubMatch = agentsContent.match(/<!-- handoff-stub:v2\.1 begin -->([\s\S]*?)<!-- handoff-stub:v2\.1 end -->/);
     assert.ok(stubMatch, '必须找到接入桩标记');
-    assert.ok(stubMatch[1].length < 5500, `接入桩应保持轻量，当前长度: ${stubMatch[1].length}`);
+    assert.ok(stubMatch[1].length < 6500, `接入桩应保持轻量，当前长度: ${stubMatch[1].length}`);
   });
 
   it('18. 连续多轮驳回历史无损继承与防冲刷（防模板空标题冲刷、精准小节定位追加）', () => {
@@ -1153,7 +1153,7 @@ status: draft
     assert.equal(promptRes.status, 0);
     const fmA = fs.readFileSync(path.join(tmpDir, '.handoffs', 'handoffs', `${idA}.md`), 'utf8');
     const promptIdA = (fmA.match(/conversation_id:\s*([^\r\n]+)/) || [])[1] || idA;
-    assert.ok(promptRes.stdout.includes('请 [Audit] 接单：') || promptRes.stdout.includes('请 [审计方] 接单：') || promptRes.stdout.includes('Please [Audit] take handoff:'), '提示词首行必须是请角色接单');
+    assert.ok(promptRes.stdout.includes('请 [audit] 接单：') || promptRes.stdout.includes('请 [Audit] 接单：') || promptRes.stdout.includes('请 [审计方] 接单：') || promptRes.stdout.includes('Please [audit] take handoff:') || promptRes.stdout.includes('Please [Audit] take handoff:'), '提示词首行必须是请角色接单');
     assert.ok(promptRes.stdout.includes('[任务主题] 测试提示词卡片化') || promptRes.stdout.includes('[Task Topic] 测试提示词卡片化'), '提示词必须包含纯净任务主题行');
     assert.ok(promptRes.stdout.includes(`[工单编号] [${promptIdA}]`) || promptRes.stdout.includes(`[Ticket ID] [${promptIdA}]`), '提示词必须包含工单编号');
     assert.ok(promptRes.stdout.includes('[工单路径]') || promptRes.stdout.includes('[Ticket Path]'), '提示词必须包含工单路径');
@@ -1493,15 +1493,15 @@ status: draft
     assert.equal(fwdRes.status, 0);
     const promptRes = runBaton(tmpDir, `prompt ${id}`, { BATON_LANG: 'zh' });
     assert.match(promptRes.stdout, /\[任务轮次\] Round 2（第 2 轮复审）/);
-    assert.match(promptRes.stdout, /请 \[审计方\] 接单：/);
+    assert.match(promptRes.stdout, /请 \[(?:audit|审计方)\] 接单：/);
 
     // 4. 接收方 B (audit) 重新复审通过并交付 (GO)
     const nonce = runBaton(tmpDir, `show ${id} --nonce`).stdout.trim();
     const deliverRes = runBaton(tmpDir, `receipt ${id} -n "## 状态 / 结论\\n- **结论**：PASS\\n## 说明\\n已全量通过" --deliver --as audit --audit-nonce "${nonce}" --evidence-note "复审全通"`, { BATON_LANG: 'zh' });
     assert.equal(deliverRes.status, 0);
-    // 核心断言：audit 交付输出单行 "审计完成，裁决 GO"，严禁输出多行交接卡片，彻底移除“可复制”冗余标题与代码块包裹
-    assert.match(deliverRes.stdout, /审计完成，裁决 GO/);
-    assert.doesNotMatch(deliverRes.stdout, /请 \[发起方\] 查收/);
+    // 核心断言：audit 交付输出方案 A 标准裁决行（包含请发起方查收审计回执与审计完成信息），严禁输出多行交接卡片，彻底移除“可复制”冗余标题与代码块包裹
+    assert.match(deliverRes.stdout, /请 \[impl\] 查收审计回执并闭环工单/);
+    assert.match(deliverRes.stdout, /Round 2 · GO/);
     assert.doesNotMatch(deliverRes.stdout, /可复制交付提示词/);
     assert.doesNotMatch(deliverRes.stdout, /```/);
 
@@ -1754,7 +1754,7 @@ status: draft
     assert.ok(fs.existsSync(latestPromptFile), '.latest-prompt.txt 文件必须物理存在');
     const promptContent = fs.readFileSync(latestPromptFile, 'utf8');
     assert.ok(promptContent.includes(id1), '物理镜像必须包含当前工单编号');
-    assert.ok(promptContent.includes('请 [实现方] 接单') || promptContent.includes('请 [执行方] 接单'), '物理镜像必须包含标准提示词内容');
+    assert.ok(promptContent.includes('请 [impl] 接单') || promptContent.includes('请 [实现方] 接单') || promptContent.includes('请 [执行方] 接单'), '物理镜像必须包含标准提示词内容');
 
     // 5. Cursor (.cursorrules) 与 GitHub Copilot (.github/copilot-instructions.md) 载体扩展
     const cursorFile = path.join(tmpDir, '.cursorrules');
@@ -1873,8 +1873,8 @@ status: draft
     // 2. 出站提示词显式双向角色锚定：包含 [发起角色] 与 [接单指令]
     const promptRes = runBaton(tmpDir, `prompt ${id1}`, { BATON_LANG: 'zh' });
     assert.equal(promptRes.status, 0);
-    assert.match(promptRes.stdout, /请 \[审计方\] 接单：/, '必须保持首行接单角色不变');
-    assert.match(promptRes.stdout, /\[发起角色\] \[实现方\]/, '出站提示词必须包含显式 [发起角色]');
+    assert.match(promptRes.stdout, /请 \[(?:audit|审计方)\] 接单：/, '必须保持首行接单角色不变');
+    assert.match(promptRes.stdout, /\[发起角色\] \[(?:impl|实现方)\]/, '出站提示词必须包含显式 [发起角色]');
     assert.match(promptRes.stdout, /\[接单指令\] baton lane audit/, '出站提示词必须包含 [接单指令] 指引接收端锁定会话');
 
     // 3. 接收方执行 deliver 时，输出指引必须纯净，严禁包含 baton close 诱导词

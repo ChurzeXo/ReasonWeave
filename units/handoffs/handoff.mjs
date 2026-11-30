@@ -4001,8 +4001,10 @@ function cmdCheckIntra(args = []) {
       problems.push(`[交接] status=closed 但缺「验收记录」节（须经 handoff accept <id> -n "<结论>" 闭环）: ${f}`);
 
     // 状态流转硬门禁：防止回执方只写回执 Markdown 文件却漏跑 baton receipt / baton deliver 推进状态
+    // 注意：若工单处于驳回待整改状态（rejected_at 存在且 needs_change=true），回执记录的是驳回意见而非待交付成果，豁免此项检测。
     const rPath = path.join(R_DIR, `${id}-resp.md`);
-    if ((fm.status === 'draft' || fm.status === 'forwarded') && fs.existsSync(rPath)) {
+    const isUnderRejection = Boolean(fm.rejected_at && (fm.needs_change === true || fm.needs_change === 'true'));
+    if (!isUnderRejection && (fm.status === 'draft' || fm.status === 'forwarded') && fs.existsSync(rPath)) {
       try {
         const rRaw = fs.readFileSync(rPath, 'utf8');
         const rBody = stripFM(rRaw);
