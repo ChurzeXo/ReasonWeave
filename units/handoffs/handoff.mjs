@@ -124,6 +124,18 @@ const H_DIR = path.join(ROOT, 'handoffs');
 const R_DIR = path.join(ROOT, 'receipts');
 const STATUS_JS = path.join(SCRIPT_ROOT, 'handoff-status.mjs');
 
+const DEFAULT_REVIEWER_LANES = ['audit', 'arch', 'sec', 'redteam', 'reviewer'];
+const REVIEWER_LANES = new Set(
+  process.env.BATON_REVIEWER_LANES
+    ? process.env.BATON_REVIEWER_LANES.split(',').map(s => s.trim().toLowerCase()).filter(Boolean)
+    : (HUB_CONFIG && Array.isArray(HUB_CONFIG.reviewer_lanes) && HUB_CONFIG.reviewer_lanes.length
+        ? HUB_CONFIG.reviewer_lanes.map(s => String(s).trim().toLowerCase()).filter(Boolean)
+        : DEFAULT_REVIEWER_LANES)
+);
+function isReviewerLane(lane) {
+  return Boolean(lane && REVIEWER_LANES.has(String(lane).toLowerCase().trim()));
+}
+
 // ── 「先查状态」前置门禁（契约 v2.10）────────────────────────────────────────
 // 病根：提示词写了「动手前必先 handoff status」，但那只是自律，无机制。agent 新窗口
 // 直接对某 ID 跑 receipt/accept/reject 时，CLI 一律放行——「忘了先查状态」由此发生。
@@ -1427,26 +1439,27 @@ function assertRoleCommandAllowed(op, lane, ticketFm = null) {
   const l = lane.toLowerCase().trim();
   const isZh = detectLang() === 'zh';
 
-  const fromLanes = ticketFm?.from_lane ? String(ticketFm.from_lane).toLowerCase().split(/[,/]/).map(s => s.trim()) : [];
+  const fromLanes = ticketFm?.from_lane ? String(ticketFm.from_lane).toLowerCase().split(/[,/]/).map(s => s.trim()).filter(Boolean) : [];
   const toLane = String(ticketFm?.to_lane || ticketFm?.target || '').toLowerCase().trim();
   const isInitiator = fromLanes.includes(l) || (!toLane && l !== 'audit');
+  const isDesignatedReviewer = Boolean(ticketFm && toLane && l === toLane && isReviewerLane(l) && !isInitiator);
 
   let roleCategory = 'executor';
   if (isInitiator) {
     roleCategory = 'initiator';
-  } else if (l === 'audit') {
+  } else if (l === 'audit' || isDesignatedReviewer) {
     roleCategory = 'audit';
   }
 
   const allowedActions = ROLE_ACTION_MATRIX[roleCategory] || ROLE_ACTION_MATRIX.executor;
   if (!allowedActions.has(op)) {
-    const roleTitleZh = roleCategory === 'initiator' ? '发起方' : (roleCategory === 'audit' ? '独立审计方' : '执行方');
-    const roleTitleEn = roleCategory === 'initiator' ? 'Initiator' : (roleCategory === 'audit' ? 'Auditor' : 'Executor');
+    const roleTitleZh = roleCategory === 'initiator' ? '发起方' : (roleCategory === 'audit' ? '独立审查方' : '执行方');
+    const roleTitleEn = roleCategory === 'initiator' ? 'Initiator' : (roleCategory === 'audit' ? 'Reviewer' : 'Executor');
     if (isZh) {
       console.error(`❌ [角色权限门禁拦截 (ROLE_ACTION_BLOCKED / ROLE_ACTION_VIOLATION)] 角色 [${l}]（${roleTitleZh}）法定权能无权执行动作 [baton ${op}]！`);
       console.error(`   👉 该角色法定可用动作仅限: ${[...allowedActions].map(a => `baton ${a}`).join(', ')}`);
-      if (l === 'audit' && !isInitiator) {
-        console.error(`   👉 audit 角色为独立审查方，其职责为签署回执 (baton receipt --deliver) 或驳回 (baton reject)，严禁执行闭环 (baton ${op})！`);
+      if (roleCategory === 'audit' && !isInitiator) {
+        console.error(`   👉 ${l} 角色为独立审查方，其职责为签署回执 (baton receipt --deliver) 或驳回 (baton reject)，严禁执行闭环 (baton ${op})！`);
       } else if ((op === 'accept' || op === 'close') && !isInitiator) {
         console.error(`   👉 终态验收闭环（accept/close）是发起方的专属特权，执行方禁止自审自闭环（严禁自审自闭环 / ANTI_SELF_CLOSE_BLOCKED）。`);
       } else if ((op === 'receipt' || op === 'deliver') && isInitiator) {
@@ -1455,8 +1468,8 @@ function assertRoleCommandAllowed(op, lane, ticketFm = null) {
     } else {
       console.error(`❌ [Role Action Blocked (ROLE_ACTION_BLOCKED / ROLE_ACTION_VIOLATION)] Role [${l}] (${roleTitleEn}) is not permitted to execute action [baton ${op}]!`);
       console.error(`   👉 Allowed actions for this role: ${[...allowedActions].map(a => `baton ${a}`).join(', ')}`);
-      if (l === 'audit' && !isInitiator) {
-        console.error(`   👉 'audit' role is a reviewer: only allowed to submit receipt or reject, strictly prohibited from closing tickets (baton ${op})!`);
+      if (roleCategory === 'audit' && !isInitiator) {
+        console.error(`   👉 '${l}' role is a reviewer: only allowed to submit receipt or reject, strictly prohibited from closing tickets (baton ${op})!`);
       } else if ((op === 'accept' || op === 'close') && !isInitiator) {
         console.error(`   👉 Ticket closure (accept/close) is reserved for the initiator; assignees cannot close their own tickets (执行方禁止自审自闭环 / ANTI_SELF_CLOSE_BLOCKED).`);
       } else if ((op === 'receipt' || op === 'deliver') && isInitiator) {
@@ -1466,29 +1479,27 @@ function assertRoleCommandAllowed(op, lane, ticketFm = null) {
     process.exit(1);
   }
 
-  // 1. audit 角色的硬性白名单约束：
-  // audit 角色作为接收/审查方时，其职责为签署回执（receipt）或驳回（reject）
+  // 1. 独立审查方（audit / reviewer_lanes）的硬性白名单约束：
+  // 审查方作为接收/审查方时，其职责为签署回执（receipt）或驳回（reject）
   // 严禁执行 accept/close（不可自审自闭环）、forward（不可替发起方派发）、reopen
-  if (l === 'audit') {
-    if (!isInitiator) {
-      if (op === 'accept' || op === 'close') {
-        console.error(isZh
-          ? `❌ [角色权限门禁拦截 (ROLE_ACTION_BLOCKED)] audit 角色为独立审查方，其职责为签署回执 (baton receipt --deliver) 或驳回 (baton reject)，严禁执行闭环 (baton ${op})！\n   👉 终态验收闭环必须由发起方 (from_lane) 独立实测后执行。`
-          : `❌ [Role Action Blocked (ROLE_ACTION_BLOCKED)] 'audit' role is a reviewer: only allowed to submit receipt or reject, strictly prohibited from closing tickets (baton ${op})!\n   👉 Final acceptance must be verified and closed by the initiator (from_lane).`);
-        process.exit(1);
-      }
-      if (op === 'forward') {
-        console.error(isZh
-          ? `❌ [角色权限门禁拦截 (ROLE_ACTION_BLOCKED)] audit 角色为入站审查方，严禁重新 forward 本工单！\n   👉 交付请使用: baton receipt <id> --deliver，退回请使用: baton reject <id>`
-          : `❌ [Role Action Blocked (ROLE_ACTION_BLOCKED)] 'audit' role is an inbound reviewer: prohibited from forwarding tickets!\n   👉 To deliver use: baton receipt <id> --deliver; to return use: baton reject <id>`);
-        process.exit(1);
-      }
-      if (op === 'reopen') {
-        console.error(isZh
-          ? `❌ [角色权限门禁拦截 (ROLE_ACTION_BLOCKED)] audit 角色严禁执行 reopen。工单重开仅限发起方执行。`
-          : `❌ [Role Action Blocked (ROLE_ACTION_BLOCKED)] 'audit' role is prohibited from reopening tickets.`);
-        process.exit(1);
-      }
+  if (roleCategory === 'audit' && !isInitiator) {
+    if (op === 'accept' || op === 'close') {
+      console.error(isZh
+        ? `❌ [角色权限门禁拦截 (ROLE_ACTION_BLOCKED)] ${l} 角色为独立审查方，其职责为签署回执 (baton receipt --deliver) 或驳回 (baton reject)，严禁执行闭环 (baton ${op})！\n   👉 终态验收闭环必须由发起方 (from_lane) 独立实测后执行。`
+        : `❌ [Role Action Blocked (ROLE_ACTION_BLOCKED)] '${l}' role is a reviewer: only allowed to submit receipt or reject, strictly prohibited from closing tickets (baton ${op})!\n   👉 Final acceptance must be verified and closed by the initiator (from_lane).`);
+      process.exit(1);
+    }
+    if (op === 'forward') {
+      console.error(isZh
+        ? `❌ [角色权限门禁拦截 (ROLE_ACTION_BLOCKED)] ${l} 角色为入站审查方，严禁重新 forward 本工单！\n   👉 交付请使用: baton receipt <id> --deliver，退回请使用: baton reject <id>`
+        : `❌ [Role Action Blocked (ROLE_ACTION_BLOCKED)] '${l}' role is an inbound reviewer: prohibited from forwarding tickets!\n   👉 To deliver use: baton receipt <id> --deliver; to return use: baton reject <id>`);
+      process.exit(1);
+    }
+    if (op === 'reopen') {
+      console.error(isZh
+        ? `❌ [角色权限门禁拦截 (ROLE_ACTION_BLOCKED)] ${l} 角色严禁执行 reopen。工单重开仅限发起方执行。`
+        : `❌ [Role Action Blocked (ROLE_ACTION_BLOCKED)] '${l}' role is prohibited from reopening tickets.`);
+      process.exit(1);
     }
   }
 
@@ -1508,19 +1519,28 @@ function assertRoleCommandAllowed(op, lane, ticketFm = null) {
 }
 
 /** 动态角色权能横幅输出（Context Re-anchoring · ADR-0019 / 借鉴 MetaGPT Prefix 与 RoleFix） */
-function printRoleCapabilityBanner(lane, boundTicket = null, boundRound = 1) {
+function printRoleCapabilityBanner(lane, boundTicket = null, boundRound = 1, ticketFm = null) {
   if (!lane) return;
   const l = lane.toLowerCase().trim();
   const isZh = detectLang() === 'zh';
   const roleTitle = resolveLaneRole(l) || l;
-  const isAudit = l === 'audit';
-  const isInitiator = ['coordinator', 'arch', 'lead', 'product'].includes(l);
+
+  let isAudit = l === 'audit';
+  let isInitiator = ['coordinator', 'arch', 'lead', 'product'].includes(l);
+
+  if (ticketFm) {
+    const fromLanes = ticketFm.from_lane ? String(ticketFm.from_lane).toLowerCase().split(/[,/]/).map(s => s.trim()).filter(Boolean) : [];
+    const toLane = String(ticketFm.to_lane || ticketFm.target || '').toLowerCase().trim();
+    isInitiator = fromLanes.includes(l);
+    isAudit = !isInitiator && (l === 'audit' || (toLane && l === toLane && isReviewerLane(l)));
+  }
+
   const ticketStr = boundTicket ? (isZh ? ` | 绑定工单: ${boundTicket} (Round ${boundRound || 1})` : ` | Bound Ticket: ${boundTicket} (Round ${boundRound || 1})`) : '';
 
   if (isZh) {
     const allowed = isInitiator
       ? 'baton new / forward / wait / prompt / accept / close / reopen / status'
-      : (isAudit ? 'baton receipt (--deliver) / reject / nonce / status' : 'baton receipt (--deliver) / status / check');
+      : (isAudit ? (l === 'audit' ? 'baton receipt (--deliver) / reject / nonce / status' : 'baton receipt (--deliver) / reject / status') : 'baton receipt (--deliver) / status / check');
     const prohibited = isInitiator
       ? '无（发起方主管全生命周期调度）'
       : (isAudit ? 'baton accept / close (禁止自审自结) / forward / prompt' : 'baton accept / close (禁止越权关单) / forward / prompt');
@@ -1530,7 +1550,7 @@ function printRoleCapabilityBanner(lane, boundTicket = null, boundRound = 1) {
   } else {
     const allowed = isInitiator
       ? 'baton new / forward / wait / prompt / accept / close / reopen / status'
-      : (isAudit ? 'baton receipt (--deliver) / reject / nonce / status' : 'baton receipt (--deliver) / status / check');
+      : (isAudit ? (l === 'audit' ? 'baton receipt (--deliver) / reject / nonce / status' : 'baton receipt (--deliver) / reject / status') : 'baton receipt (--deliver) / status / check');
     const prohibited = isInitiator
       ? 'None (Initiator manages lifecycle)'
       : (isAudit ? 'baton accept / close (No self-closing) / forward / prompt' : 'baton accept / close (Assignee cannot close) / forward / prompt');
@@ -2252,21 +2272,21 @@ function cmdReject(args) {
             console.error(`❌ 越界驳回：未声明执行身份。请使用 --as <lane> 声明身份，或声明 export HANDOFF_LANE=<lane> 后执行。`);
             process.exit(1);
           }
-        } else if (st === 'forwarded' && toLaneRaw === 'audit') {
-          cur = 'audit';
+        } else if (st === 'forwarded' && toLaneRaw && isReviewerLane(toLaneRaw) && !fromLanes.includes(toLaneRaw)) {
+          cur = toLaneRaw;
           const isZh = detectLang() === 'zh';
           console.log(isZh
-            ? `ℹ️ [智能推导执行身份] 未声明 --as，当前处于审计前置核验阶段，自动绑定审计方身份: --as audit`
-            : `ℹ️ [Auto Identity] Inferred rejector role: --as audit`);
+            ? `ℹ️ [智能推导执行身份] 未声明 --as，当前处于审查前置核验阶段，自动绑定审查方身份: --as ${cur}`
+            : `ℹ️ [Auto Identity] Inferred reviewer role: --as ${cur}`);
         } else {
           console.error(`❌ 越界驳回：未声明执行身份。请使用 --as <lane>（如 --as ${fromLaneRaw || toLaneRaw}）声明身份，或声明 export HANDOFF_LANE=${fromLaneRaw || toLaneRaw} 后执行。`);
           process.exit(1);
         }
       }
       isFromLane = fromLanes.includes(cur);
-      isAuditor = (cur === toLaneRaw && toLaneRaw === 'audit');
+      isAuditor = (cur === toLaneRaw && isReviewerLane(toLaneRaw) && !isFromLane);
       if (!isFromLane && !isAuditor) {
-        console.error(`❌ 越界驳回：当前执行身份 lane=${cur} 既非发起方 from_lane=${fromLaneRaw}，亦非审计方 to_lane=${toLaneRaw}。驳回仅允许由发起方或审计方执行（普通执行方受阻请通过 baton receipt 登记受阻回执交由发起方协调）。`);
+        console.error(`❌ 越界驳回：当前执行身份 lane=${cur} 既非发起方 from_lane=${fromLaneRaw}，亦非授权审查方 to_lane=${toLaneRaw}。驳回仅允许由发起方或审查方（${[...REVIEWER_LANES].join('/')}）执行（普通执行方受阻请通过 baton receipt 登记受阻回执交由发起方协调）。`);
         process.exit(1);
       }
     } else {
@@ -3543,7 +3563,7 @@ function cmdShow(args) {
   const asLane = flagValue(args, '--as') || flagValue(args, '--by');
   const curLane = resolveExecutionLane(asLane, { fromLane: fm?.from_lane, toLane: fm?.to_lane, op: 'show', ticketId: id });
   if (curLane && !args.includes('--json')) {
-    printRoleCapabilityBanner(curLane, id, fm?.round || 1);
+    printRoleCapabilityBanner(curLane, id, fm?.round || 1, fm);
   }
   const body = stripFM(raw);
   console.log(`# ${id}`);
@@ -3651,7 +3671,7 @@ const STUB_BODY_ZH = `### Agent Baton (Handoff) 接入桩（轻量韧性版 · �
 3. **交付或退回（实测为唯一准绳 · 必须调用 CLI 推进状态 · 必须写成 Markdown）**：
    - **格式铁律**：无论是开单还是回执，必须严格使用标准 Markdown 格式（.md），严禁写成无结构的纯文本（.txt）！
    - **实测通过**：严格遵循 \`$(lab path handoffs)/RESPONSE-TEMPLATE.md\` 骨架撰写回执（包含状态/结论锚节与明确结论）→ 运行 \`baton receipt <id> -n "<正文>" --deliver --as <本方 lane> --evidence-paths "<路径>"\`（审计工单附 \`--audit-nonce "<nonce>"\` 或同工作区授权下使用 \`--auto-nonce\` 自动绑定最新令牌；红队用例严格遵循 NO_DISPATCH / NO_COMPLETE / COMPLETE 三态标准；**严禁只写 Markdown 文件不翻状态**，必须通过 CLI 推进工单状态至 delivered！）。
-   - **实测未过（NO-GO/受阻）**：审计方享有安全下车通道，运行 \`baton reject <id> -n "<理由/差异在哪>" --as audit\` 退回整改；普通执行方若受阻/缺失条件，登记受阻回执 \`baton receipt <id> -n "<缺失条件/受阻理由>" --evidence-note "<说明>" --as <本方 lane>\` 由发起方核实并处理。
+   - **实测未过（NO-GO/受阻）**：审计方/授权审查方（如 \`audit\` / \`arch\` / \`sec\` 等）享有安全下车通道，运行 \`baton reject <id> -n "<理由/差异在哪>" --as <本方 lane>\` 退回整改；普通执行方若受阻/缺失条件，登记受阻回执 \`baton receipt <id> -n "<缺失条件/受阻理由>" --evidence-note "<说明>" --as <本方 lane>\` 由发起方核实并处理。
 4. **收尾自检**：运行 \`baton check [id]\`（若有数据漂移可加 \`--fix\` 自动修复）。
 5. **入站回复收尾（简洁单行裁决 · 严禁角色漂移 · 方案 A 权威标准）**：接收方受 CLI 物理权限白名单锁定，硬拦截 close/forward/prompt；接收方必须严格保持本方执行/审计角色，严禁切换为发起方角色；**严禁反向输出 \`## Baton Pass Prompt\` 卡片或调用 \`baton close\` 越权闭环**；最终回复人类的最末尾仅输出单行纯文本（无需标题，无需代码块，严禁多行出站卡片）：
    - 审计驳回：\`请 [<目标角色>] 按驳回记录修订并重新交付 [<工单编号>]：<回执路径>（Round <轮次> · NO-GO · <一句话驳回原因>）\`

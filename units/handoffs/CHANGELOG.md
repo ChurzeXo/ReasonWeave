@@ -6,6 +6,11 @@
 
 ---
 
+> **v2.46.0 里程碑（2026-12-01 · 可配置审查角色权能 `reviewer_lanes` · 解除 `from: impl -> to: arch` NO-GO 死锁 · 动 STUB_BODY ⇒ 各载体须重跑 baton install）**：动因——消费仓反馈当工单流向为 `from_lane: impl` $\to$ `to_lane: arch` 且架构复核给出 `NO-GO` 时，由于硬编码仅允许 `to_lane === 'audit'` 驳回，导致 `arch` 无法退回整改：
+> 1. **可配置审查角色列表（`reviewer_lanes`）**：支持在 `.handoff-hub.json` 配置 `reviewer_lanes` 或环境变量 `BATON_REVIEWER_LANES`（默认 `['audit', 'arch', 'sec', 'redteam', 'reviewer']`）；当接收方属于审查角色且非发起方时，赋予 `reject` 驳回权，同时严禁执行 `accept`/`close`/`forward`/`reopen`；
+> 2. **全链路对称适配**：同步升级 `ROLE_ACTION_MATRIX`、`cmdReject`、`cmdShow` 权能横幅及 `handoff-status.mjs` 驳回归属推算；
+> 3. **回归测试与载体同步**：在 `tests/role-action-affinity.test.mjs` 新增回归测试，全载体接入桩同步升级至 v2.46.0。
+
 > **v2.45.0 里程碑（2026-11-30 · 出站提示词统一英文化与角色规范、回执状态流转硬门禁、发起方强制监听纪律 · 动 STUB_BODY ⇒ 各载体须重跑 baton install）**：动因——用户反馈与 Agent 实战规范加固：
 > 1. **转递提示词卡片与角色统一英文化（Baton Pass Prompt & Standard English Lane Roles）**：
 >    - 出站卡片标题统一为 `## Baton Pass Prompt`，无论中英文输出环境均保持一致，消除跨多客户端提示词识别歧义；

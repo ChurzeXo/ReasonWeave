@@ -262,4 +262,119 @@ describe('Baton ADR-0019: 声明式 Role-Action 权能矩阵与会话-工单互�
     assert.match(closeRes.stdout, /(?:已(?:审计)?闭环|closed)/i);
   });
 
+  test('Case 7: [v2.46.0] 审查角色（from: impl -> to: arch）允许 reject 退回并精准分流看板，严禁自审关单', () => {
+    const tmpDir = createTestRepo();
+    try {
+      const cfgPath = path.join(tmpDir, '.handoffs', '.handoff-hub.json');
+      const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+      cfg.lanes = ['impl', 'arch', 'audit'];
+      fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2));
+
+      const implSession = 'session-impl-rev-01';
+      const archSession = 'session-arch-rev-02';
+
+      // 1. impl 发起工单给 arch 复核
+      const newRes = runBaton(tmpDir, 'new arch task "请求架构复核 API 变更" --from impl', {
+        BATON_SESSION_ID: implSession,
+      });
+      assert.equal(newRes.status, 0, newRes.stderr);
+      const id = extractTicketId(newRes.stdout);
+      assert.ok(id);
+
+      const fwdRes = runBaton(tmpDir, `forward ${id} --no-wait --as impl`, {
+        BATON_SESSION_ID: implSession,
+      });
+      assert.equal(fwdRes.status, 0, fwdRes.stderr);
+
+      // 2. arch 查看工单，Banner 必须识别其为审查方且禁止 close
+      const showRes = runBaton(tmpDir, `show ${id} --as arch`, {
+        BATON_SESSION_ID: archSession,
+        BATON_LANG: 'zh',
+      });
+      assert.equal(showRes.status, 0, showRes.stderr);
+      assert.match(showRes.stdout, /reject/);
+      assert.match(showRes.stdout, /accept \/ close/);
+
+      // 3. arch 尝试越权 close 必须硬拦截
+      const illegalClose = runBaton(tmpDir, `close ${id} -n "擅自闭环" --as arch`, {
+        BATON_SESSION_ID: archSession,
+      });
+      assert.notEqual(illegalClose.status, 0);
+      assert.match(illegalClose.stderr, /(?:ROLE_ACTION_BLOCKED|ANTI_SELF_CLOSE_BLOCKED)/);
+
+      // 4. arch 发现缺陷合法调用 reject 退回 impl
+      const rejectRes = runBaton(tmpDir, `reject ${id} -n "接口契约存在缺口，NO-GO" --as arch`, {
+        BATON_SESSION_ID: archSession,
+        BATON_LANG: 'zh',
+      });
+      assert.equal(rejectRes.status, 0, `arch 作为审查方应允许 reject: ${rejectRes.stderr}\n${rejectRes.stdout}`);
+      assert.match(rejectRes.stdout, /已驳回退回/);
+      assert.match(rejectRes.stdout, /请 \[impl\]/);
+
+      // 5. 状态看板双向精准分流
+      const implStatus = runBaton(tmpDir, 'status --as impl', {
+        BATON_SESSION_ID: implSession,
+        BATON_LANG: 'zh',
+      });
+      assert.match(implStatus.stdout, /收到驳回待整改（由 arch 驳回/);
+
+      const archStatus = runBaton(tmpDir, 'status --as arch', {
+        BATON_SESSION_ID: archSession,
+        BATON_LANG: 'zh',
+      });
+      assert.match(archStatus.stdout, /我方已驳回退回/);
+
+      // 6. 反向核验：当 from: arch -> to: impl 时，普通执行方 impl 依然严格禁止 reject
+      const revNewRes = runBaton(tmpDir, 'new impl task "常规实现任务" --from arch', {
+        BATON_SESSION_ID: 'session-arch-init-03',
+      });
+      const id2 = extractTicketId(revNewRes.stdout);
+      runBaton(tmpDir, `forward ${id2} --no-wait --as arch`, { BATON_SESSION_ID: 'session-arch-init-03' });
+      const implReject = runBaton(tmpDir, `reject ${id2} -n "拒接" --as impl`, {
+        BATON_SESSION_ID: 'session-impl-exec-04',
+      });
+      assert.notEqual(implReject.status, 0);
+      assert.match(implReject.stderr, /越界驳回|ROLE_ACTION_BLOCKED/);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  test('Case 8: [v2.46.0] 支持 .handoff-hub.json 自定义 reviewer_lanes 白名单覆写', () => {
+    const tmpDir = createTestRepo();
+    try {
+      const cfgPath = path.join(tmpDir, '.handoffs', '.handoff-hub.json');
+      const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+      cfg.lanes = ['impl', 'arch', 'qa-lead', 'audit'];
+      // 显式收窄为仅 audit 和 qa-lead 拥有审查驳回权
+      cfg.reviewer_lanes = ['audit', 'qa-lead'];
+      fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2));
+
+      // 1. 发给 arch（不在自定义 reviewer_lanes 中）不允许 reject
+      const r1 = runBaton(tmpDir, 'new arch task "测试自定义白名单排除" --from impl', {
+        BATON_SESSION_ID: 'sess-c8-1',
+      });
+      const id1 = extractTicketId(r1.stdout);
+      runBaton(tmpDir, `forward ${id1} --no-wait --as impl`, { BATON_SESSION_ID: 'sess-c8-1' });
+      const archRej = runBaton(tmpDir, `reject ${id1} -n "尝试驳回" --as arch`, {
+        BATON_SESSION_ID: 'sess-c8-2',
+      });
+      assert.notEqual(archRej.status, 0);
+      assert.match(archRej.stderr, /越界驳回|ROLE_ACTION_BLOCKED/);
+
+      // 2. 发给 qa-lead（在自定义 reviewer_lanes 中）允许 reject
+      const r2 = runBaton(tmpDir, 'new qa-lead task "测试自定义审查方放行" --from impl', {
+        BATON_SESSION_ID: 'sess-c8-3',
+      });
+      const id2 = extractTicketId(r2.stdout);
+      runBaton(tmpDir, `forward ${id2} --no-wait --as impl`, { BATON_SESSION_ID: 'sess-c8-3' });
+      const qaRej = runBaton(tmpDir, `reject ${id2} -n "QA 验收未通过" --as qa-lead`, {
+        BATON_SESSION_ID: 'sess-c8-4',
+      });
+      assert.equal(qaRej.status, 0, qaRej.stderr);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
 });

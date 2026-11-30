@@ -33,6 +33,24 @@ for (const a of process.argv) {
 const H_DIR = path.join(ROOT, 'handoffs');
 const R_DIR = path.join(ROOT, 'receipts');
 
+let hubCfg = null;
+try {
+  const cfgPath = path.join(ROOT, '.handoff-hub.json');
+  if (fs.existsSync(cfgPath)) hubCfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+} catch {}
+
+const DEFAULT_REVIEWER_LANES = ['audit', 'arch', 'sec', 'redteam', 'reviewer'];
+const REVIEWER_LANES = new Set(
+  process.env.BATON_REVIEWER_LANES
+    ? process.env.BATON_REVIEWER_LANES.split(',').map(s => s.trim().toLowerCase()).filter(Boolean)
+    : (hubCfg && Array.isArray(hubCfg.reviewer_lanes) && hubCfg.reviewer_lanes.length
+        ? hubCfg.reviewer_lanes.map(s => String(s).trim().toLowerCase()).filter(Boolean)
+        : DEFAULT_REVIEWER_LANES)
+);
+function isReviewerLane(lane) {
+  return Boolean(lane && REVIEWER_LANES.has(String(lane).toLowerCase().trim()));
+}
+
 // ── 审计日志流水追溯（支持精准回退驳回方归属 · ADR-0008）──────────────────────────
 const journalEventsMap = (() => {
   const map = new Map();
@@ -90,7 +108,7 @@ function getEffectiveRejection(r) {
   }
   // 3. 保底回退：若工单留有 rejected_at 但流水缺失（修复 ADR-0016 角色倒错）
   if (r.rejected_at) {
-    const inferredRejector = r.rejected_by || (r.to_lane === 'audit' ? r.to_lane : (r.from_lane || 'audit'));
+    const inferredRejector = r.rejected_by || (isReviewerLane(r.to_lane) && r.to_lane !== r.from_lane ? r.to_lane : (r.from_lane || 'audit'));
     return {
       rejected_by: String(inferredRejector).toLowerCase(),
       rejected_at: r.rejected_at,
@@ -103,11 +121,6 @@ function getEffectiveRejection(r) {
 // ── 依赖方视角（--for <target>，跨仓）／ --for <lane>（仓内）──
 // 依赖方 agent 用「我的待办」单一入口：只列 target===<target>（或 to_lane===<lane>）且未闭环的交接。
 // 是否计入 pending 见 isPendingFor：draft + forwarded 一律计入（v2.7 修正，不再按 target 区分）。
-let hubCfg = null;
-try {
-  const cfgPath = path.join(ROOT, '.handoff-hub.json');
-  if (fs.existsSync(cfgPath)) hubCfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
-} catch {}
 
 const VALID_TARGETS = new Set(
   hubCfg && Array.isArray(hubCfg.targets) && hubCfg.targets.length
