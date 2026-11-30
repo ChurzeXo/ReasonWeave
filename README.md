@@ -63,6 +63,7 @@ npm link
 | 🧹 `lab-orphan` | 全局死代码与孤儿资产清道夫、反未接线与反假接线三层治理门禁（S1–S3 求解器、L1/L2/L3 正交解耦、新增 `check-deps [--strict]` 孤儿依赖求解器与 `scan-secrets [--strict]` 零调用假凭证探针，v1.4.2） |
 | 🛡️ `spec-guard` / `drift-gate` | 架构规约与物理接线守卫（P3' 三元映射对账、三维热力表、ADR 机器信任根验签、约定阈值解耦，v2.2.1） |
 | ⚡ `lab-skills` / `skills` | 微观工程原子技能库与分发引擎（TDD、Systematic Debugging、先验后报、需求澄清，上下文零污染切片流水线，v0.1.0） |
+| 🔌 `rw-mcp` / `reasonweave-mcp` | MCP 2.0 智能体工程协议服务器（Dual-Bridge 架构：Task Bridge / Skills over MCP / Elicitation 交互门禁 / Evidence / Backlog 拍板，v0.2.0） |
 | 📐 `adr-init` | 架构决策记录 (ADR) 快速引导初始化 |
 
 ---
