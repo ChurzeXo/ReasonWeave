@@ -40,6 +40,7 @@ ReasonWeave CLI · v${LAB_VERSION} (AEF v1.0 · alias: lab, rw)
   lab orphan [cmd]            运行死代码与孤儿资产清道夫 (别名: lab lab-orphan)
   lab spec-guard [cmd]        架构规约与漂移守卫 CLI (别名: lab drift-gate)
   lab skills [cmd]            微观工程原子技能库与切片引擎 (别名: lab lab-skills)
+  lab mcp [cmd]               智能体工程协议服务器 (别名: lab rw-mcp)
   lab adr [cmd]               初始化项目架构决策记录 (别名: lab adr-init)
   lab preflight [cmd]         运行项目提交前置不变量探针
   lab migrate [dir]           将老项目中的硬编码路径 (~/Documents/lab/...) 一键迁移为动态规范
@@ -54,6 +55,7 @@ ReasonWeave CLI · v${LAB_VERSION} (AEF v1.0 · alias: lab, rw)
   baton-audit-runner          双盲审计独立进程自动重跑器
   lab-orphan                  死代码与孤儿资产清道夫 CLI
   lab-skills / skills         微观工程原子技能库与切片引擎
+  rw-mcp / mcp                智能体工程协议服务器 (MCP 2.0 Task Bridge)
   adr-init                    初始化项目架构决策记录 (ADR)
   spec-guard / drift-gate     架构规约与漂移守卫 CLI
 `);
@@ -281,6 +283,7 @@ function doctor() {
     { name: 'spec-guard (spec-guard)', path: path.join(UNITS_DIR, 'spec-guard', 'bin', 'spec-guard.mjs'), verArg: '--version' },
     { name: 'baton-worktree (worktree)', path: path.join(UNITS_DIR, 'worktree', 'worktree.mjs'), verArg: '--help' },
     { name: 'lab-skills (skills)', path: path.join(UNITS_DIR, 'skills', 'skills.mjs'), verArg: '--version' },
+    { name: 'rw-mcp (mcp-server)', path: path.join(UNITS_DIR, 'mcp-server', 'mcp-server.mjs'), verArg: '--version' },
     { name: 'review-gate scan.sh', path: path.join(UNITS_DIR, 'review-gate', 'templates', 'scan.sh') },
   ];
   for (const item of internalCli) {
@@ -885,6 +888,13 @@ switch (command) {
   case 'lab-skills': {
     const skillsBin = path.join(UNITS_DIR, 'skills', 'skills.mjs');
     forwardToBinary(skillsBin, args.slice(1));
+    break;
+  }
+  case 'mcp':
+  case 'rw-mcp':
+  case 'mcp-server': {
+    const mcpBin = path.join(UNITS_DIR, 'mcp-server', 'mcp-server.mjs');
+    forwardToBinary(mcpBin, args.slice(1));
     break;
   }
   case 'adr':

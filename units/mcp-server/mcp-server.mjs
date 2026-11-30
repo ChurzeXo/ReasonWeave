@@ -1,0 +1,110 @@
+#!/usr/bin/env node
+// mcp-server.mjs — units/mcp-server CLI & Stdio Server Entrance (ADR-0013 / ADR-0021)
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { McpServer } from './src/core/server.mjs';
+import { registerTaskBridge } from './src/bridges/task-bridge.mjs';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+// 动态读取版本事实源 (ADR-0013)
+export function getVersion() {
+  try {
+    const versionPath = path.join(__dirname, 'VERSION.md');
+    if (fs.existsSync(versionPath)) {
+      return fs.readFileSync(versionPath, 'utf8').trim();
+    }
+  } catch {}
+  return '0.1.0';
+}
+
+export function createReasonWeaveMcpServer(options = {}) {
+  const version = getVersion();
+  const server = new McpServer({
+    name: 'reasonweave-mcp-server',
+    version,
+    ...options,
+  });
+
+  // 挂载 Task Bridge (Baton 工单生命周期)
+  registerTaskBridge(server, options);
+
+  return server;
+}
+
+export function showHelp() {
+  const version = getVersion();
+  console.log(`
+ReasonWeave MCP Server CLI — 智能体工程协议服务器 (units/mcp-server v${version})
+
+用法:
+  rw-mcp [命令] [选项]
+  lab mcp [命令] [选项]
+
+命令:
+  start            在 stdio 上启动 MCP 2.0 服务端 (供 Claude Code, Antigravity, Cursor 等连接)
+  inspect          检查并打印当前挂载的所有 MCP 工具与输入 Schema
+  help, --help, -h 显示帮助信息
+  --version, -v    显示当前版本号
+
+选项:
+  --cwd <path>     显式指定工作区根目录 (默认 process.cwd())
+
+设计原则 (ADR-0021):
+  • CLI 为体，MCP 为翼: 底层工单与门禁恒基于本地 Git 与文件系统，保持单一事实源不变。
+  • Task Bridge: 工单生命周期原生映射为 MCP Tasks 协议，攻克跨宿主唤醒死锁。
+`);
+}
+
+async function main() {
+  const args = process.argv.slice(2);
+  const version = getVersion();
+
+  if (args.includes('--version') || args.includes('-v')) {
+    console.log(version);
+    process.exit(0);
+  }
+
+  if (args.length === 0 || args.includes('--help') || args.includes('-h') || args[0] === 'help') {
+    showHelp();
+    process.exit(0);
+  }
+
+  const cmd = args[0];
+
+  // 提取 --cwd
+  let customCwd = process.cwd();
+  const cwdIdx = args.indexOf('--cwd');
+  if (cwdIdx !== -1 && args[cwdIdx + 1]) {
+    customCwd = path.resolve(args[cwdIdx + 1]);
+  }
+
+  if (cmd === 'inspect') {
+    const server = createReasonWeaveMcpServer({ cwd: customCwd });
+    console.log(`\n🔍 ReasonWeave MCP Server (v${version}) 已注册工具:\n`);
+    for (const [name, tool] of server.tools.entries()) {
+      console.log(`  • ${name}: ${tool.description}`);
+    }
+    console.log(`\n  已注册能力: Tools (9 项), Tasks (原生支持)\n`);
+    process.exit(0);
+  }
+
+  if (cmd === 'start') {
+    const server = createReasonWeaveMcpServer({ cwd: customCwd });
+    server.listen(process.stdin, process.stdout);
+    return;
+  }
+
+  console.error(`未知命令: ${cmd}。运行 rw-mcp --help 查看帮助。`);
+  process.exit(1);
+}
+
+// 仅在作为主模块直接执行时运行 main()
+if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename)) {
+  main().catch((err) => {
+    console.error(`mcp-server 启动失败: ${err.message}`);
+    process.exit(1);
+  });
+}

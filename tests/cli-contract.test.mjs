@@ -68,6 +68,12 @@ const CLI_TARGETS = [
     expectedVersion: readSemVer(path.join(REPO_ROOT, 'units', 'skills', 'VERSION.md')),
     sourceFile: 'units/skills/VERSION.md',
   },
+  {
+    name: 'rw-mcp (units/mcp-server)',
+    binPath: path.join(REPO_ROOT, 'units', 'mcp-server', 'mcp-server.mjs'),
+    expectedVersion: readSemVer(path.join(REPO_ROOT, 'units', 'mcp-server', 'VERSION.md')),
+    sourceFile: 'units/mcp-server/VERSION.md',
+  },
 ];
 
 describe('全 CLI 对称契约与版本单一事实源（SSOT）门禁测试', () => {

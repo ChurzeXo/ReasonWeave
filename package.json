@@ -25,14 +25,16 @@
     "spec-guard": "units/spec-guard/bin/spec-guard.mjs",
     "drift-gate": "units/spec-guard/bin/spec-guard.mjs",
     "lab-skills": "units/skills/skills.mjs",
-    "skills": "units/skills/skills.mjs"
+    "skills": "units/skills/skills.mjs",
+    "rw-mcp": "units/mcp-server/mcp-server.mjs",
+    "reasonweave-mcp": "units/mcp-server/mcp-server.mjs"
   },
   "engines": {
     "node": ">=18.0.0"
   },
   "scripts": {
     "sync:consumers": "node scripts/sync-all-consumers.mjs",
-    "test": "node bin/lab.mjs doctor && node units/handoffs/handoff.mjs status && node units/worktree/worktree.mjs --help && node units/review-gate/clean-runner.mjs --help && node units/orphan/bin/lab-orphan.mjs test-solver && node --test units/orphan/tests/*.test.mjs && node --test units/spec-guard/tests/*.test.mjs && node --test units/handoffs/tests/*.test.mjs && node --test units/review-gate/tests/*.test.mjs && node --test units/worktree/tests/*.test.mjs && node --test units/skills/tests/*.test.mjs && node --test tests/*.test.mjs",
+    "test": "node bin/lab.mjs doctor && node units/handoffs/handoff.mjs status && node units/worktree/worktree.mjs --help && node units/review-gate/clean-runner.mjs --help && node units/orphan/bin/lab-orphan.mjs test-solver && node --test units/orphan/tests/*.test.mjs && node --test units/spec-guard/tests/*.test.mjs && node --test units/handoffs/tests/*.test.mjs && node --test units/review-gate/tests/*.test.mjs && node --test units/worktree/tests/*.test.mjs && node --test units/skills/tests/*.test.mjs && node --test units/mcp-server/tests/*.test.mjs && node --test tests/*.test.mjs",
     "postinstall": "node scripts/postinstall.mjs"
   },
   "files": [
@@ -46,6 +48,7 @@
     "INSTALL.md",
     "使用说明.md",
     "AGENTS.md",
+    "units/mcp-server/",
     "units/skills/",
     "units/adr/",
     "units/backlog/",

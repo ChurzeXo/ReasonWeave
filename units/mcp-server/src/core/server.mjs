@@ -1,0 +1,216 @@
+// server.mjs — 轻量级原生 MCP Server 内核 (零重度第三方依赖)
+import readline from 'node:readline';
+import {
+  JSONRPC_VERSION,
+  MCP_PROTOCOL_VERSION,
+  ErrorCodes,
+  createResponse,
+  createError,
+  createNotification,
+} from './protocol.mjs';
+
+export class McpServer {
+  constructor(options = {}) {
+    this.name = options.name || 'reasonweave-mcp-server';
+    this.version = options.version || '0.1.0';
+    this.tools = new Map();
+    this.tasks = new Map(); // task_id -> task_meta
+    this.initialized = false;
+  }
+
+  /**
+   * 注册一个 MCP 工具
+   * @param {string} name
+   * @param {string} description
+   * @param {object} inputSchema
+   * @param {function} handler - async (args, context) => { content: [...], isError?: boolean }
+   */
+  registerTool(name, description, inputSchema, handler) {
+    this.tools.set(name, {
+      name,
+      description,
+      inputSchema: inputSchema || { type: 'object', properties: {} },
+      handler,
+    });
+  }
+
+  /**
+   * 注册或更新一个后台 Task
+   * @param {string} taskId
+   * @param {object} taskInfo
+   */
+  setTask(taskId, taskInfo) {
+    this.tasks.set(taskId, {
+      id: taskId,
+      status: taskInfo.status || 'running', // running, completed, failed, cancelled
+      progress: taskInfo.progress ?? 0,
+      metadata: taskInfo.metadata || {},
+      result: taskInfo.result || null,
+      updatedAt: new Date().toISOString(),
+    });
+  }
+
+  getTask(taskId) {
+    return this.tasks.get(taskId) || null;
+  }
+
+  listTasks() {
+    return Array.from(this.tasks.values());
+  }
+
+  /**
+   * 处理单条 JSON-RPC 请求并返回响应对象（若无需响应则返回 null）
+   * @param {object} request
+   * @param {object} context
+   * @returns {Promise<object|null>}
+   */
+  async handleMessage(request, context = {}) {
+    if (!request || typeof request !== 'object') {
+      return createError(null, ErrorCodes.InvalidRequest, 'Invalid Request object');
+    }
+
+    const { id, method, params } = request;
+
+    // 通知类请求（无 id）
+    const isNotification = id === undefined || id === null;
+
+    try {
+      switch (method) {
+        case 'initialize': {
+          this.initialized = true;
+          const result = {
+            protocolVersion: MCP_PROTOCOL_VERSION,
+            capabilities: {
+              tools: { listChanged: false },
+              tasks: { list: true, cancel: true },
+            },
+            serverInfo: {
+              name: this.name,
+              version: this.version,
+            },
+          };
+          return createResponse(id, result);
+        }
+
+        case 'notifications/initialized': {
+          // 客户端握手确认通知
+          return null;
+        }
+
+        case 'ping': {
+          return createResponse(id, {});
+        }
+
+        case 'tools/list': {
+          const list = Array.from(this.tools.values()).map((t) => ({
+            name: t.name,
+            description: t.description,
+            inputSchema: t.inputSchema,
+          }));
+          return createResponse(id, { tools: list });
+        }
+
+        case 'tools/call': {
+          const toolName = params?.name;
+          const toolArgs = params?.arguments || {};
+          const tool = this.tools.get(toolName);
+
+          if (!tool) {
+            return createError(id, ErrorCodes.MethodNotFound, `Tool not found: ${toolName}`);
+          }
+
+          try {
+            const output = await tool.handler(toolArgs, { ...context, server: this });
+            // 标准化 content 格式
+            let content;
+            if (Array.isArray(output?.content)) {
+              content = output.content;
+            } else if (typeof output === 'string') {
+              content = [{ type: 'text', text: output }];
+            } else {
+              content = [{ type: 'text', text: JSON.stringify(output, null, 2) }];
+            }
+
+            return createResponse(id, {
+              content,
+              isError: Boolean(output?.isError),
+            });
+          } catch (handlerErr) {
+            return createResponse(id, {
+              content: [
+                {
+                  type: 'text',
+                  text: `Tool execution error: ${handlerErr.message}\n${handlerErr.stack || ''}`,
+                },
+              ],
+              isError: true,
+            });
+          }
+        }
+
+        case 'tasks/list': {
+          return createResponse(id, { tasks: this.listTasks() });
+        }
+
+        case 'tasks/get': {
+          const taskId = params?.taskId || params?.id;
+          const task = this.getTask(taskId);
+          if (!task) {
+            return createError(id, ErrorCodes.InvalidParams, `Task not found: ${taskId}`);
+          }
+          return createResponse(id, { task });
+        }
+
+        case 'tasks/cancel': {
+          const taskId = params?.taskId || params?.id;
+          const task = this.getTask(taskId);
+          if (!task) {
+            return createError(id, ErrorCodes.InvalidParams, `Task not found: ${taskId}`);
+          }
+          task.status = 'cancelled';
+          task.updatedAt = new Date().toISOString();
+          return createResponse(id, { task });
+        }
+
+        default: {
+          if (isNotification) return null;
+          return createError(id, ErrorCodes.MethodNotFound, `Method not supported: ${method}`);
+        }
+      }
+    } catch (err) {
+      if (isNotification) return null;
+      return createError(id, ErrorCodes.InternalError, err.message);
+    }
+  }
+
+  /**
+   * 启动 stdio 监听服务
+   * @param {NodeJS.ReadableStream} stdin
+   * @param {NodeJS.WritableStream} stdout
+   */
+  listen(stdin = process.stdin, stdout = process.stdout) {
+    const rl = readline.createInterface({
+      input: stdin,
+      output: null,
+      terminal: false,
+    });
+
+    rl.on('line', async (line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return;
+
+      try {
+        const json = JSON.parse(trimmed);
+        const resp = await this.handleMessage(json);
+        if (resp !== null) {
+          stdout.write(JSON.stringify(resp) + '\n');
+        }
+      } catch (e) {
+        const parseErr = createError(null, ErrorCodes.ParseError, 'Failed to parse JSON body');
+        stdout.write(JSON.stringify(parseErr) + '\n');
+      }
+    });
+
+    return () => rl.close();
+  }
+}
