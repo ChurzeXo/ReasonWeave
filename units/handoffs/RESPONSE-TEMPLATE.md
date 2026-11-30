@@ -27,13 +27,22 @@
    The `## 结论 (Verdict)` section is a strict hard anchor. The receipt MUST contain a clearly stated verdict line (`- **结论**：...` or `<Accepted / Rejected / Verified / NO-GO>`), otherwise `baton receipt` and `baton deliver` will fail closed (Exit 1). Omitting the verdict section to bypass checks is strictly forbidden.
 6. **Copy the Skeleton Verbatim & Mandatory State Transition**:
    Do not invent custom markdown structures. Missing required anchors or sections will cause `baton check` and `baton receipt` to fail closed.
+   **Markdown Format Invariant**: Both ticket creation (`handoffs/<id>.md`) and receipt submission (`receipts/<id>-resp.md`) MUST strictly be authored in standard GitHub-Flavored Markdown format (`.md`). Never output or persist handoffs/receipts as plain text (`.txt`) or unstructured text blobs!
    **State Transition Invariant**: Writing or updating the receipt Markdown file alone does NOT advance the ticket state. The receiving agent MUST execute the CLI command (`baton receipt <id> --deliver` or `baton deliver <id>`) to transition the ticket to `delivered`. Leaving a substantive receipt file with the ticket lingering in `draft` or `forwarded` triggers a hard check blocker (`[状态流转违例]`).
 7. **Mandatory Listener Invariant for Initiators**:
    When the initiator dispatches a ticket, it MUST immediately start a background listener (`baton forward <id> --wait` or `baton wait <id> --all`). Leaving dispatched tickets unmonitored breaks reactive resumption and is flagged during repository checks.
-8. **Concise Receiver Verdict Standard (Anti-Role-Drift · v2.39.0)**:
-   When submitting a receipt or verdict back to the initiator, receivers (especially auditors) MUST strictly maintain their assigned execution/audit role without role drift, and MUST NOT format their response as a multi-line outbound dispatch card (`请 [xxx] 接单...`), NOR wrap the verdict with redundant markdown headers (`可复制的...`) or code blocks. The receiver's final prompt MUST be a concise one-line plain text:
-   - Rejection (NO-GO): `审计完成，裁决 NO-GO（工单已退回<发起方角色>进入 Round <N>）`
-   - Pass (GO): `审计完成，裁决 GO` (or `交付完成，回执已就绪`)
+8. **Standard Receiver Verdict Format (Scheme A · Anti-Role-Drift · v2.45.1)**:
+   When submitting a receipt or verdict back to the initiator, receivers (especially auditors) MUST strictly maintain their assigned execution/audit role without role drift, and MUST NOT format their response as a multi-line outbound dispatch card (`请 [xxx] 接单...`), NOR wrap the verdict with redundant markdown headers (`可复制的...`) or code blocks.
+   The receiver's final prompt MUST be a concise one-line plain text adhering to **Scheme A Standard**:
+   - Rejection (NO-GO / Needs Revision):
+     `请 [<目标角色>] 按驳回记录修订并重新交付 [<工单编号>]：<回执路径>（Round <轮次> · NO-GO · <一句话驳回原因>）`
+     *(兼容格式：`审计完成，裁决 NO-GO（工单已退回<发起方角色>进入 Round <N>）`)*
+   - Pass (GO / Audit Verified):
+     `请 [<发起角色>] 查收审计回执并闭环工单 [<工单编号>]：<回执路径>（Round <轮次> · GO · <一句话通过总结>）`
+     *(兼容格式：`审计完成，裁决 GO`)*
+   - General Delivery (DELIVERED / Implementation Done):
+     `请 [<审查角色>] 查收交付回执并独立实测 [<工单编号>]：<回执路径>（Round <轮次> · DELIVERED · <一句话完成摘要>）`
+     *(兼容格式：`交付完成，回执已就绪 [工单编号]：回执路径`)*
    The initiator is solely responsible for calculating and carrying the next `Round` in subsequent outbound handoff cards.
 9. **Tiered SDD & Exploit-First Security Proof (ADR-0012)**:
    - **Tier 1 (Lightweight · Low Blast Radius)**: Single parameter passthrough, documentation fix, localized single-branch fix. Normal unit test and fast gate pass suffices; no need for heavy proposal comparison or negative exploit tests.

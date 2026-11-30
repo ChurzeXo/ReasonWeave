@@ -2379,19 +2379,23 @@ function cmdReject(args) {
       const rejectorRole = resolveLaneRole(cur) || (isZh ? '驳回方' : 'Rejector');
       const targetLane = (isAuditor || !isFromLane) ? (hFm?.from_lane || 'impl') : (hFm?.to_lane || 'impl');
       const targetRole = resolveLaneRole(targetLane) || (isZh ? '实现方' : 'Implementer');
+      const rDisplay = path.join(H_DIR, `../receipts/${id}-resp.md`);
+      const rCleanDisplay = rDisplay.startsWith(os.homedir()) ? '~' + rDisplay.slice(os.homedir().length) : rDisplay;
+      const cleanNote = (note || '').split('\n')[0].trim().slice(0, 40);
+      const noteSuffix = cleanNote ? ` · ${cleanNote}` : '';
       let verdictLine;
       if (cur === 'audit') {
         verdictLine = isZh
-          ? `审计完成，裁决 NO-GO（工单已退回${targetRole}进入 Round ${nextRound}）`
-          : `Audit complete, verdict NO-GO (Ticket returned to ${targetRole} entering Round ${nextRound})`;
+          ? `请 [${targetLane}] 按驳回记录修订并重新交付 [${id}]：${rCleanDisplay}（Round ${nextRound} · NO-GO${noteSuffix}）\n（审计完成，裁决 NO-GO（工单已退回${targetRole}进入 Round ${nextRound}））`
+          : `Please [${targetLane}] revise per rejection record and re-deliver [${id}]: ${rCleanDisplay} (Round ${nextRound} · NO-GO${noteSuffix})\n(Audit complete, verdict NO-GO (Ticket returned to ${targetRole} entering Round ${nextRound}))`;
       } else if (isFromLane) {
         verdictLine = isZh
-          ? `${rejectorRole}验收未通过，裁决 NO-GO（工单已退回${targetRole}进入 Round ${nextRound}）`
-          : `${rejectorRole} verification failed, verdict NO-GO (Ticket returned to ${targetRole} entering Round ${nextRound})`;
+          ? `请 [${targetLane}] 按驳回记录修订并重新交付 [${id}]：${rCleanDisplay}（Round ${nextRound} · NO-GO${noteSuffix}）\n（${rejectorRole}验收未通过，裁决 NO-GO（工单已退回${targetRole}进入 Round ${nextRound}））`
+          : `Please [${targetLane}] revise per rejection record and re-deliver [${id}]: ${rCleanDisplay} (Round ${nextRound} · NO-GO${noteSuffix})\n(${rejectorRole} verification failed, verdict NO-GO (Ticket returned to ${targetRole} entering Round ${nextRound}))`;
       } else {
         verdictLine = isZh
-          ? `${rejectorRole}驳回退回，裁决 NO-GO（工单已退回${targetRole}进入 Round ${nextRound}）`
-          : `${rejectorRole} rejected, verdict NO-GO (Ticket returned to ${targetRole} entering Round ${nextRound})`;
+          ? `请 [${targetLane}] 按驳回记录修订并重新交付 [${id}]：${rCleanDisplay}（Round ${nextRound} · NO-GO${noteSuffix}）\n（${rejectorRole}驳回退回，裁决 NO-GO（工单已退回${targetRole}进入 Round ${nextRound}））`
+          : `Please [${targetLane}] revise per rejection record and re-deliver [${id}]: ${rCleanDisplay} (Round ${nextRound} · NO-GO${noteSuffix})\n(${rejectorRole} rejected, verdict NO-GO (Ticket returned to ${targetRole} entering Round ${nextRound}))`;
       }
       if (isZh) {
         console.log(`\nℹ️ 裁决收尾（接收方回复末尾仅单行纯文本，无需标题与代码块）:`);
@@ -2528,18 +2532,18 @@ function extractConclusion(raw) {
  *  **仓内（v2.13 修复）：严禁 detectRepo 拼仓库名**，改读回执 frontmatter 的 from_lane/to_lane，
  *  用 resolveLaneRole 拼自然角色（杜绝「请收 Tappy 回执」式把项目名当沟通角色的事故）。 */
 function printReceiptDeliveryLine(rFile, needsChange, isDelivered = false) {
-  let lines = 0, bytes = 0, fromLane = '', toLane = '', rawText = '', ticketId = '';
+  let lines = 0, bytes = 0, fromLane = '', toLane = '', rawText = '', ticketId = '', rFm = {};
   try {
     const buf = fs.readFileSync(rFile);
     bytes = buf.length;
     const text = buf.toString('utf8');
     rawText = text;
     lines = text.split('\n').length - (text.endsWith('\n') ? 1 : 0);
-    const fm = readFM(text) || {};
-    fromLane = fm.from_lane || '';
-    toLane = fm.to_lane || '';
-    ticketId = fm.handoff_id || path.basename(rFile).replace(/-resp\.md$/, '');
-    if (fm.delivered_at) isDelivered = true;
+    rFm = readFM(text) || {};
+    fromLane = rFm.from_lane || '';
+    toLane = rFm.to_lane || '';
+    ticketId = rFm.handoff_id || path.basename(rFile).replace(/-resp\.md$/, '');
+    if (rFm.delivered_at) isDelivered = true;
   } catch { /* 读不到不阻断主流程 */ }
   const flag = needsChange ? '是' : '否';
   const display = rFile.startsWith(os.homedir()) ? '~' + rFile.slice(os.homedir().length) : rFile;
@@ -2549,16 +2553,29 @@ function printReceiptDeliveryLine(rFile, needsChange, isDelivered = false) {
     const fromRole = resolveLaneRole(fromLane) || fromLane || (isZh ? '本方' : 'Executor');
     if (isDelivered) {
       console.log(`\n✅ 仓内终态交付已生效 [${ticketId}]（状态推进为 delivered，后台监听已自动感知平息并唤醒发起方 [${toRole}] 进行独立验收闭环）。`);
+      const rRaw = rawText ? stripFM(rawText) : '';
+      const rConcl = extractConclusion(rRaw) || (needsChange ? '需整改' : 'PASS');
+      const rBodyClean = rRaw.replace(/^#+.*$/gm, '').replace(/[-*]\s+/g, '').replace(/\s+/g, ' ').trim();
+      const rSummary = rBodyClean ? ` · ${rBodyClean.slice(0, 35)}` : '';
+      let roundNum = rFm.round || 1;
+      try {
+        const hFmCheck = readFM(fs.readFileSync(path.join(H_DIR, `${ticketId}.md`), 'utf8')) || {};
+        if (hFmCheck.round) roundNum = hFmCheck.round;
+      } catch {}
       const verdictLine = fromLane === 'audit'
-        ? (isZh ? `审计完成，裁决 GO` : `Audit complete, verdict GO`)
-        : (isZh ? `交付完成，回执已就绪 [${ticketId}]：${display}` : `Delivery complete, receipt ready [${ticketId}]: ${display}`);
+        ? (isZh
+            ? `请 [${toLane || 'initiator'}] 查收审计回执并闭环工单 [${ticketId}]：${display}（Round ${roundNum} · GO · ${rConcl}${rSummary}）\n（审计完成，裁决 GO）`
+            : `Please [${toLane || 'initiator'}] review audit receipt and close ticket [${ticketId}]: ${display} (Round ${roundNum} · GO · ${rConcl}${rSummary})\n(Audit complete, verdict GO)`)
+        : (isZh
+            ? `请 [${toLane || 'initiator'}] 查收交付回执并独立实测 [${ticketId}]：${display}（Round ${roundNum} · DELIVERED · ${rConcl}${rSummary}）\n（交付完成，回执已就绪 [${ticketId}]：${display}）`
+            : `Please [${toLane || 'initiator'}] review delivery receipt and verify tests [${ticketId}]: ${display} (Round ${roundNum} · DELIVERED · ${rConcl}${rSummary})\n(Delivery complete, receipt ready [${ticketId}]: ${display})`);
       if (isZh) {
-        console.log(`\nℹ️ 交付收尾（接收方回复末尾仅单行纯文本，无需标题与代码块）:`);
-        console.log(verdictLine + '\n');
+        console.log(`\nℹ️ 交付收尾（接收方回复末尾单行纯文本，建议格式）：`);
+        console.log(verdictLine.split('\n')[0] + '\n');
         console.log(`💡 [接收方纪律] 本端职责已完成，闭环（accept/close）归发起方所有，严禁接收方越权闭环；严禁反向输出交接卡片。\n`);
       } else {
-        console.log(`\nℹ️ Delivery Epilogue (Receiver outputs single plain-text line at the end, no headers or code blocks):`);
-        console.log(verdictLine + '\n');
+        console.log(`\nℹ️ Delivery Epilogue (Receiver outputs single line at the end, recommended format):`);
+        console.log(verdictLine.split('\n')[0] + '\n');
         console.log(`💡 [Receiver Rule] This lane task is complete. Ticket closure (accept/close) is reserved for the initiator.\n`);
       }
     } else {
@@ -3631,15 +3648,16 @@ const STUB_BODY_ZH = `### Agent Baton (Handoff) 接入桩（轻量韧性版 · �
 **入站工作流（接单 · 交付 · 退回）**
 1. **查待办**：运行 \`baton status --as <本方 lane|target> --current\`（或全局 \`baton status --current\`）。
 2. **读工单**：运行 \`baton show <id>\`，根据验收判据改动本 lane 范围代码并实测。
-3. **交付或退回（实测为唯一准绳 · 必须调用 CLI 推进状态）**：
+3. **交付或退回（实测为唯一准绳 · 必须调用 CLI 推进状态 · 必须写成 Markdown）**：
+   - **格式铁律**：无论是开单还是回执，必须严格使用标准 Markdown 格式（.md），严禁写成无结构的纯文本（.txt）！
    - **实测通过**：严格遵循 \`$(lab path handoffs)/RESPONSE-TEMPLATE.md\` 骨架撰写回执（包含状态/结论锚节与明确结论）→ 运行 \`baton receipt <id> -n "<正文>" --deliver --as <本方 lane> --evidence-paths "<路径>"\`（审计工单附 \`--audit-nonce "<nonce>"\` 或同工作区授权下使用 \`--auto-nonce\` 自动绑定最新令牌；红队用例严格遵循 NO_DISPATCH / NO_COMPLETE / COMPLETE 三态标准；**严禁只写 Markdown 文件不翻状态**，必须通过 CLI 推进工单状态至 delivered！）。
    - **实测未过（NO-GO/受阻）**：审计方享有安全下车通道，运行 \`baton reject <id> -n "<理由/差异在哪>" --as audit\` 退回整改；普通执行方若受阻/缺失条件，登记受阻回执 \`baton receipt <id> -n "<缺失条件/受阻理由>" --evidence-note "<说明>" --as <本方 lane>\` 由发起方核实并处理。
 4. **收尾自检**：运行 \`baton check [id]\`（若有数据漂移可加 \`--fix\` 自动修复）。
-5. **入站回复收尾（简洁单行裁决 · 严禁角色漂移 · v2.44.0 物理门禁）**：接收方受 CLI 物理权限白名单锁定，硬拦截 close/forward/prompt；接收方必须严格保持本方执行/审计角色，严禁切换为发起方角色；**严禁反向输出 \`## Baton Pass Prompt\` 卡片或调用 \`baton close\` 越权闭环**；最终回复人类的最末尾仅输出单行纯文本（无需标题，无需代码块，严禁多行出站卡片）：
-   - 审计驳回：\`审计完成，裁决 NO-GO（工单已退回<发起方角色>进入 Round <N>）\`
-   - 审计通过：\`审计完成，裁决 GO\`
-   - 普通交付：\`交付完成，回执已就绪\`
-   后续 Round 轮次由发起方在出站重新转递时统筹计算并派发。
+5. **入站回复收尾（简洁单行裁决 · 严禁角色漂移 · 方案 A 权威标准）**：接收方受 CLI 物理权限白名单锁定，硬拦截 close/forward/prompt；接收方必须严格保持本方执行/审计角色，严禁切换为发起方角色；**严禁反向输出 \`## Baton Pass Prompt\` 卡片或调用 \`baton close\` 越权闭环**；最终回复人类的最末尾仅输出单行纯文本（无需标题，无需代码块，严禁多行出站卡片）：
+   - 审计驳回：\`请 [<目标角色>] 按驳回记录修订并重新交付 [<工单编号>]：<回执路径>（Round <轮次> · NO-GO · <一句话驳回原因>）\`
+   - 审计通过：\`请 [<发起角色>] 查收审计回执并闭环工单 [<工单编号>]：<回执路径>（Round <轮次> · GO · <一句话通过总结>）\`
+   - 普通交付：\`请 [<审查角色>] 查收交付回执并独立实测 [<工单编号>]：<回执路径>（Round <轮次> · DELIVERED · <一句话完成摘要>）\`
+   （兼容极简格式：\`审计完成，裁决 NO-GO / GO / 交付完成，回执已就绪\`；后续 Round 轮次由发起方在出站重新转递时统筹计算并派发）。
 
 **出站工作流（派发 · 监听 · 严禁漏开监听）**
 1. **建单与转递（单工单原子闭环 · 99%场景）**：\`baton new <target|lane> <type> "<标题>"\`，填写正文后直接作为宿主后台任务（如 \`WaitMsBeforeAsync: 500\`）运行 \`baton forward <id> --wait\`（双盲审计附加 \`--blind\` 脱敏思考自辩；单工单严禁使用 \`--async\` 拆分两步！**派发后必须挂起监听，严禁漏开监听**）。
@@ -3677,15 +3695,16 @@ const STUB_BODY_EN = `### Agent Baton (Handoff) Guard Stub (Resilient & Slim · 
 **Inbound Workflow (Receive · Deliver · Reject)**
 1. **Check Pending**: Run \`baton status --as <my lane|target> --current\` (or global \`baton status --current\`).
 2. **Inspect Ticket**: Run \`baton show <id>\`, implement scoped changes, and independently run tests.
-3. **Deliver or Reject (Empirical Tests are the Sole Authority · Must Update State via CLI)**:
+3. **Deliver or Reject (Empirical Tests are the Sole Authority · Must Update State via CLI · Must be Markdown)**:
+   - **Markdown Format Invariant**: Both ticket creation and receipt submission MUST be authored in standard Markdown (.md). Never use plain text (.txt)!
    - **All Tests Pass**: Strictly follow \`$(lab path handoffs)/RESPONSE-TEMPLATE.md\` skeleton (must include verdict section & clear verdict line) → run \`baton receipt <id> -n "<Body>" --deliver --as <my lane> --evidence-paths "<files>"\` (audit tickets require \`--audit-nonce "<nonce>"\` or \`--auto-nonce\`; red-team probes must follow three-state standard: NO_DISPATCH / NO_COMPLETE / COMPLETE; **prohibited from only creating Markdown without state transition**, must advance ticket state via CLI!).
    - **Tests Fail / Blocked (NO-GO)**: Use unconditional egress channel, run \`baton reject <id> -n "<reason/missing condition>" --as <my lane>\` to send back for revision (draft receipts can be logged without blocker).
 4. **Wrap-up Check**: Run \`baton check [id]\` (supports \`--fix\` for auto-repair).
-5. **Inbound Reply Epilogue (Concise One-Line Verdict · Anti-Role-Drift · v2.44.0 Physical Gate)**: Receiver is physically locked by role-command whitelist; CLI hard-blocks close/forward/prompt; receiver must strictly maintain own execution/audit role without role drift; strictly prohibited from generating reverse \`## Baton Pass Prompt\` cards or calling \`baton close\`; output only a single plain-text line at the very end of your response to the user (no markdown headers, no code blocks, strictly no multi-line outbound cards):
-   - Audit Rejection: \`Audit complete, verdict NO-GO (Ticket returned to <initiator role> entering Round <N>)\`
-   - Audit Pass: \`Audit complete, verdict GO\`
-   - General Delivery: \`Delivery complete, receipt ready\`
-   Next Round calculation and outbound dispatch cards are exclusively managed by the initiator when re-forwarding.
+5. **Inbound Reply Epilogue (Concise One-Line Verdict · Anti-Role-Drift · Scheme A Standard)**: Receiver is physically locked by role-command whitelist; CLI hard-blocks close/forward/prompt; receiver must strictly maintain own execution/audit role without role drift; strictly prohibited from generating reverse \`## Baton Pass Prompt\` cards or calling \`baton close\`; output only a single plain-text line at the very end of your response to the user (no markdown headers, no code blocks, strictly no multi-line outbound cards):
+   - Rejection (NO-GO): \`Please [<target_lane>] revise per rejection record and re-deliver [<ticket_id>]: <receipt_path> (Round <N> · NO-GO · <one-line reason>)\`
+   - Pass (GO): \`Please [<initiator_lane>] review audit receipt and close ticket [<ticket_id>]: <receipt_path> (Round <N> · GO · <one-line summary>)\`
+   - General Delivery: \`Please [<reviewer_lane>] review delivery receipt and verify tests [<ticket_id>]: <receipt_path> (Round <N> · DELIVERED · <one-line summary>)\`
+   (Compatible with legacy concise form: \`Audit complete, verdict NO-GO/GO / Delivery complete, receipt ready\`).
 
 **Outbound Workflow (Dispatch · Listen · Mandatory Listener)**
 1. **Create & Forward (Single Ticket Atomic · 99% cases)**: \`baton new <target|lane> <type> "<Title>"\`, fill body, then run \`baton forward <id> --wait\` as a host background task (add \`--blind\` for double-blind audit; single-ticket \`--async\` split is strictly prohibited; **listener must be running, never forget listener**).
