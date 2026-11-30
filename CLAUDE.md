@@ -21,6 +21,13 @@
 - 本仓 Fast Gate 挂载于 `.git/hooks/pre-commit`（软链至 `$HOME/dev-templates/hooks/pre-commit-node`，SSOT 为 `units/orphan/templates/wiring/pre-commit-node.sh.template`），提交时自动执行 `node --check` + `lab-orphan check-diff --staged`。
 - 被拦截时按输出的「缺失清单 + 修复动作」自愈，**禁止用 `--no-verify` 绕过**；紧急豁免仅限 `SKIP_WIRING_GATE=1`，且需在回执/PR 补交 Wiring Proof。
 
+### 5. 多 Unit Git 分支管理与隔离纪律（Multi-Unit Git Branching & Isolation Protocol）
+- **主干保护（Trunk SSOT）**：`main` 为权威 SSOT 与发布主干，发包与正式 Tag 仅基于 `main` 构建；严禁未经全量门禁检验前向 `main` 强推未验证代码。
+- **分支命名规范**：基于 `main` 开特性分支，格式统一为 `<type>/<unit>/<desc>`（如 `feat/handoffs/session-ticket-affinity`、`fix/orphan/ast-parser-cache`，临时工单为 `ticket/<ticket-id>`）；严禁无 Unit 归属的游离分支。
+- **并发 Worktree 物理隔离**：多任务、跨 Unit 对比或长链路单测开发，强制使用 `baton-worktree allocate <id>` 隔离工作区，严禁同一工作区切分支交叉污染 `node_modules` 与运行态缓存。
+- **Unit 原子提交规范**：遵循 Conventional Commits：`<type>(<unit>): <desc>`，严禁单次 commit 杂糅多个 Unit，各 Unit 改动与内部 `CHANGELOG.md`、`VERSION.md` 必须原子同交。
+- **合流前置门禁**：合入 `main` 前必须保证 `npm test`、`lab doctor` 全绿，并通过 `code-review-graph impact` 评估爆炸半径与 Anti-Orphan 接线核验。
+
 <!-- handoff-stub:v2.1 begin -->
 <!-- generated — do not edit -->
 <!-- stub:sha256:47fe5e95 -->

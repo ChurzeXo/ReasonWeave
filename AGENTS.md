@@ -31,6 +31,29 @@ docs/                辅助文档与待办 (docs/backlogs/)
 2. **禁止破坏根目录兼容层**：根目录下的软链接（`handoffs`、`preflight`、`skills` 等）必须保持完好，确保现有消费方不中断。
 3. **运行态与能力库严格分离**：`units/handoffs/` 内的交接票据与回执属于本地使用记录，严禁进入 git 跟踪或打包发布。
 
+## 多 Unit Git 分支管理与隔离纪律（Multi-Unit Git Branching & Isolation Protocol）
+1. **主干与保护策略（Trunk-Based / Protected Main）**：
+   - `main` 为权威单一事实源（SSOT）与发布主干，所有发包（`npm publish`）与正式 tag 必须且仅能基于 `main` 分支构建；
+   - 严禁在未经门禁（`npm test`、`lab doctor`、Anti-Orphan 增量检查）检验前向 `main` 强推（`--force`）未经验证的代码。
+2. **多 Unit 并发特性分支命名规范（Branch Naming Convention）**：
+   - 跨 Unit 或多 Agent 并发开发时，必须基于 `main` 创建特性分支，分支严格按 `type/unit-scope/short-desc` 格式命名：
+     - 单 Unit 特性：`feat/handoffs/session-ticket-affinity`、`fix/orphan/ast-parser-cache`
+     - 架构/基础设施：`arch/spec-guard/overlay-matrix`、`infra/worktree/scheduler-lock`
+     - 临时工单隔离：`ticket/<ticket-id>`（由 `baton-worktree allocate` 自动派生）
+   - **禁止全大写、下划线混用或无 Unit 归属的游离分支**（如 `test1`, `dev`, `fix_bug`）。
+3. **并发工作区物理隔离（Physical Worktree Isolation）**：
+   - 涉及多任务、耗时单测重跑或跨 Unit 对比开发时，必须优先使用 Git Worktree 进行物理目录隔离（`baton-worktree allocate <ticket-id>` 或 `git worktree add .worktrees/<branch> <branch>`）；
+   - 严禁在同一工作区内频繁 `git checkout` 导致 `node_modules`、运行态缓存或未提交改动交叉脏污。
+4. **提交原子性与 Commit 规范（Atomic Commits per Unit）**：
+   - 单次提交必须遵循 Conventional Commits：`<type>(<unit>): <description>`，如 `feat(handoffs): ...`、`fix(orphan): ...`、`chore(release): ...`；
+   - **严禁多 Unit 杂糅提交（No Cross-Unit Entanglement）**：若一次任务涉及多个 Unit，必须按 Unit 边界拆分为独立的原子 commit，各自完成对应 Unit 的测试并同步维护该 Unit 的 `CHANGELOG.md` 与 `VERSION.md`。
+5. **合流审查与爆炸半径门禁（Merge & Pre-merge Invariant）**：
+   - 分支合入主干前必须经过严格复核：
+     1. 运行 `code-review-graph impact` 量化变更影响面与爆炸半径；
+     2. 运行 `node bin/lab.mjs doctor` 确保各 CLI 路径及兼容性完好；
+     3. 运行 `npm test` 确保全仓 100% 绿灯；
+     4. 确认 Fast Gate 挂载有效，严禁携带未接线孤儿资产进入主干。
+
 ## Key Documents
 - `constitution.md` — 仓库最高宪法（修改须人类审核）
 - `group/product/intent.md` — 产品意图
