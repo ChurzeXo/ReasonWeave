@@ -16,7 +16,38 @@ ReasonWeave 作为微内核 + 多 Unit 架构的能力库，工程单元具有�
 
 ---
 
-## 2. 特性分支命名契约（Branch Naming Convention）
+## 2. Agent 自主分支与 PR 决策判定树（Branch & PR Decision Matrix）
+
+Agent 在开始任何代码修改前，**必须自主对照判定树选择执行路径**，杜绝无脑直推或滥用分支：
+
+```mermaid
+flowchart TD
+    Start["收到工程任务 / 需求"] --> CheckCross{"是否涉及跨 >=2 个 Unit 或修改宪法/分发契约？"}
+    CheckCross -- 是 --> ArchBranch["强制开分支: arch/<scope>/<desc><br>拆分原子 Commit + 开设双盲审计工单/PR"]
+    CheckCross -- 否 --> CheckSize{"是否涉及新增 CLI 命令、复杂 FSM 或多轮交互？"}
+    CheckSize -- 是 --> FeatBranch["开特性分支: feat/<unit>/<desc><br>本地开发自测 -> 呈批 PR 合流"]
+    CheckSize -- 否 --> CheckParallel{"是否属于并发多任务 / 耗时压测 / 方案对比？"}
+    CheckParallel -- 是 --> WorktreeAlloc["强制 Git Worktree 物理隔离:<br>baton-worktree allocate <id>"]
+    CheckParallel -- 否 --> FastPath["主干快速通道 (Trunk Fast-Path):<br>单 Unit 内部非破坏性实现 / 文档勘误<br>测试全绿后直接原子 commit 并推送 main"]
+```
+
+### 决策矩阵详细说明：
+1. **主干快速通道 (Trunk Fast-Path)**：
+   - **适用**：单 Unit 内部实现微调、文档勘误、新增单元测试、或人类明确指示的即时修补；
+   - **执行**：在 `main` 编写测试与代码 $\to$ Fast Gate 检查 $\to$ `npm test` 绿灯 $\to$ 原子提交推送。
+2. **特性分支与独立 PR (Feature Branch & PR)**：
+   - **适用**：新增 CLI 入口、重大状态机改造、涉及 API 签名变更等中型任务；
+   - **执行**：`git checkout -b feat/<unit>/<desc>` $\to$ 开发与单测 $\to$ 呈批 PR（或通过 `gh pr create`）。
+3. **架构分支与双盲审计 (Architecture PR / Audit Handoff)**：
+   - **适用**：修改 `constitution.md`、触及公共分发协议、或 $\ge 2$ 个 Unit 协同改造；
+   - **执行**：`git checkout -b arch/<scope>/<desc>` $\to$ 按 Unit 拆分为独立原子 commit $\to$ 开设 `to_lane: audit` 审计工单与 PR。
+4. **并发物理隔离 (Worktree Isolation)**：
+   - **适用**：多个工单并发推进、耗时性能基线重跑；
+   - **执行**：`baton-worktree allocate <ticket-id>` 隔离工作区。
+
+---
+
+## 3. 特性分支命名契约（Branch Naming Convention）
 
 所有新功能开发、重构或缺陷排查必须从最新的 `main` 派生独立特性分支。分支名称必须包含**变更类型**、**所属 Unit** 与**极简动宾描述**：
 

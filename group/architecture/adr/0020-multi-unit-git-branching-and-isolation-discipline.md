@@ -34,7 +34,14 @@ ReasonWeave (AEF 2.0) 作为一个多 Unit（包含 `handoffs`, `orphan`, `spec-
 - **工单隔离分支**：`ticket/<ticket-id>`（由 `baton-worktree allocate` 自动派生并追踪）
 - **禁止项**：严禁全大写、下划线混用或无 Unit 范围的游离命名（如 `test`, `dev`, `fix_bug`）。
 
-### 2.3 基于 Worktree 的物理目录并发隔离 (Physical Worktree Isolation)
+### 2.3 Agent 自主分支与 PR 决策矩阵 (Agent Branch & PR Decision Matrix)
+Agent 必须根据任务的客观爆炸半径与协作复杂度，自主判断工作流模式，杜绝无脑直推或滥用分支：
+1. **Trunk Fast-Path（直推主干）**：纯单 Unit 内部非破坏性实现、文档勘误、新增单元测试、或人类即时明确指令且影响面封闭在单文件/单模块时，允许直接在 `main` 本地开发，经本地全绿门禁后原子 commit 推送；
+2. **Feature Branch & PR（开分支提 PR）**：单 Unit 新增 CLI 命令/子命令、复杂 FSM 状态机变更、跨多轮交互打磨的功能，必须开 `feat/<unit>/<desc>` 分支，并向人类发起 PR；
+3. **Architecture PR / Audit Handoff（架构 PR / 审计工单）**：跨 $\ge 2$ 个 Unit 联动、修改宪法级文件或公共分发契约时，强制开 `arch/<scope>/<desc>` 分支，按 Unit 拆分原子提交，并开设双盲审计工单（`to_lane: audit`）呈批；
+4. **Worktree Isolation（物理 Worktree 隔离）**：并发任务、耗时压测与长链路排错，强制使用 `baton-worktree allocate` 物理沙箱。
+
+### 2.4 基于 Worktree 的物理目录并发隔离 (Physical Worktree Isolation)
 - 当发生以下情况时，**必须**使用 Git Worktree 进行物理隔离：
   1. 同时处理多个工单或多任务并发开发；
   2. 运行耗时的全量回归单测或压力测试；
@@ -42,16 +49,16 @@ ReasonWeave (AEF 2.0) 作为一个多 Unit（包含 `handoffs`, `orphan`, `spec-
 - 推荐使用能力库内置引擎：`baton-worktree allocate <ticket-id>` 或 `git worktree add .worktrees/<branch> <branch>`。
 - 任务闭环后必须执行回收（`baton-worktree prune <ticket-id>`），严禁残留废弃工作树。
 
-### 2.4 Unit 提交原子性与 Commit 规范 (Atomic Commits per Unit)
+### 2.5 Unit 提交原子性与 Commit 规范 (Atomic Commits per Unit)
 - 单次提交严格遵循 Conventional Commits：`<type>(<unit>): <description>`。
 - **严禁跨 Unit 杂糅提交**：如果一次大型任务涉及多个 Unit，必须按 Unit 边界解耦为若干原子 commit；每个 commit 仅改动单个 Unit，并在同一次提交中同步维护该 Unit 的测试、`CHANGELOG.md` 及 `VERSION.md`。
 
-### 2.5 合流审查与爆炸半径门禁 (Merge & Pre-merge Invariant)
-特性分支在合入 `main` 前必须完成四大客观证据门禁：
-1. **爆炸半径量化**：运行 `code-review-graph impact`（或 MCP 工具）确认改动仅局限在目标 Unit 内部；
-2. **环境探针完好**：运行 `node bin/lab.mjs doctor` 确保各 CLI 路径及兼容性完好；
-3. **全仓回归全绿**：运行 `npm test` 保证全量套件 100% 通过；
-4. **接线门禁有效**：确认 Fast Gate 挂载有效，严禁携带未接线孤儿资产进入主干。
+### 2.6 PR 提交规范与合流门禁 (PR Submission & Pre-Merge Invariant)
+特性分支在准备合入 `main` 前必须通过 PR（Pull Request）形式流转，PR 描述必须提供四项确定性证明：
+1. **明确 Unit 归属与上下文**：关联具体工单编号、ADR 或需求意图；
+2. **爆炸半径量化**：运行 `code-review-graph impact` 静态评估，确认改动局限在目标 Unit 内部；
+3. **环境探针完好**：运行 `node bin/lab.mjs doctor` 确保各 CLI 路径及兼容性完好；
+4. **全仓回归全绿与接线核验**：附 `npm test` 全绿日志，并确认 Fast Gate 挂载有效，严禁携带未接线孤儿资产进入主干。
 
 ---
 

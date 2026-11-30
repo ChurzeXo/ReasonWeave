@@ -35,24 +35,32 @@ docs/                辅助文档与待办 (docs/backlogs/)
 1. **主干与保护策略（Trunk-Based / Protected Main）**：
    - `main` 为权威单一事实源（SSOT）与发布主干，所有发包（`npm publish`）与正式 tag 必须且仅能基于 `main` 分支构建；
    - 严禁在未经门禁（`npm test`、`lab doctor`、Anti-Orphan 增量检查）检验前向 `main` 强推（`--force`）未经验证的代码。
-2. **多 Unit 并发特性分支命名规范（Branch Naming Convention）**：
+2. **Agent 自主分支与 PR 决策矩阵（Agent Branch & PR Decision Matrix · 核心自主权律）**：
+   Agent 在着手改动前，必须自主评估任务性质与爆炸半径，按下表选择分支流转策略：
+   | 变更场景 | 判定特征 | 决策策略 | 工作流范式 |
+   |---|---|---|---|
+   | **A. 微小原子改动 (Trunk Fast-Path)** | 纯单 Unit 内部非破坏性实现、文档勘误、新增单元测试、或人类直接指令即时求助且爆炸半径仅限当前模块 | **主干就地推进 (Direct Main)** | 直接在 `main` 编写测试与实现，经 Fast Gate 与本地 `npm test` 绿灯后原子 commit 并推送到 `main`。 |
+   | **B. 单 Unit 中型特性 / 缺陷重构** | 新增 CLI 命令/子命令、复杂 FSM 状态流转改动、需跨会话或多轮交互打磨的单 Unit 逻辑 | **开特性分支 + 独立 PR** | `git checkout -b feat/<unit>/<desc>` $\to$ 开发与单测 $\to$ 运行门禁 $\to$ `git push origin <branch>` $\to$ 呈批 PR（或通过 `gh pr create` 发起审查）。 |
+   | **C. 跨 Unit 联动 / 破坏性架构演进** | 同时修改 $\ge 2$ 个 Unit、改动 `constitution.md`、修改公共 CLI 契约（`package.json bin`）、或升级全局协议基线 | **强制开特性分支 + 双盲审计工单 / 架构 PR** | `git checkout -b arch/<scope>/<desc>` $\to$ 按 Unit 拆解原子 commit $\to$ 开设 `to_lane: audit` 审计工单/PR 呈批人类与对端实测。 |
+   | **D. 并发工单 / 耗时压测 / 实验性探索** | 多会话并发处理不同工单、长链路排错、或需对比多个方案的性能与退化基线 | **强制物理 Worktree 隔离** | `baton-worktree allocate <ticket-id>` $\to$ 独立目录与独立分支 $\to$ 交付验收后 `baton-worktree prune <ticket-id>` 安全回收。 |
+3. **多 Unit 并发特性分支命名规范（Branch Naming Convention）**：
    - 跨 Unit 或多 Agent 并发开发时，必须基于 `main` 创建特性分支，分支严格按 `type/unit-scope/short-desc` 格式命名：
      - 单 Unit 特性：`feat/handoffs/session-ticket-affinity`、`fix/orphan/ast-parser-cache`
      - 架构/基础设施：`arch/spec-guard/overlay-matrix`、`infra/worktree/scheduler-lock`
      - 临时工单隔离：`ticket/<ticket-id>`（由 `baton-worktree allocate` 自动派生）
    - **禁止全大写、下划线混用或无 Unit 归属的游离分支**（如 `test1`, `dev`, `fix_bug`）。
-3. **并发工作区物理隔离（Physical Worktree Isolation）**：
+4. **并发工作区物理隔离（Physical Worktree Isolation）**：
    - 涉及多任务、耗时单测重跑或跨 Unit 对比开发时，必须优先使用 Git Worktree 进行物理目录隔离（`baton-worktree allocate <ticket-id>` 或 `git worktree add .worktrees/<branch> <branch>`）；
    - 严禁在同一工作区内频繁 `git checkout` 导致 `node_modules`、运行态缓存或未提交改动交叉脏污。
-4. **提交原子性与 Commit 规范（Atomic Commits per Unit）**：
+5. **提交原子性与 Commit 规范（Atomic Commits per Unit）**：
    - 单次提交必须遵循 Conventional Commits：`<type>(<unit>): <description>`，如 `feat(handoffs): ...`、`fix(orphan): ...`、`chore(release): ...`；
    - **严禁多 Unit 杂糅提交（No Cross-Unit Entanglement）**：若一次任务涉及多个 Unit，必须按 Unit 边界拆分为独立的原子 commit，各自完成对应 Unit 的测试并同步维护该 Unit 的 `CHANGELOG.md` 与 `VERSION.md`。
-5. **合流审查与爆炸半径门禁（Merge & Pre-merge Invariant）**：
-   - 分支合入主干前必须经过严格复核：
-     1. 运行 `code-review-graph impact` 量化变更影响面与爆炸半径；
-     2. 运行 `node bin/lab.mjs doctor` 确保各 CLI 路径及兼容性完好；
-     3. 运行 `npm test` 确保全仓 100% 绿灯；
-     4. 确认 Fast Gate 挂载有效，严禁携带未接线孤儿资产进入主干。
+6. **PR 提交与合流门禁（PR Submission & Merge Invariant）**：
+   - 当任务需发起 PR（场景 B、C）或合入主干前，PR 描述必须包含：
+     1. **归属 Unit** 与关联 ADR / Issue / 工单号；
+     2. **改动动机与影响面**：附 `code-review-graph impact` 评估结论，证明改动未逸出所属 Unit；
+     3. **客观验证证据 (E1)**：附 `npm test` 与 `node bin/lab.mjs doctor` 全绿输出；
+     4. **接线证明**：确认 Fast Gate 挂载有效，严禁携带未接线孤儿资产合入主干。
 
 ## Key Documents
 - `constitution.md` — 仓库最高宪法（修改须人类审核）
