@@ -64,6 +64,9 @@ Unit 之间保持松耦合，不得产生强环形依赖；消费方可单选任
 ### T11 — 微观工程原子技能零污染切片调度律 (Zero-Pollution Micro-Skills Invariant · ADR-0015)
 微观工程技能库（TDD 红绿循环、排错四步法、先验后报、需求澄清）与宏观 Baton 工单流转深度融合；技能采用“渐进式原子切片”按需注入，严禁全局上下文臃肿污染；重大重构与交割审计必须提供技能落地与 E1 级客观证据。
 
+### T12 — 多 Unit Git 分支管理与提交原子性律 (Multi-Unit Git Branching & Atomic Commits · ADR-0020)
+`main` 分支为发布与权威单一事实源；特性分支严格遵循 `<type>/<unit>/<desc>` 确定性命名规范；多任务、耗时单测或跨 Unit 对比必须通过 Git Worktree 物理隔离工作区；严禁跨 Unit 杂糅提交，任何变更必须按 Unit 边界解耦为原子 commit，并同步维护对应 Unit 的测试、`CHANGELOG.md` 与 `VERSION.md`。
+
 ---
 
 ## 3. Unit 隔离与维护原则 (Unit Isolation Principles)

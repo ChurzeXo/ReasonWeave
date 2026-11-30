@@ -1,0 +1,77 @@
+# 22. 多 Unit Git 分支管理与隔离纪律 (Multi-Unit Git Branching & Isolation Protocol)
+
+## 概述
+ReasonWeave 作为微内核 + 多 Unit 架构的能力库，工程单元具有高度的自治性。为了避免多 Agent 并发开发、多任务交接以及频繁版本发布时的分支混乱与历史交叉污染，本规范定义了标准化的 Git 工作流。
+
+---
+
+## 1. 主干与保护策略（Trunk-Based Development）
+
+1. **权威单一事实源（SSOT）**：
+   - `main` 分支是全生态的单一事实源；
+   - 所有的正式 Tag、npm 发布（`npm publish`）均在 `main` 分支执行；
+   - 生产环境或消费方拉取的基线必须对应 `main` 分支的构建结果。
+2. **免受污染保护**：
+   - 禁止在未经本地或 CI 门禁（`npm test` 100% 绿灯、`node bin/lab.mjs doctor` 正常、Anti-Orphan 增量检查通过）验证前向 `main` 强推或直接合入未成熟改动。
+
+---
+
+## 2. 特性分支命名契约（Branch Naming Convention）
+
+所有新功能开发、重构或缺陷排查必须从最新的 `main` 派生独立特性分支。分支名称必须包含**变更类型**、**所属 Unit** 与**极简动宾描述**：
+
+```text
+<type>/<unit-scope>/<short-desc>
+```
+
+### 规范列表：
+| 分支模式 | 适用场景 | 示例 |
+|---|---|---|
+| `feat/<unit>/<desc>` | 某个特定 Unit 的新增能力 | `feat/handoffs/session-ticket-affinity` |
+| `fix/<unit>/<desc>` | 某个特定 Unit 的缺陷修复 | `fix/orphan/ast-parser-cache` |
+| `arch/<unit>/<desc>` | 涉及跨模块或全局架构演进 | `arch/spec-guard/overlay-matrix` |
+| `infra/<unit>/<desc>` | 脚本、工具链、CI/CD 调整 | `infra/worktree/scheduler-lock` |
+| `ticket/<ticket-id>` | 临时工单、自动化任务运行隔离 | `ticket/TEST-PROJECT-20261130-1010` |
+
+> 🚫 **禁止命名**：游离分支、无归属名称（如 `test`, `dev`, `my_branch`, `fix_bug`）。
+
+---
+
+## 3. 并发工作区物理隔离（Git Worktree Isolation）
+
+在多工单并发执行或对比排查时，严禁在同一个工作区内随意 `git checkout`，以免导致单测临时文件、`node_modules` 软链与状态日志污染。
+
+### 最佳实践流程：
+```bash
+# 1. 为目标工单分配独立物理隔离目录
+baton-worktree allocate <ticket-id>
+
+# 2. 进入隔离工作区进行开发与测试
+cd .worktrees/<ticket-id>
+npm test
+
+# 3. 验收交付后安全回收
+cd ../..
+baton-worktree prune <ticket-id>
+```
+
+---
+
+## 4. 单 Unit 提交原子性（Atomic Commits per Unit）
+
+1. **严格遵循 Conventional Commits**：
+   - 格式：`<type>(<unit>): <description>`，例如 `feat(handoffs): ...`、`fix(orphan): ...`、`chore(release): ...`。
+2. **严禁跨 Unit 杂糅（No Cross-Unit Entanglement）**：
+   - 单次 commit 仅限改动一个 Unit 的内容；
+   - 若单次研发触及多个 Unit，必须按 Unit 边界切分成若干原子 commit；
+   - 每个 Unit 的 commit 必须同时包含该 Unit 的实现、测试用例，并同步更新该 Unit 的 `CHANGELOG.md` 与 `VERSION.md`。
+
+---
+
+## 5. 合流前置核验矩阵（Pre-Merge Verification）
+
+分支在准备发起 PR 或合入 `main` 前，必须依次通过以下静态与动态验证：
+1. **变更影响面量化**：运行 `code-review-graph impact`（或 MCP 工具），确认无未预期的下游副作用；
+2. **环境探针诊断**：运行 `node bin/lab.mjs doctor`，确认各 CLI Shim 与软链可用性；
+3. **全量单测全绿**：运行 `npm test`，确认全仓所有套件通过；
+4. **接线门禁防护**：确保 `lab-orphan check-diff --staged` 拦截有效，无任何未接入调用链的死代码或孤儿资产。
