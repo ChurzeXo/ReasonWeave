@@ -14,19 +14,11 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { execFileSync, execSync } from 'node:child_process';
+import { readToolkitVersion } from '../bin/version.mjs';
 
 const PKG_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BATON_CLI = path.join(PKG_ROOT, 'units', 'handoffs', 'handoff.mjs');
-const CURRENT_VERSION = (() => {
-  try {
-    const vFile = path.join(PKG_ROOT, 'units', 'handoffs', 'VERSION.md');
-    const content = fs.readFileSync(vFile, 'utf8').trim();
-    const match = content.match(/v\d+\.\d+\.\d+/);
-    return match ? match[0] : 'v2.30.0';
-  } catch {
-    return 'v2.30.0';
-  }
-})();
+const CURRENT_VERSION = `v${readToolkitVersion()}`;
 
 const cliDirs = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const envRoots = process.env.LAB_CONSUMER_ROOTS

@@ -4,21 +4,13 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { execSync, execFileSync } from 'node:child_process';
+import { readToolkitVersion } from './version.mjs';
 
 const PKG_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const UNITS_DIR = path.join(PKG_ROOT, 'units');
 const TEMPLATES_DIR = path.join(UNITS_DIR, 'playbook', 'templates');
 
-const LAB_VERSION = (() => {
-  try {
-    const pkgPath = path.join(PKG_ROOT, 'package.json');
-    if (fs.existsSync(pkgPath)) {
-      const data = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
-      if (data.version) return data.version;
-    }
-  } catch {}
-  return '1.3.0';
-})();
+const LAB_VERSION = readToolkitVersion();
 
 const args = process.argv.slice(2);
 const command = args[0] || 'help';
