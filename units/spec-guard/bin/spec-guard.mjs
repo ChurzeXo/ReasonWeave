@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { readToolkitVersion } from '../../../bin/version.mjs';
 import {
   buildAndCheckMatrix,
   formatConsoleReport,
@@ -25,17 +26,7 @@ import { traceAllAdrsWiring } from '../core/wiring_tracer.mjs';
 
 const PKG_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TEMPLATES_DIR = path.join(PKG_ROOT, 'templates');
-const SPEC_GUARD_VERSION = (() => {
-  try {
-    const vFile = path.join(PKG_ROOT, 'VERSION.md');
-    if (fs.existsSync(vFile)) {
-      const line = fs.readFileSync(vFile, 'utf8').trim().split('\n')[0];
-      const match = line.match(/v?(\d+\.\d+\.\d+)/);
-      if (match) return match[1];
-    }
-  } catch {}
-  return '2.2.0';
-})();
+const SPEC_GUARD_VERSION = readToolkitVersion(PKG_ROOT);
 
 const args = process.argv.slice(2);
 const command = args[0] || 'check';

@@ -1,5 +1,10 @@
 # Changelog - spec-guard (drift-gate)
 
+## [2.0.0] - 2026-12-01
+
+### Changed
+- **全仓 Lockstep 版本收口**：通过 `bin/version.mjs` 统一读取根目录 `package.json`（`v2.0.0`），`VERSION.md` 同步对齐 `v2.0.0`。
+
 ## [2.2.2] - 2026-11-27
 
 ### Fixed
