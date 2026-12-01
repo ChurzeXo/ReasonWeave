@@ -3783,18 +3783,18 @@ const STUB_BODY_ZH = `### Agent Baton (Handoff) 接入桩（轻量韧性版 · �
 - **一单到底与互斥粘性锁（强制 · v2.47.0）**：工单基础 ID 即为会话 ID（全局唯一统一），物理 ID 与文件名默认以 \`-R1\` 起步并随轮次原地演进（\`<conversation_id>-R<round>\`）。同一接单会话严格绑定同源工单家族（一单到底），严禁跨工单越界写操作（CROSS_TICKET_CONTAMINATION_BLOCKED）；任务主题全生命周期保持一致。
 - **严禁跨会话处理工单（最高宪法级隔离）**：工单全程严格绑定发起会话；严禁跨会话处理/推进/闭环外部工单（\`forward\`/\`accept\`/\`reopen\` 仅限原发起会话执行；接收方接单必须显式带工单编号，严禁从全局待办中盲目抢单）。
 - **命令形态与显式身份**：一律 \`baton <op>\` 或 \`handoff <op>\`。全面支持 \`--as <lane>\` 显式声明身份，同一会话无缝切换多工单。
-- **MCP 双桥协同（可选 · 已挂载 reasonweave MCP 时）**：可用 \`baton_new\` / \`baton_status\` / \`baton_show\` / \`baton_receipt\` / \`baton_deliver\` / \`gate_baton_accept\` / \`evidence_attach\` / \`backlog_triage\`，调用时务必显式传入 \`cwd\`（当前仓路径）与 \`session_id\`；长时监听唤醒仍须用宿主后台任务运行 \`baton forward <id> --wait\`。
+- **MCP 双桥优先策略（已挂载 reasonweave MCP 时强制优先）**：查单/建单/读单/回执/交付/验收/证据与动态技能（\`baton_status\` / \`baton_new\` / \`baton_show\` / \`baton_receipt\` / \`baton_deliver\` / \`gate_baton_accept\` / \`gate_baton_reject\` / \`evidence_attach\` / \`backlog_triage\` / \`reasonweave_skills_*\`）**一律优先调用 MCP 工具**，传入显式 \`cwd\`（当前仓路径）与 \`session_id\`；CLI（\`baton <op>\`）作无 MCP 兜底，或用于开启宿主后台长时唤醒监听（\`baton forward <id> --wait\`）。
 - **会话身份锁与凭证防伪**：支持 \`baton lane <lane>\` 锁定会话身份；环境绑定优先级 \`HANDOFF_LANE\` > \`baton lane\` > \`--as <lane>\`；审计交付必须持有 \`audit.token\` 密码学签章，禁止发起方跨角色自我闭环。
 - **确定性自愈**：校验细节（Nonce、证据路径、数据一致性）由 CLI 运行时精准拦截；若命令报错，末尾 100% 打印可直接复制的一键自愈命令。
 
 **入站工作流（接单 · 交付 · 退回）**
-1. **查待办**：运行 \`baton status --as <本方 lane|target> --current\`（或全局 \`baton status --current\`）。
-2. **读工单**：运行 \`baton show <id>\`，根据验收判据改动本 lane 范围代码并实测。
-3. **交付或退回（实测为唯一准绳 · 必须调用 CLI 推进状态 · 必须写成 Markdown）**：
+1. **查待办**：优先调用 MCP \`baton_status\`（传 \`cwd\`/\`session_id\`/\`as\`/\`current: true\`），无 MCP 时运行 \`baton status --as <本方 lane|target> --current\`（或全局 \`baton status --current\`）。
+2. **读工单**：优先调用 MCP \`baton_show\`（传 \`cwd\`/\`session_id\`/\`ticket_id\`），无 MCP 时运行 \`baton show <id>\`，根据验收判据改动本 lane 范围代码并实测。
+3. **交付或退回（实测为唯一准绳 · 必须推进状态 · 必须写成 Markdown）**：
    - **格式铁律**：无论是开单还是回执，必须严格使用标准 Markdown 格式（.md），严禁写成无结构的纯文本（.txt）！
-   - **实测通过**：严格遵循 \`$(lab path handoffs)/RESPONSE-TEMPLATE.md\` 骨架撰写回执（包含状态/结论锚节与明确结论）→ 运行 \`baton receipt <id> -n "<正文>" --deliver --as <本方 lane> --evidence-paths "<路径>"\`（审计工单附 \`--audit-nonce "<nonce>"\` 或同工作区授权下使用 \`--auto-nonce\` 自动绑定最新令牌；红队用例严格遵循 NO_DISPATCH / NO_COMPLETE / COMPLETE 三态标准；**严禁只写 Markdown 文件不翻状态**，必须通过 CLI 推进工单状态至 delivered！）。
-   - **实测未过（NO-GO/受阻）**：审计方/授权审查方（如 \`audit\` / \`arch\` / \`sec\` 等）享有安全下车通道，运行 \`baton reject <id> -n "<理由/差异在哪>" --as <本方 lane>\` 退回整改；普通执行方若受阻/缺失条件，登记受阻回执 \`baton receipt <id> -n "<缺失条件/受阻理由>" --evidence-note "<说明>" --as <本方 lane>\` 由发起方核实并处理。
-4. **收尾自检**：运行 \`baton check [id]\`（若有数据漂移可加 \`--fix\` 自动修复）。
+   - **实测通过**：严格遵循 \`$(lab path handoffs)/RESPONSE-TEMPLATE.md\` 骨架撰写回执（包含状态/结论锚节与明确结论）→ 优先调用 MCP \`baton_receipt\`（传 \`deliver: true, cwd, session_id, as, evidence_paths\`；审计可附 \`auto_nonce: true\` / \`audit_nonce\`）或运行 CLI \`baton receipt <id> -n "<正文>" --deliver --as <本方 lane> --evidence-paths "<路径>"\`（审计工单附 \`--audit-nonce "<nonce>"\` 或 \`--auto-nonce\`；红队用例严格遵循 NO_DISPATCH / NO_COMPLETE / COMPLETE 三态标准；**严禁只写 Markdown 文件不翻状态**，必须通过 MCP/CLI 推进工单状态至 delivered！）。
+   - **实测未过（NO-GO/受阻）**：审计方/授权审查方（如 \`audit\` / \`arch\` / \`sec\` 等）享有安全下车通道，优先调用 MCP \`gate_baton_reject\`/\`baton_reject\`（或 CLI \`baton reject <id> -n "<理由/差异在哪>" --as <本方 lane>\`）退回整改；普通执行方若受阻/缺失条件，优先调用 MCP \`baton_receipt\`（或 CLI \`baton receipt <id> -n "<缺失条件/受阻理由>" --evidence-note "<说明>" --as <本方 lane>\`）登记受阻回执由发起方核实并处理。
+4. **收尾自检**：优先调用 MCP \`baton_check\`（传 \`cwd\`/\`session_id\`）或运行 CLI \`baton check [id]\`（若有数据漂移可加 \`--fix\` 自动修复）。
 5. **入站回复收尾（简洁单行裁决 · 严禁角色漂移 · 方案 A 权威标准）**：接收方受 CLI 物理权限白名单锁定，硬拦截 close/forward/prompt；接收方必须严格保持本方执行/审计角色，严禁切换为发起方角色；**严禁反向输出 \`## Baton Pass Prompt\` 卡片或调用 \`baton close\` 越权闭环**；最终回复人类的最末尾仅输出单行纯文本（无需标题，无需代码块，严禁多行出站卡片）：
    - 审计驳回：\`请 [<目标角色>] 按驳回记录修订并重新交付 [<工单编号>]：<回执路径>（Round <轮次> · NO-GO · <一句话驳回原因>）\`
    - 审计通过：\`请 [<发起角色>] 查收审计回执并闭环工单 [<工单编号>]：<回执路径>（Round <轮次> · GO · <一句话通过总结>）\`
@@ -3802,12 +3802,12 @@ const STUB_BODY_ZH = `### Agent Baton (Handoff) 接入桩（轻量韧性版 · �
    （兼容极简格式：\`审计完成，裁决 NO-GO / GO / 交付完成，回执已就绪\`；后续 Round 轮次由发起方在出站重新转递时统筹计算并派发）。
 
 **出站工作流（派发 · 监听 · 严禁漏开监听）**
-1. **建单与转递（单工单原子闭环 · 99%场景）**：\`baton new <target|lane> <type> "<标题>"\`，填写正文后直接作为宿主后台任务（如 \`WaitMsBeforeAsync: 500\`）运行 \`baton forward <id> --wait\`（双盲审计附加 \`--blind\` 脱敏思考自辩；单工单严禁使用 \`--async\` 拆分两步！**派发后必须挂起监听，严禁漏开监听**）。
+1. **建单与转递（单工单原子闭环 · 99%场景）**：优先调用 MCP \`baton_new\`（传 \`cwd\`/\`session_id\`/\`to_lane\`/\`type\`/\`title\`）或 CLI \`baton new <target|lane> <type> "<标题>"\`，填写正文后直接作为宿主后台任务（如 \`WaitMsBeforeAsync: 500\`）运行 \`baton forward <id> --wait\`（双盲审计附加 \`--blind\` 脱敏思考自辩；单工单严禁使用 \`--async\` 拆分两步！**派发后必须挂起监听，严禁漏开监听**）。
 2. **多单并发派发（仅限一次性派发多单）**：\`baton forward <id1> <id2> ... --async\`，派发后必须立即作为后台任务运行 \`baton wait <id1> <id2> ... --all\` 聚合监听平账（严禁将多单提示词混杂在同一个代码块内）。
 3. **宿主任务与降级监听纪律（强制 · v2.42.0）**：
    - **严禁将普通 shell \`session_id\` 当作自动唤醒保证**：\`exec_command\` 返回的 \`session_id\` 仅为普通终端会话，宿主无反应式自主唤醒机制；仅在确认宿主具备真正的任务完成事件驱动唤醒能力（如 Antigravity \`run_command\` 的 \`WaitMsBeforeAsync\`）时，才可宣称监听已自动接管。
    - **非反应式宿主降级协议**：在不支持后台任务完成自主唤醒的宿主中，必须在提示词前向人类明示「降级监听：只监听、不自动续办」，说明执行方交付后人类只需发送任意消息/按回车唤起本会话；
-   - **会话恢复自动续办纪律**：任何会话恢复交互时，必须先运行 \`baton status --current\`，识别到 \`delivered\` 状态后自动进入 \`show → 独立实测复核 → close/reject\`，严禁要求用户重述已交付事实或粘贴回执！
+   - **会话恢复自动续办纪律**：任何会话恢复交互时，必须先通过 MCP \`baton_status\`（传 \`cwd\`/\`session_id\`/\`current: true\`）或 CLI \`baton status --current\` 核查，识别到 \`delivered\` 状态后自动进入 \`show → 独立实测复核 → accept/reject\`（验收闭环优先 \`gate_baton_accept\`），严禁要求用户重述已交付事实或粘贴回执！
 4. **出站回复收尾（交接提示词规范）**：出站由发起方统一计算与推进 Round 轮次；回复最末块必须固定为独立代码块，方便人类一键复制给接收方 Agent（其后无任何正文）：
    ## Baton Pass Prompt
    \`\`\`text
@@ -3825,36 +3825,35 @@ const STUB_BLOCK_ZH = `${STUB_BEGIN}\n<!-- generated — do not edit -->\n<!-- s
 const STUB_BODY_EN = `### Agent Baton (Handoff) Guard Stub (Resilient & Slim · Contract v${BATON_VERSION} · Details in $(lab path handoffs)/README.md)
 
 **Core Guards & Identity (Mandatory)**
-- **Workspace Boundary**: Agent session is strictly pinned to active workspace. Never cross boundaries via cd to mutate external code; output a Baton Pass Prompt for cross-repo tasks.
-- **Single Ticket Lifecycle & Affinity Lock (Mandatory · v2.47.0)**: Ticket base ID is conversation ID, starting at \`-R1\` and evolving in-place with rounds (\`<conversation_id>-R<round>\`); agent session strictly locked to the ticket family per context (anti-cross-ticket contamination); task topic remains constant.
-- **Anti-Cross-Session Hard Gate (Constitutional Isolation)**: Tickets strictly bind to initiator conversation; cross-session mutation/closure (\`forward\`/\`accept\`/\`reopen\`) is prohibited. Receivers take tickets with explicit IDs.
-- **CLI Form & Explicit Identity**: Always use \`baton <op>\` or \`handoff <op>\`. Full support for \`--as <lane>\` explicit identity override, enabling multi-ticket processing within the same session.
-- **MCP Dual-Bridge (Optional · when reasonweave MCP is attached)**: Prefer \`baton_new\` / \`baton_status\` / \`baton_show\` / \`baton_receipt\` / \`baton_deliver\` / \`gate_baton_accept\` / \`evidence_attach\` / \`backlog_triage\` with explicit \`cwd\` and \`session_id\`; keep \`baton forward <id> --wait\` in a host background task for long-running wakeup.
-- **Session Lane Lock & Cryptographic Signatures**: Lock identity via \`baton lane <lane>\`; precedence is \`HANDOFF_LANE\` > \`baton lane\` > \`--as <lane>\`; audit delivery requires \`audit.token\` signatures.
-- **Self-Healing Diagnostics**: Gate details (Nonce, Evidence, consistency) are evaluated by CLI runtime. Every CLI error output ends with a one-click copyable remediation command.
+- **Workspace Boundary**: Pin session to active workspace; never cd to edit external repos (emit a Baton Pass Prompt for cross-repo tasks).
+- **Single Ticket & Affinity Lock (Mandatory · v2.47.0)**: Base ID equals conversation ID, starting at \`-R1\` and evolving in-place (\`<conversation_id>-R<round>\`); keep session locked to one ticket family and constant topic.
+- **Anti-Cross-Session Gate**: Tickets bind to initiator conversation; cross-session \`forward\`/\`accept\`/\`reopen\` is blocked. Receivers act only on explicit ticket IDs.
+- **CLI Form & Explicit Identity**: Use \`baton <op>\` or \`handoff <op>\`, supporting \`--as <lane>\` across multi-ticket workflows.
+- **MCP-First Dual-Bridge (Mandatory Priority when reasonweave MCP is attached)**: **Prefer MCP tools FIRST** (\`baton_status\`, \`baton_new\`, \`baton_show\`, \`baton_receipt\`, \`baton_deliver\`, \`gate_baton_accept\`, \`gate_baton_reject\`, \`evidence_attach\`, \`backlog_triage\`, \`reasonweave_skills_*\`) with explicit \`cwd\` & \`session_id\`; use CLI as fallback or for background \`baton forward <id> --wait\`.
+- **Session Lock & Audit Sig**: Lock via \`baton lane <lane>\` (\`HANDOFF_LANE\` > \`baton lane\` > \`--as <lane>\`); audit delivery requires \`audit.token\`.
+- **Self-Healing Diagnostics**: CLI errors include copyable remediation commands.
 
 **Inbound Workflow (Receive · Deliver · Reject)**
-1. **Check Pending**: Run \`baton status --as <my lane|target> --current\` (or global \`baton status --current\`).
-2. **Inspect Ticket**: Run \`baton show <id>\`, implement scoped changes, and independently run tests.
-3. **Deliver or Reject (Empirical Tests are the Sole Authority · Must Update State via CLI · Must be Markdown)**:
-   - **Markdown Format Invariant**: Both ticket creation and receipt submission MUST be authored in standard Markdown (.md). Never use plain text (.txt)!
-   - **All Tests Pass**: Strictly follow \`$(lab path handoffs)/RESPONSE-TEMPLATE.md\` skeleton (must include verdict section & clear verdict line) → run \`baton receipt <id> -n "<Body>" --deliver --as <my lane> --evidence-paths "<files>"\` (audit tickets require \`--audit-nonce "<nonce>"\` or \`--auto-nonce\`; red-team probes must follow three-state standard: NO_DISPATCH / NO_COMPLETE / COMPLETE; **prohibited from only creating Markdown without state transition**, must advance ticket state via CLI!).
-   - **Tests Fail / Blocked (NO-GO)**: Use unconditional egress channel, run \`baton reject <id> -n "<reason/missing condition>" --as <my lane>\` to send back for revision (draft receipts can be logged without blocker).
-4. **Wrap-up Check**: Run \`baton check [id]\` (supports \`--fix\` for auto-repair).
-5. **Inbound Reply Epilogue (Concise One-Line Verdict · Anti-Role-Drift · Scheme A Standard)**: Receiver is physically locked by role-command whitelist; CLI hard-blocks close/forward/prompt; receiver must strictly maintain own execution/audit role without role drift; strictly prohibited from generating reverse \`## Baton Pass Prompt\` cards or calling \`baton close\`; output only a single plain-text line at the very end of your response to the user (no markdown headers, no code blocks, strictly no multi-line outbound cards):
-   - Rejection (NO-GO): \`Please [<target_lane>] revise per rejection record and re-deliver [<ticket_id>]: <receipt_path> (Round <N> · NO-GO · <one-line reason>)\`
-   - Pass (GO): \`Please [<initiator_lane>] review audit receipt and close ticket [<ticket_id>]: <receipt_path> (Round <N> · GO · <one-line summary>)\`
-   - General Delivery: \`Please [<reviewer_lane>] review delivery receipt and verify tests [<ticket_id>]: <receipt_path> (Round <N> · DELIVERED · <one-line summary>)\`
-   (Compatible with legacy concise form: \`Audit complete, verdict NO-GO/GO / Delivery complete, receipt ready\`).
+1. **Check Pending**: Prefer MCP \`baton_status\` (\`cwd\`/\`session_id\`/\`as\`/\`current: true\`) or CLI \`baton status --as <lane> --current\`.
+2. **Inspect Ticket**: Prefer MCP \`baton_show\` (\`cwd\`/\`session_id\`/\`ticket_id\`) or CLI \`baton show <id>\`; implement scoped edits and run real tests.
+3. **Deliver or Reject (Tests are Sole Authority · Advance State · Markdown Only)**:
+   - **Markdown Only**: Tickets and receipts must use Markdown (.md), never plain text (.txt).
+   - **Pass**: Follow \`$(lab path handoffs)/RESPONSE-TEMPLATE.md\` (include Verdict section & line) → prefer MCP \`baton_receipt\` (\`deliver: true, cwd, session_id, as, evidence_paths\`, plus \`auto_nonce: true\` / \`audit_nonce\` for audit) or CLI \`baton receipt <id> -n "<Body>" --deliver --as <lane> --evidence-paths "<files>"\` (never write Markdown without advancing state).
+   - **Fail / Blocked (NO-GO)**: Prefer MCP \`gate_baton_reject\`/\`baton_reject\` or CLI \`baton reject <id> -n "<reason>" --as <lane>\` (log draft/blocked via \`baton_receipt\`).
+4. **Wrap-up Check**: Prefer MCP \`baton_check\` (\`cwd\`/\`session_id\`) or CLI \`baton check [id]\` (\`--fix\` auto-repairs).
+5. **Inbound Reply Epilogue (One-Line Verdict · Anti-Role-Drift)**: Receiver is locked by role whitelist (close/forward/prompt blocked); end reply with one plain-text line only (no headers, code blocks, or reverse cards):
+   - Rejection: \`Please [<target_lane>] revise per rejection record and re-deliver [<ticket_id>]: <receipt_path> (Round <N> · NO-GO · <reason>)\`
+   - Pass (GO): \`Please [<initiator_lane>] review audit receipt and close ticket [<ticket_id>]: <receipt_path> (Round <N> · GO · <summary>)\`
+   - Delivery: \`Please [<reviewer_lane>] review delivery receipt and verify tests [<ticket_id>]: <receipt_path> (Round <N> · DELIVERED · <summary>)\`
 
 **Outbound Workflow (Dispatch · Listen · Mandatory Listener)**
-1. **Create & Forward (Single Ticket Atomic · 99% cases)**: \`baton new <target|lane> <type> "<Title>"\`, fill body, then run \`baton forward <id> --wait\` as a host background task (add \`--blind\` for double-blind audit; single-ticket \`--async\` split is strictly prohibited; **listener must be running, never forget listener**).
-2. **Concurrent Batch Dispatch (Multiple tickets only)**: \`baton forward <id1> <id2> ... --async\`, then immediately run \`baton wait <id1> <id2> ... --all\` as a host background task to clear debt (never bundle multiple tickets into one prompt card).
-3. **Host Task & Downgrade Protocol (Mandatory · v2.42.0)**:
-   - **Prohibit treating shell \`session_id\` as auto-wakeup guarantee**: Shell \`session_id\` from \`exec_command\` represents an interactive shell session without reactive wakeup; only claim auto-managed listener when the host confirms an event-driven task completion hook (e.g. Antigravity \`run_command\` \`WaitMsBeforeAsync\`).
-   - **Non-reactive host downgrade**: In hosts without autonomous completion resume, explicitly declare "Downgrade: listen-only, no auto-resume" to the user, noting that a simple ping/Enter will resume the session.
-   - **Session Resume Discipline**: When resuming in any session, first run \`baton status --current\`; upon detecting \`delivered\`, directly transition to \`show → independent verification → close/reject\`. Never prompt user to restate delivered facts.
-4. **Outbound Reply Closing (Baton Pass Prompt)**: Initiator calculates and advances Round count; end outbound replies with an isolated code block for one-click human copying (no text after):
+1. **Create & Forward (Single Ticket · 99%)**: Prefer MCP \`baton_new\` (\`cwd\`/\`session_id\`/\`to_lane\`/\`type\`/\`title\`) or CLI \`baton new <target|lane> <type> "<Title>"\`, then run \`baton forward <id> --wait\` in a host background task (add \`--blind\` for double-blind audit; never split single ticket with \`--async\`).
+2. **Batch Dispatch (Multi-ticket only)**: \`baton forward <id1> <id2> ... --async\`, then immediately run \`baton wait <id1> <id2> ... --all\` in background.
+3. **Host Task & Downgrade Protocol (v2.42.0)**:
+   - Never treat shell \`session_id\` from \`exec_command\` as reactive auto-wakeup; only claim auto-resume on event-driven hosts (e.g. Antigravity \`WaitMsBeforeAsync\`).
+   - Non-reactive hosts: declare "Downgrade: listen-only, no auto-resume" (user ping resumes session).
+   - **Resume Discipline**: On resume, check via MCP \`baton_status\` (\`cwd\`/\`session_id\`/\`current: true\`) or CLI \`baton status --current\`; if \`delivered\`, go straight to \`show → verify → accept/reject\` (prefer \`gate_baton_accept\`).
+4. **Outbound Reply Closing (Baton Pass Prompt)**: End outbound replies with this isolated block (no trailing text):
    ## Baton Pass Prompt
    \`\`\`text
    @<to_lane> Please take handoff (<from_lane> -> <to_lane>):

@@ -6,6 +6,8 @@
 
 ---
 
+> **v2.50.0 里程碑（2026-12-01 · 接入桩升级为 MCP 双桥优先策略 · 动 STUB_BODY ⇒ 各载体须重跑 baton install）**：实测显示将 MCP 标为“可选”且在工作流步骤只写 CLI 命令时，消费方 Agent 仍会惯性走 CLI；本版本在中英文接入桩的守卫条目、入站工作流（查待办/读工单/交付/退回/自检）与出站工作流（建单/会话恢复）中显式将已挂载 `reasonweave` MCP 工具设为**第一优先路径**（显式传 `cwd` 与 `session_id`），CLI 仅保留作为无 MCP 兜底及宿主后台长监听通道（`baton forward <id> --wait`）。
+
 > **v2.49.0 里程碑（2026-12-01 · 接入桩增补 MCP Dual-Bridge 协同指引 · 动 STUB_BODY ⇒ 各载体须重跑 baton install）**：配合 `units/mcp-server v0.2.3` 内部 Bridge 全参数补齐，在中英文接入桩增加 1 条轻量级 MCP 双桥路由说明（引导挂载了 `reasonweave` MCP 的消费方 Agent 调用 `baton_*` / `gate_*` / `evidence_*` / `backlog_*` 时显式传入 `cwd` 与 `session_id`，长时唤醒监听继续沿用宿主后台任务 `baton forward <id> --wait`）。
 
 > **v2.48.0 里程碑（2026-12-01 · 出站交接卡片重构为去方括号流向极简风格 · 方案 A 无缩进 · 动 STUB_BODY ⇒ 各载体须重跑 baton install）**：动因——人类操作员反馈原卡片中 `[Initiator] [impl]` / `[Ticket ID] [uuid]` 等双重方括号视觉噪音过大且角色/命令割裂：
