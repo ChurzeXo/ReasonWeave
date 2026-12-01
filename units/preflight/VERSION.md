@@ -1,3 +1,3 @@
-v2.0.0 — 2026-12-01 (ReasonWeave Lockstep · SSOT: package.json)
+v2.0.1 — 2026-12-01 (ReasonWeave Lockstep · SSOT: package.json)
 
 > 历史记录：v1.1.0 — 2026-11-13
