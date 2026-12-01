@@ -6,6 +6,8 @@
 
 ---
 
+> **v2.0.0 里程碑（2026-12-01 · 全仓 Lockstep 版本统一 + 接入桩 `stub:sha256` 内容指纹解耦 · 动 STUB_BODY ⇒ 各载体须重跑 baton install）**：① 收口 `handoffs` 至全仓统一版本基线 `v2.0.0`（SSOT 为根目录 `package.json`，通过 `bin/version.mjs` 解析，`VERSION.md` 同步对齐 `v2.0.0`）；② 移除 `STUB_BODY` 首行的动态 `v${BATON_VERSION}` 字符串，升级 `baton doctor` / `baton link --check` 与 `baton link` 为基于 `inspectStubDrift` 的 `stub:sha256` 内容指纹校验，兼顾遗留无标记 `契约 vX.Y.Z` 兼容；从此后续纯外围模块发版不再引发消费方接入桩无谓漂移告警。
+
 > **v2.50.0 里程碑（2026-12-01 · 接入桩升级为 MCP 双桥优先策略 · 动 STUB_BODY ⇒ 各载体须重跑 baton install）**：实测显示将 MCP 标为“可选”且在工作流步骤只写 CLI 命令时，消费方 Agent 仍会惯性走 CLI；本版本在中英文接入桩的守卫条目、入站工作流（查待办/读工单/交付/退回/自检）与出站工作流（建单/会话恢复）中显式将已挂载 `reasonweave` MCP 工具设为**第一优先路径**（显式传 `cwd` 与 `session_id`），CLI 仅保留作为无 MCP 兜底及宿主后台长监听通道（`baton forward <id> --wait`）。
 
 > **v2.49.0 里程碑（2026-12-01 · 接入桩增补 MCP Dual-Bridge 协同指引 · 动 STUB_BODY ⇒ 各载体须重跑 baton install）**：配合 `units/mcp-server v0.2.3` 内部 Bridge 全参数补齐，在中英文接入桩增加 1 条轻量级 MCP 双桥路由说明（引导挂载了 `reasonweave` MCP 的消费方 Agent 调用 `baton_*` / `gate_*` / `evidence_*` / `backlog_*` 时显式传入 `cwd` 与 `session_id`，长时唤醒监听继续沿用宿主后台任务 `baton forward <id> --wait`）。

@@ -22,19 +22,10 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { execFileSync, execSync, spawn } from 'node:child_process';
+import { readToolkitVersion } from '../../bin/version.mjs';
 
 const SCRIPT_ROOT = path.dirname(fileURLToPath(import.meta.url));
-const BATON_VERSION = (() => {
-  try {
-    const vPath = path.join(SCRIPT_ROOT, 'VERSION.md');
-    if (fs.existsSync(vPath)) {
-      const line = fs.readFileSync(vPath, 'utf8').trim().split('\n')[0];
-      const m = line.match(/v?(\d+\.\d+\.\d+)/);
-      if (m) return m[1];
-    }
-  } catch {}
-  return '2.38.1';
-})();
+const BATON_VERSION = readToolkitVersion(SCRIPT_ROOT);
 
 // ── Workspace Provider 扩展驱动挂载（微内核解耦 · ADR-0003）──────────────────
 function resolveWorkspaceDriver() {
@@ -3776,7 +3767,7 @@ const STUB_CANON = (s) => s
   .replace(/<!-- stub:sha256:[0-9a-f]+ -->\n?/g, '')
   .replace(/\s+$/, '');
 
-const STUB_BODY_ZH = `### Agent Baton (Handoff) 接入桩（轻量韧性版 · 细则以 $(lab path handoffs)/README.md 契约 v${BATON_VERSION} 为准）
+const STUB_BODY_ZH = `### Agent Baton (Handoff) 接入桩（轻量韧性版 · 细则以 $(lab path handoffs)/README.md 契约为准）
 
 **核心守卫与身份（强制）**
 - **物理工作区边界**：会话严格绑定当前宿主工作区，严禁跨仓 cd 操作外部代码；跨仓请输出交接提示词引导人类在目标仓 Agent 会话中派发。
@@ -3822,7 +3813,7 @@ const STUB_BODY_ZH = `### Agent Baton (Handoff) 接入桩（轻量韧性版 · �
 const STUB_SHA_ZH = crypto.createHash('sha256').update(STUB_BODY_ZH).digest('hex').slice(0, 8);
 const STUB_BLOCK_ZH = `${STUB_BEGIN}\n<!-- generated — do not edit -->\n<!-- stub:sha256:${STUB_SHA_ZH} -->\n${STUB_BODY_ZH}\n${STUB_END}`;
 
-const STUB_BODY_EN = `### Agent Baton (Handoff) Guard Stub (Resilient & Slim · Contract v${BATON_VERSION} · Details in $(lab path handoffs)/README.md)
+const STUB_BODY_EN = `### Agent Baton (Handoff) Guard Stub (Resilient & Slim · Details in $(lab path handoffs)/README.md)
 
 **Core Guards & Identity (Mandatory)**
 - **Workspace Boundary**: Pin session to active workspace; never cd to edit external repos (emit a Baton Pass Prompt for cross-repo tasks).
@@ -3882,6 +3873,55 @@ function safeWrite(file, content) {
   }
 }
 
+function inspectStubDrift(content) {
+  const regions = scanStub(content);
+  if (regions.length > 0) {
+    if (regions.length > 1) {
+      return { hasStub: true, ok: false, reason: `载体含 ${regions.length} 份接入桩（应恰 1）` };
+    }
+    const region = regions[0];
+    if (!region.includes(STUB_BEGIN)) {
+      return { hasStub: true, ok: false, reason: `载体缺标准 marker（应含 ${STUB_BEGIN}）` };
+    }
+    const stdZH = STUB_CANON(STUB_BLOCK_ZH);
+    const stdEN = STUB_CANON(STUB_BLOCK_EN);
+    const canon = STUB_CANON(region);
+    const shaM = region.match(/<!-- stub:sha256:([0-9a-f]+) -->/);
+    const sha = shaM ? shaM[1] : null;
+    if (canon !== stdZH && canon !== stdEN) {
+      return {
+        hasStub: true,
+        ok: false,
+        sha,
+        reason: `载体漂移/被手工改 (${sha ? `stub:sha256:${sha}` : '无指纹'} ≠ 当前引擎 ${STUB_SHA_ZH}/${STUB_SHA_EN})`,
+      };
+    }
+    if (sha && sha !== STUB_SHA_ZH && sha !== STUB_SHA_EN) {
+      return {
+        hasStub: true,
+        ok: false,
+        sha,
+        reason: `载体内嵌 sha(${sha}) 与引擎指纹不匹配`,
+      };
+    }
+    return { hasStub: true, ok: true, kind: 'hash', sha: sha || STUB_SHA_ZH };
+  }
+
+  // 无标准 marker 时的遗留兼容探测
+  const legacyVerM = content.match(/契约 v(\d+\.\d+\.\d+)/) || content.match(/Contract v(\d+\.\d+\.\d+)/);
+  if (legacyVerM) {
+    const legacyVer = legacyVerM[1];
+    return {
+      hasStub: true,
+      ok: legacyVer === BATON_VERSION,
+      kind: 'legacy-version',
+      version: legacyVer,
+      reason: legacyVer === BATON_VERSION ? '' : `遗留桩版本 (v${legacyVer}) ≠ 引擎版本 (v${BATON_VERSION})`,
+    };
+  }
+  return { hasStub: false, ok: true };
+}
+
 function checkStubCarrier() {
   const home = process.env.HOME || '';
   const cdir = process.cwd();
@@ -3912,24 +3952,14 @@ function checkStubCarrier() {
   if (fs.existsSync(path.join(cdir, '.github/copilot-instructions.md'))) {
     targets.push(path.join(cdir, '.github/copilot-instructions.md'));
   }
-  const stdZH = STUB_CANON(STUB_BLOCK_ZH);
-  const stdEN = STUB_CANON(STUB_BLOCK_EN);
   const problems = [];
   for (const p of targets) {
     if (!fs.existsSync(p)) continue;
     const txt = fs.readFileSync(p, 'utf8');
-    const regions = scanStub(txt);
-    if (!regions.length) continue; // 无桩（手写指针）→ 不在此校验
-    if (regions.length > 1) { problems.push(`[桩] 载体含 ${regions.length} 份接入桩（应恰 1）: ${p}`); continue; }
-    if (!regions[0].includes(STUB_BEGIN)) { problems.push(`[桩] 载体缺标准 marker（应含 ${STUB_BEGIN}）: ${p}`); continue; }
-    const canon = STUB_CANON(regions[0]);
-    if (canon !== stdZH && canon !== stdEN) {
-      problems.push(`[桩] 载体漂移/被手工改: ${p} → 跑 baton install 更新`);
-      continue;
-    }
-    const shaM = regions[0].match(/<!-- stub:sha256:([0-9a-f]+) -->/);
-    if (shaM && shaM[1] !== STUB_SHA_ZH && shaM[1] !== STUB_SHA_EN) {
-      problems.push(`[桩] 载体内嵌 sha(${shaM[1]}) 校验失败: ${p}`);
+    const res = inspectStubDrift(txt);
+    if (!res.hasStub) continue; // 无桩（手写指针）→ 不在此校验
+    if (!res.ok) {
+      problems.push(`[桩] ${res.reason}: ${p} → 跑 baton install 更新`);
     }
   }
   if (problems.length) {
@@ -4871,19 +4901,26 @@ function cmdLink(args) {
     dir = canonicalDir;
   }
 
-  // --check：健康检查（桩版本一致性 + shim 校验，可由 baton link --check 或 baton doctor 调用）
+  // --check：健康检查（桩内容指纹一致性 + 版本 SSOT + shim 校验，可由 baton link --check 或 baton doctor 调用）
   if (checkOnly) {
     let ok = true;
-    console.log(`🔍 [Baton 诊断] 引擎版本: v${BATON_VERSION}`);
+    console.log(`🔍 [Baton 诊断] 引擎版本: v${BATON_VERSION} (stub:sha256:${STUB_SHA_ZH})`);
+    const pkgPath = path.resolve(SCRIPT_ROOT, '..', '..', 'package.json');
     const vPath = path.join(SCRIPT_ROOT, 'VERSION.md');
+    let pkgVer = BATON_VERSION;
+    if (fs.existsSync(pkgPath)) {
+      try {
+        pkgVer = JSON.parse(fs.readFileSync(pkgPath, 'utf8')).version || BATON_VERSION;
+      } catch {}
+    }
     if (fs.existsSync(vPath)) {
       const vContent = fs.readFileSync(vPath, 'utf8').trim().split('\n')[0];
       const vm = vContent.match(/v?(\d+\.\d+\.\d+)/);
-      if (vm && vm[1] !== BATON_VERSION) {
-        console.error(`❌ [事实源漂移] VERSION.md (v${vm[1]}) ≠ 引擎版本 (v${BATON_VERSION})！`);
+      if (vm && (vm[1] !== BATON_VERSION || pkgVer !== BATON_VERSION)) {
+        console.error(`❌ [事实源漂移] package.json (v${pkgVer}) / VERSION.md (v${vm[1]}) ≠ 引擎版本 (v${BATON_VERSION})！`);
         ok = false;
       } else if (vm) {
-        console.log(`✅ [事实源对账] VERSION.md (v${vm[1]}) == 引擎版本 (v${BATON_VERSION})`);
+        console.log(`✅ [事实源对账] package.json (v${pkgVer}) == VERSION.md (v${vm[1]}) == 引擎版本 (v${BATON_VERSION})`);
       }
     }
     for (const binName of ['baton', 'handoff']) {
@@ -4907,28 +4944,25 @@ function cmdLink(args) {
     let stubChecked = 0;
     for (const t of checkTargets) {
       const content = fs.readFileSync(t, 'utf8');
-      const stubMatch = content.match(/<!-- handoff-stub:v\d+(?:\.\d+)? begin -->([\s\S]*?)<!-- handoff-stub:v\d+(?:\.\d+)? end -->/);
-      const targetContent = stubMatch ? stubMatch[1] : content;
-      const m = targetContent.match(/契约 v(\d+\.\d+\.\d+)/) || targetContent.match(/Contract v(\d+\.\d+\.\d+)/);
-      if (m) {
-        stubChecked++;
-        const stubVer = m[1];
-        if (stubVer === BATON_VERSION) {
-          console.log(`✅ [桩版本一致] ${path.basename(t)}: 桩版本 == 引擎版本 (v${stubVer})`);
-        } else {
-          console.error(`❌ [桩版本漂移] ${path.basename(t)}: 桩版本 (v${stubVer}) ≠ 引擎版本 (v${BATON_VERSION})！`);
-          ok = false;
-        }
+      const res = inspectStubDrift(content);
+      if (!res.hasStub) continue;
+      stubChecked++;
+      if (res.ok) {
+        const tag = res.sha ? `stub:sha256:${res.sha}` : `legacy v${res.version}`;
+        console.log(`✅ [桩指纹一致] ${path.basename(t)}: ${tag} (引擎 v${BATON_VERSION})`);
+      } else {
+        console.error(`❌ [桩内容漂移] ${path.basename(t)}: ${res.reason}！`);
+        ok = false;
       }
     }
     if (stubChecked > 0 && ok) {
-      console.log(`🎉 判定结果: 桩版本 == 引擎版本 (v${BATON_VERSION})`);
+      console.log(`🎉 判定结果: 桩指纹一致 (sha256:${STUB_SHA_ZH}) · 桩版本 == 引擎版本 (v${BATON_VERSION})`);
       process.exit(0);
     } else if (!ok) {
-      console.error(`❌ 判定结果: 检测到桩版本与引擎版本不一致，请运行 baton link 或 baton install 自动同步。`);
+      console.error(`❌ 判定结果: 检测到接入桩与当前引擎不一致，请运行 baton link 或 baton install 自动同步。`);
       process.exit(1);
     } else {
-      console.log(`ℹ️ 当前目录未发现接入桩，跳过桩版本判定。`);
+      console.log(`ℹ️ 当前目录未发现接入桩，跳过桩指纹判定。`);
       process.exit(0);
     }
   }
@@ -5015,23 +5049,21 @@ function cmdLink(args) {
     }
   }
 
-  // 检查接入桩版本，若有漂移则自动重生成
+  // 检查接入桩内容指纹，若有漂移则自动重生成
   const projectTargets = ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'README.md']
     .map(f => path.join(process.cwd(), f))
     .filter(f => fs.existsSync(f));
   let hasDrift = false;
   for (const t of projectTargets) {
     const content = fs.readFileSync(t, 'utf8');
-    const stubMatch = content.match(/<!-- handoff-stub:v\d+(?:\.\d+)? begin -->([\s\S]*?)<!-- handoff-stub:v\d+(?:\.\d+)? end -->/);
-    const targetContent = stubMatch ? stubMatch[1] : content;
-    const m = targetContent.match(/契约 v(\d+\.\d+\.\d+)/) || targetContent.match(/Contract v(\d+\.\d+\.\d+)/);
-    if (m && m[1] !== BATON_VERSION) {
+    const res = inspectStubDrift(content);
+    if (res.hasStub && !res.ok) {
       hasDrift = true;
       break;
     }
   }
   if (hasDrift) {
-    console.log(`🔁 [自动重生成] 检测到当前工作区接入桩版本与引擎不一致，正在自动同步...`);
+    console.log(`🔁 [自动重生成] 检测到当前工作区接入桩内容指纹与引擎不一致，正在自动同步...`);
     cmdInstall(['--project']);
   }
 }

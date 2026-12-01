@@ -622,18 +622,25 @@ status: draft
 
     const doctorRes = runBaton(tmpDir, 'doctor');
     assert.equal(doctorRes.status, 0);
-    assert.match(doctorRes.stdout, new RegExp(`桩版本 == 引擎版本 \\(v${CURRENT_BATON_VERSION}\\)`));
+    assert.match(doctorRes.stdout, /stub:sha256:[0-9a-f]{8}/);
+    assert.match(doctorRes.stdout, new RegExp(`桩版本 == 引擎版本 \\(v${CURRENT_BATON_VERSION}`));
 
-    // 3. 验证接入桩内容体积与规范：去恐吓化且长度显著精简
+    // 3. 验证接入桩内容体积、指纹解耦与漂移拦截
     const agentsPath = path.join(tmpDir, 'AGENTS.md');
     const agentsContent = fs.readFileSync(agentsPath, 'utf-8');
     assert.match(agentsContent, /handoff-stub:v2\.1/);
-    assert.match(agentsContent, new RegExp(`v${CURRENT_BATON_VERSION}`));
+    assert.match(agentsContent, /<!-- stub:sha256:[0-9a-f]{8} -->/, '接入桩必须嵌入 stub:sha256 内容指纹');
     assert.match(agentsContent, /--as <lane>/);
     // 接入桩正文应保持轻量韧性（小于 6500 字符，远小于旧版 8000+ 字符，去恐吓化）
     const stubMatch = agentsContent.match(/<!-- handoff-stub:v2\.1 begin -->([\s\S]*?)<!-- handoff-stub:v2\.1 end -->/);
     assert.ok(stubMatch, '必须找到接入桩标记');
     assert.ok(stubMatch[1].length < 6500, `接入桩应保持轻量，当前长度: ${stubMatch[1].length}`);
+
+    // 验证篡改指纹或旧指纹时 link --check 必须拦截报错
+    fs.writeFileSync(agentsPath, agentsContent.replace(/<!-- stub:sha256:[0-9a-f]{8} -->/, '<!-- stub:sha256:00000000 -->'));
+    const driftedRes = runBaton(tmpDir, 'link --check');
+    assert.notEqual(driftedRes.status, 0, '旧指纹或被篡改的接入桩必须被 link --check 拦截');
+    assert.match(driftedRes.stderr + driftedRes.stdout, /桩内容漂移/);
   });
 
   it('18. 连续多轮驳回历史无损继承与防冲刷（防模板空标题冲刷、精准小节定位追加）', () => {
