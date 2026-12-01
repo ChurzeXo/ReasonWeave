@@ -667,4 +667,34 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
       sandbox.cleanup();
     }
   });
+
+  it('Test 17: tools/list 为全部 18 个工具暴露准确的 MCP ToolAnnotations (readOnlyHint/destructiveHint)', async () => {
+    const server = createReasonWeaveMcpServer({ version: '0.2.4' });
+    const listResp = await server.handleMessage({ jsonrpc: '2.0', id: 201, method: 'tools/list' });
+    const tools = listResp.result.tools;
+    assert.equal(tools.length, 18);
+
+    const byName = new Map(tools.map((t) => [t.name, t]));
+    const expectedReadOnly = [
+      'baton_status',
+      'baton_show',
+      'evidence_query',
+      'backlog_list',
+      'reasonweave_skills_list',
+      'reasonweave_skills_get',
+    ];
+    for (const name of expectedReadOnly) {
+      const ann = byName.get(name)?.annotations;
+      assert.ok(ann, `${name} 必须包含 annotations`);
+      assert.equal(ann.readOnlyHint, true, `${name} 应声明 readOnlyHint: true`);
+      assert.equal(ann.destructiveHint, false, `${name} 应声明 destructiveHint: false`);
+      assert.equal(ann.openWorldHint, false, `${name} 应声明 openWorldHint: false`);
+    }
+
+    assert.equal(byName.get('baton_check')?.annotations?.readOnlyHint, false);
+    assert.equal(byName.get('baton_check')?.annotations?.idempotentHint, true);
+    assert.equal(byName.get('gate_orphan_clean')?.annotations?.destructiveHint, true);
+    assert.equal(byName.get('baton_new')?.annotations?.readOnlyHint, false);
+    assert.equal(byName.get('baton_new')?.annotations?.destructiveHint, false);
+  });
 });

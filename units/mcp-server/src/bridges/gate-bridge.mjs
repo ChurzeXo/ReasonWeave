@@ -4,6 +4,7 @@ import {
   execUnitCli,
   resolveBridgeCwd,
   resolveUnitBinary,
+  TOOL_ANNOTATIONS,
 } from '../core/bridge-utils.mjs';
 import { verifyOrRequestElicitation } from '../core/elicitation-helper.mjs';
 
@@ -81,7 +82,8 @@ export function registerGateBridge(server, bridgeOptions = {}) {
         content: [{ type: 'text', text: res.stdout }],
         isError: res.exitCode !== 0,
       };
-    }
+    },
+    { annotations: TOOL_ANNOTATIONS.WRITE_LOCAL }
   );
 
   // 2. gate_baton_reject: 带有 Elicitation 确认的驳回整改
@@ -131,7 +133,8 @@ export function registerGateBridge(server, bridgeOptions = {}) {
         content: [{ type: 'text', text: res.stdout }],
         isError: res.exitCode !== 0,
       };
-    }
+    },
+    { annotations: TOOL_ANNOTATIONS.WRITE_LOCAL }
   );
 
   // 3. gate_orphan_clean: 带有 Elicitation 确认的死代码与孤儿资产安全清理 (真实桥接 lab-orphan)
@@ -197,6 +200,7 @@ export function registerGateBridge(server, bridgeOptions = {}) {
         content: [{ type: 'text', text: res.stdout }],
         isError: res.exitCode !== 0,
       };
-    }
+    },
+    { annotations: TOOL_ANNOTATIONS.DESTRUCTIVE_LOCAL }
   );
 }

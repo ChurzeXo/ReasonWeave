@@ -5,6 +5,7 @@ import {
   extractTicketIdFromOutput,
   resolveBridgeCwd,
   resolveUnitBinary,
+  TOOL_ANNOTATIONS,
 } from '../core/bridge-utils.mjs';
 
 const CWD_PROP = {
@@ -62,7 +63,8 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
         content: [{ type: 'text', text: res.stdout }],
         isError: res.exitCode !== 0,
       };
-    }
+    },
+    { annotations: TOOL_ANNOTATIONS.READ_ONLY }
   );
 
   // 2. baton_new
@@ -113,7 +115,8 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
         content: [{ type: 'text', text: res.stdout }],
         isError: res.exitCode !== 0,
       };
-    }
+    },
+    { annotations: TOOL_ANNOTATIONS.WRITE_LOCAL }
   );
 
   // 3. baton_show
@@ -142,7 +145,8 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
         content: [{ type: 'text', text: res.stdout }],
         isError: res.exitCode !== 0,
       };
-    }
+    },
+    { annotations: TOOL_ANNOTATIONS.READ_ONLY }
   );
 
   // 4. baton_forward (核心：同时驱动 MCP Task 状态)
@@ -198,7 +202,8 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
         content: [{ type: 'text', text: res.stdout }],
         isError: res.exitCode !== 0,
       };
-    }
+    },
+    { annotations: TOOL_ANNOTATIONS.WRITE_LOCAL }
   );
 
   // 5. baton_receipt
@@ -256,7 +261,8 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
         content: [{ type: 'text', text: res.stdout }],
         isError: res.exitCode !== 0,
       };
-    }
+    },
+    { annotations: TOOL_ANNOTATIONS.WRITE_LOCAL }
   );
 
   // 6. baton_deliver
@@ -309,7 +315,8 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
         content: [{ type: 'text', text: res.stdout }],
         isError: res.exitCode !== 0,
       };
-    }
+    },
+    { annotations: TOOL_ANNOTATIONS.WRITE_LOCAL }
   );
 
   // 7. baton_accept
@@ -350,7 +357,8 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
         content: [{ type: 'text', text: res.stdout }],
         isError: res.exitCode !== 0,
       };
-    }
+    },
+    { annotations: TOOL_ANNOTATIONS.WRITE_LOCAL }
   );
 
   // 8. baton_reject
@@ -393,7 +401,8 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
         content: [{ type: 'text', text: res.stdout }],
         isError: res.exitCode !== 0,
       };
-    }
+    },
+    { annotations: TOOL_ANNOTATIONS.WRITE_LOCAL }
   );
 
   // 9. baton_check
@@ -420,6 +429,7 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
         content: [{ type: 'text', text: res.stdout }],
         isError: res.exitCode !== 0,
       };
-    }
+    },
+    { annotations: TOOL_ANNOTATIONS.IDEMPOTENT_WRITE_LOCAL }
   );
 }

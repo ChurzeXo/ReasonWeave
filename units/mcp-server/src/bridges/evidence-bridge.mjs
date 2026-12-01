@@ -2,7 +2,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { resolveBridgeCwd } from '../core/bridge-utils.mjs';
+import { resolveBridgeCwd, TOOL_ANNOTATIONS } from '../core/bridge-utils.mjs';
 
 const CWD_PROP = {
   type: 'string',
@@ -78,7 +78,8 @@ export function registerEvidenceBridge(server, bridgeOptions = {}) {
         ],
         isError: false,
       };
-    }
+    },
+    { annotations: TOOL_ANNOTATIONS.WRITE_LOCAL }
   );
 
   // 2. evidence_query: 按需切片读取已挂载证据 (防止模型变笨)
@@ -141,6 +142,7 @@ export function registerEvidenceBridge(server, bridgeOptions = {}) {
         ],
         isError: false,
       };
-    }
+    },
+    { annotations: TOOL_ANNOTATIONS.READ_ONLY }
   );
 }

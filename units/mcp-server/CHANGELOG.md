@@ -2,6 +2,12 @@
 
 All notable changes to this unit will be documented in this file.
 
+## [0.2.4] - 2026-12-01
+
+### Added
+- 在 `server.mjs` 与 `bridge-utils.mjs` 新增标准 MCP 2025 `ToolAnnotations` 支持，为全部 18 个工具准确声明 `readOnlyHint`、`destructiveHint`、`idempotentHint` 与 `openWorldHint`（6 个纯只读工具标注 `readOnlyHint: true`，`gate_orphan_clean` 标注 `destructiveHint: true`），降低宿主客户端对只读工具的审批摩擦；
+- 新增 Test 17 核验全部 18 个工具的 `annotations` 元数据契约。
+
 ## [0.2.3] - 2026-12-01
 
 ### Added

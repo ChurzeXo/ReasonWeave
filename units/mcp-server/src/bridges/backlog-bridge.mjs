@@ -1,7 +1,7 @@
 // backlog-bridge.mjs — units/backlog 待办捕获与交互式批量拍板桥接 (ADR-0021)
 import fs from 'node:fs';
 import path from 'node:path';
-import { resolveBridgeCwd } from '../core/bridge-utils.mjs';
+import { resolveBridgeCwd, TOOL_ANNOTATIONS } from '../core/bridge-utils.mjs';
 import { verifyOrRequestElicitation } from '../core/elicitation-helper.mjs';
 
 const CWD_PROP = {
@@ -102,7 +102,8 @@ export function registerBacklogBridge(server, bridgeOptions = {}) {
         ],
         isError: false,
       };
-    }
+    },
+    { annotations: TOOL_ANNOTATIONS.READ_ONLY }
   );
 
   // 2. backlog_triage: 交互式批量拍板与决策流转
@@ -233,6 +234,7 @@ export function registerBacklogBridge(server, bridgeOptions = {}) {
         ],
         isError: false,
       };
-    }
+    },
+    { annotations: TOOL_ANNOTATIONS.WRITE_LOCAL }
   );
 }

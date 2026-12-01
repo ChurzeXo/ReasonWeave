@@ -88,13 +88,15 @@ export class McpServer {
    * @param {string} description
    * @param {object} inputSchema
    * @param {function} handler - async (args, context) => { content: [...], isError?: boolean }
+   * @param {object} [options] - 可选扩展元数据 (如 annotations)
    */
-  registerTool(name, description, inputSchema, handler) {
+  registerTool(name, description, inputSchema, handler, options = {}) {
     this.tools.set(name, {
       name,
       description,
       inputSchema: inputSchema || { type: 'object', properties: {} },
       handler,
+      annotations: options?.annotations || undefined,
     });
   }
 
@@ -189,6 +191,7 @@ export class McpServer {
             name: t.name,
             description: t.description,
             inputSchema: t.inputSchema,
+            ...(t.annotations ? { annotations: t.annotations } : {}),
           }));
           return createResponse(id, { tools: list });
         }

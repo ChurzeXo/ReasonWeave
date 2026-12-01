@@ -10,6 +10,36 @@ const __dirname = path.dirname(__filename);
 const PACKAGE_UNITS_DIR = path.resolve(__dirname, '..', '..', '..');
 
 /**
+ * 标准 MCP 2025 ToolAnnotations 预设，声明工具的只读/破坏/幂等/外网边界特性
+ */
+export const TOOL_ANNOTATIONS = Object.freeze({
+  READ_ONLY: Object.freeze({
+    readOnlyHint: true,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  }),
+  WRITE_LOCAL: Object.freeze({
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: false,
+    openWorldHint: false,
+  }),
+  IDEMPOTENT_WRITE_LOCAL: Object.freeze({
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  }),
+  DESTRUCTIVE_LOCAL: Object.freeze({
+    readOnlyHint: false,
+    destructiveHint: true,
+    idempotentHint: false,
+    openWorldHint: false,
+  }),
+});
+
+/**
  * 解析目标工作区目录：优先调用参数 args.cwd，其次服务端启动选项 bridgeOptions.cwd，最后回退 process.cwd()
  * @param {object} args
  * @param {object} bridgeOptions
