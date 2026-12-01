@@ -1,5 +1,8 @@
 # Changelog — preflight
 
+## v2.0.0 (2026-12-01)
+- **全仓 Lockstep 版本收口**：随 ReasonWeave 2.0 统一版本号策略，`VERSION.md` 同步对齐至根目录 `package.json`（`v2.0.0`）。
+
 ## v1.1.0 (2026-11-13) — A5 事实源对账与派生状态防漂移探针 (SSOT Reconcile)
 - **新增 A5 单一事实源对账探针**：`templates/preflight.sh` 新增 A5 检查项，解决 Vibe Coding 下“改了物化实例/DB、忘了改源代码”，或者“改了源、派生副本未同步”导致的静默漂移。
   - **RECONCILE_PAIRS 支持**：空格分隔 `source:target` 镜像对，自动对文件或目录执行严格无差异检查（`cmp -s` / `diff -r -q`），一旦发现副本与事实源脱节立即阻断（exit 1）。
