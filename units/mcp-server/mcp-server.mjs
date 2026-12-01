@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readToolkitVersion } from '../../bin/version.mjs';
 import { McpServer } from './src/core/server.mjs';
 import { registerTaskBridge } from './src/bridges/task-bridge.mjs';
 import { registerSkillsBridge } from './src/bridges/skills-bridge.mjs';
@@ -13,15 +14,9 @@ import { registerBacklogBridge } from './src/bridges/backlog-bridge.mjs';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// 动态读取版本事实源 (ADR-0013)
+// 动态读取统一版本事实源 (Lockstep SSOT: package.json)
 export function getVersion() {
-  try {
-    const versionPath = path.join(__dirname, 'VERSION.md');
-    if (fs.existsSync(versionPath)) {
-      return fs.readFileSync(versionPath, 'utf8').trim();
-    }
-  } catch {}
-  return '0.1.0';
+  return readToolkitVersion(__dirname);
 }
 
 export function createReasonWeaveMcpServer(options = {}) {

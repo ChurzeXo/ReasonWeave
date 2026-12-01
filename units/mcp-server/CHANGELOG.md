@@ -2,6 +2,11 @@
 
 All notable changes to this unit will be documented in this file.
 
+## [2.0.0] - 2026-12-01
+
+### Changed
+- **全仓 Lockstep 版本收口**：随 ReasonWeave 2.0 统一版本策略，版本号收口至根目录 `package.json`（`v2.0.0`，通过 `bin/version.mjs` 动态解析，`units/mcp-server/VERSION.md` 同步为 `2.0.0`）。
+
 ## [0.2.4] - 2026-12-01
 
 ### Added
