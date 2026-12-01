@@ -1,4 +1,4 @@
-v2.1.3 — 2026-12-01 (ReasonWeave Lockstep · SSOT: package.json)
+v2.1.4 — 2026-12-01 (ReasonWeave Lockstep · SSOT: package.json)
 
 # ADR System Version
 

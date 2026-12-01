@@ -6,6 +6,11 @@
 
 ---
 
+> **v2.1.4 补丁（2026-12-02 · 补齐 P0/P1 在常驻接入桩层的同类残留 · 已动 STUB_BODY，消费方需重刷接入桩）**：
+> 1. **接入桩 MCP 工具清单补 `baton_lane`**：P0 已在 MCP Server 注册 `baton_lane` 工具（`task-bridge.mjs`），但 STUB 双语模板的「MCP 双桥优先策略」工具列举仍漏列该工具——接单方读到的常驻指南会误以为切身份只能走 CLI，正是本次事故的认知缺口。中英双语清单均在 `baton_new` 后补入 `baton_lane`，并在能力描述中加「锁定会话身份（接单第一步）」/「receivers must use their own session ID」。
+> 2. **消除「工单基础 ID 即为会话 ID」矛盾措辞**：该句与 P1 双会话解耦（工单基础 ID 仅关联 `origin_session`，不参与接单方身份判定）直接冲突，会继续诱导接单方复用 Ticket ID 作 session_id。中英双语改为「工单基础 ID 关联发起方会话（即 origin_session），接收方须用自身会话 ID」。
+> 3. **Lockstep 同步**：package.json + 10 个 Unit VERSION.md + INSTALL/使用说明/README/CONSUMER-PROMPTS 版本镜像 2.1.3→2.1.4。STUB SHA 变更，已重刷仓内 + 全局载体。
+
 > **v2.1.3 补丁（2026-12-01 · P1 双会话模型根治「impl 身份随工单 ID 继承」· 未动 STUB_BODY，消费方无需重刷接入桩）**：
 > 1. **工单新增 `origin_session` / `assignee_session` 字段**：建单时固化 `origin_session`（发起方会话，语义独立于工单基础 ID），`assignee_session` 留空；`forward` 对存量工单幂等补齐 `origin_session`，`check --fix` 从 `conversation_id` 回填；`cmdReject` 轮次演进时清空 `assignee_session` 供新接单方重认。`conversation_id` 语义与工单 ID 体系完全不变，历史工单 `getOriginSession()` fallback 到 `conversation_id`，行为零漂移。
 > 2. **接单方认领执行会话**：`claimAssigneeSession` 在 receipt/deliver 写入 `assignee_session` + `assignee_lane` 并记流水；发起方会话永不认领，已被其他会话认领则不覆盖。`show` 字段白名单与 `assertSessionAffinity` 统一切到 `getOriginSession()`。
