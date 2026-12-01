@@ -10,7 +10,7 @@
 
 | 组件 | 版本 | 备注 |
 |---|---|---|
-| **Agent Baton / handoffs** | **v2.47.0** | 声明式 Role-Action 权能矩阵、会话-工单互斥粘性锁 (ADR-0019)、Windows 文件锁指数退避自愈与跨平台路径归一化、动态角色权能锚定 Banner、防角色漂移、CLI 权能物理白名单、确定性 FSM 授权与反向提示词拦截 (ADR-0018)、宿主后台任务契约与自主续办协议、严禁将普通 shell `session_id` 当作自动唤醒保证、明确降级协议与会话恢复自动续办纪律、修复发起方 delivered 看板不可见缺陷、审计负向裁决/驳回对端自动唤醒根治修复、平息缓冲原子化加固、跨客户端交接角色锚定与状态机归属确定性 (ADR-0016)、根治建单 from_lane 为空与上游角色倒错、出站提示词显式双向角色锚定、自主双盲审计分诊协议、支持 Rule 8 分级 SDD 验收与负向测试先行证明 (ADR-0012)、`--profile readonly` 生产源码写保护物理硬门禁、密码学审计凭据防伪 |
+| **Agent Baton / handoffs** | **v2.48.0** | 声明式 Role-Action 权能矩阵、会话-工单互斥粘性锁 (ADR-0019)、Windows 文件锁指数退避自愈与跨平台路径归一化、动态角色权能锚定 Banner、防角色漂移、CLI 权能物理白名单、确定性 FSM 授权与反向提示词拦截 (ADR-0018)、宿主后台任务契约与自主续办协议、严禁将普通 shell `session_id` 当作自动唤醒保证、明确降级协议与会话恢复自动续办纪律、修复发起方 delivered 看板不可见缺陷、审计负向裁决/驳回对端自动唤醒根治修复、平息缓冲原子化加固、跨客户端交接角色锚定与状态机归属确定性 (ADR-0016)、根治建单 from_lane 为空与上游角色倒错、出站提示词显式双向角色锚定、自主双盲审计分诊协议、支持 Rule 8 分级 SDD 验收与负向测试先行证明 (ADR-0012)、`--profile readonly` 生产源码写保护物理硬门禁、密码学审计凭据防伪 |
 | **spec-guard / drift-gate** | **v2.2.2** | 架构规约与物理接线守卫（ADR-064 机器信任根验签、三维热力表、约定阈值解耦、增量感知门禁、支持 `--version` / `-v` 动态对齐） |
 | **preflight** | **v1.1.0** | 仓库不变量探针（A1~A5 配置化对账防漂移、工程落地指引） |
 | **orphan** | **v1.4.2** | 全局死代码与孤儿资产清道夫（ADR-0009 / ADR-0011 / ADR-0013）：S1–S3 求解器、L1/L2/L3 正交解耦、新增 `check-deps [--strict]` 孤儿依赖求解器与 `scan-secrets [--strict]` 零调用假凭证探针、支持 `--version` / `-v` 动态对齐 |
@@ -71,7 +71,7 @@ npm link
 | CLI | 作用 |
 |---|---|
 | `reasonweave`（别名 `lab`, `rw`） | 能力库总管、`lab init` 全套一键初始化、路径动态解析、环境体检 (`lab doctor`)、ZSpec 脚手架、下游一键批量同步分发 (`sync-consumers`)、全量转发核心工具 (v1.5.1，支持 `--version`) |
-| `baton`（别名 `agent-baton` / `handoff`） | 跨仓 / 仓内任务交割中枢、声明式权能矩阵、会话-工单互斥锁、防角色漂移物理白名单、确定性 FSM 授权、统一会话ID、防跨会话硬门禁、会话锁、密码学防伪回执、事件驱动唤醒（v2.47.0） |
+| `baton`（别名 `agent-baton` / `handoff`） | 跨仓 / 仓内任务交割中枢、声明式权能矩阵、会话-工单互斥锁、防角色漂移物理白名单、确定性 FSM 授权、统一会话ID、防跨会话硬门禁、会话锁、密码学防伪回执、事件驱动唤醒（v2.48.0） |
 | `baton-worktree` | 为工单分配 / 回收独立物理工作树（v0.1.1，支持 `--version`） |
 | `baton-audit-runner` | 无上下文独立进程重跑验收测试，真实 Exit 0 方可签发回执（v1.2.3，支持 `--version`） |
 | `lab-orphan` | 死代码与孤儿资产清道夫（v1.4.2，支持 `--version`，也可 `lab orphan <cmd>`） |
@@ -151,7 +151,7 @@ baton check       # 交接 / 回执合规自检（exit 0 = 合规）
 rw-mcp inspect    # 检视 18 项 MCP 工具、Tasks、Skills over MCP 与 Elicitation 能力清单
 ```
 
-`baton doctor` 期望输出：`✅ [桩版本一致] ... 桩版本 == 引擎版本 (v2.47.0)`。
+`baton doctor` 期望输出：`✅ [桩版本一致] ... 桩版本 == 引擎版本 (v2.48.0)`。
 仓内还有全量回归自检：`npm test`（Node 内置 test runner，无额外依赖，含全 CLI 物理契约门禁）。
 
 ---
@@ -173,7 +173,7 @@ lab sync-consumers /path/to/parent_dir
 ### 4.1 为什么必须做两件事（手动逐仓升级原理）
 
 1. **重跑 `npm link`**：本轮新增了 `agent-baton`、`lab-orphan`、`spec-guard`、`drift-gate`、`baton-worktree`、`baton-audit-runner`、`lab-skills`、`rw-mcp`、`reasonweave-mcp` 等 bin。全局 bin shim 只在 `npm link` / `npm install -g` 时生成，旧的软链不会凭空多出新命令。
-2. **重跑 `baton install`**：接入桩正文已演进至最新版本（契约 v2.47.0）。旧桩留在 `AGENTS.md` / `CLAUDE.md` / `GEMINI.md` / `README.md` 及全局载体里，`baton link --check` 会判「桩版本漂移」并 **exit 1**，Agent 也会继续按过期工作流行动。
+2. **重跑 `baton install`**：接入桩正文已演进至最新版本（契约 v2.48.0）。旧桩留在 `AGENTS.md` / `CLAUDE.md` / `GEMINI.md` / `README.md` 及全局载体里，`baton link --check` 会判「桩版本漂移」并 **exit 1**，Agent 也会继续按过期工作流行动。
 
 > 对比 v2.22.0 那次「下游零文件改动」：那轮没动桩正文；**这轮动了，所以逐仓重刷是硬要求**。
 
@@ -191,7 +191,7 @@ npm test                  # 可选：全量回归，确认引擎无损
 
 ```bash
 baton install             # 幂等：刷新项目载体 + 全局载体的接入桩
-baton link --check        # 必须 RC=0，且显示 v2.47.0 桩版本一致
+baton link --check        # 必须 RC=0，且显示 v2.48.0 桩版本一致
 baton check               # 本仓交接 / 回执合规自检
 ```
 
@@ -229,7 +229,7 @@ lab zspec add-unit <端名>       # 新增工程端
 lab zspec guide                 # 面向 Agent 的 ZSpec 实施规范
 ```
 
-### 5.2 交接中枢 `baton`（别名 `handoff`，v2.47.0）
+### 5.2 交接中枢 `baton`（别名 `handoff`，v2.48.0）
 
 ```bash
 baton status [--for <lane|target> | --as <lane|target>]   # 待办入口（两者等价；加 --active 聚焦活跃）

@@ -35,8 +35,8 @@
 
 <!-- handoff-stub:v2.1 begin -->
 <!-- generated — do not edit -->
-<!-- stub:sha256:159ecde4 -->
-### Agent Baton (Handoff) 接入桩（轻量韧性版 · 细则以 $(lab path handoffs)/README.md 契约 v2.47.0 为准）
+<!-- stub:sha256:feb3a04f -->
+### Agent Baton (Handoff) 接入桩（轻量韧性版 · 细则以 $(lab path handoffs)/README.md 契约 v2.48.0 为准）
 
 **核心守卫与身份（强制）**
 - **物理工作区边界**：会话严格绑定当前宿主工作区，严禁跨仓 cd 操作外部代码；跨仓请输出交接提示词引导人类在目标仓 Agent 会话中派发。
@@ -70,12 +70,11 @@
 4. **出站回复收尾（交接提示词规范）**：出站由发起方统一计算与推进 Round 轮次；回复最末块必须固定为独立代码块，方便人类一键复制给接收方 Agent（其后无任何正文）：
    ## Baton Pass Prompt
    ```text
-   Please [<to_lane>] take handoff:
-   [Initiator] [<from_lane>]
-   [Task Topic] <Title>
-   [Ticket ID] [<conversation_id>-R<round>]
-   [Ticket Path] <Path>
-   [Assignee Instruction] baton lane <to_lane> (or pass --as <to_lane>)
+   @<to_lane> Please take handoff (<from_lane> -> <to_lane>):
+   Topic: <Title>
+   Ticket: <conversation_id>-R<round>
+   File: <Path>
+   Action: baton lane <to_lane> && baton show <conversation_id>-R<round>
    ```
 
 详见 `$(lab path handoffs)/AGENT-GUIDE.md` 获取完整版 Preflight。
