@@ -518,4 +518,34 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
     },
     { annotations: TOOL_ANNOTATIONS.IDEMPOTENT_WRITE_LOCAL }
   );
+
+  // 12. baton_lane (接单身份引导 · 补齐提示词 Action 要求的 lane 切换能力)
+  server.registerTool(
+    'baton_lane',
+    '锁定或查看当前会话的 Baton 身份（接单第一步；接收方 MUST 用工单目标 lane 锁定，如 audit）。派单提示中的 Action: baton lane <lane> 在 MCP 侧通过本工具执行。',
+    {
+      type: 'object',
+      properties: {
+        cwd: CWD_PROP,
+        session_id: SESSION_PROP,
+        lane: { type: 'string', description: '要锁定的身份 (如 impl / audit / arch)；不传则查看当前会话身份状态' },
+        clear: { type: 'boolean', description: '清除当前会话身份锁 (--clear)' },
+        json: { type: 'boolean', description: '以 JSON 结构化输出当前身份状态 (--json)' },
+      },
+    },
+    async (args) => {
+      const cwd = resolveBridgeCwd(args, bridgeOptions);
+      const cliArgs = ['lane'];
+      if (args.clear) cliArgs.push('--clear');
+      else if (args.lane) cliArgs.push(args.lane);
+      if (args.json) cliArgs.push('--json');
+
+      const res = runBatonCli(cliArgs, { cwd, env: buildBatonEnv(args) });
+      return {
+        content: [{ type: 'text', text: res.stdout }],
+        isError: res.exitCode !== 0,
+      };
+    },
+    { annotations: TOOL_ANNOTATIONS.IDEMPOTENT_WRITE_LOCAL }
+  );
 }

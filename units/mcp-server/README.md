@@ -92,7 +92,7 @@ units/mcp-server/
 │   │   ├── protocol.mjs          # MCP 协议常量、请求解析与响应编码
 │   │   ├── server.mjs            # StdioServer 实现，支持 Tools / Tasks / Skills / Elicitation
 │   │   └── elicitation-helper.mjs# Elicitation 交互授权核验与闭环辅助
-│   └── bridges/                  # 各 Unit 的工程桥梁 (21 项工具)
+│   └── bridges/                  # 各 Unit 的工程桥梁 (22 项工具)
 │       ├── task-bridge.mjs       # Baton 工单生命周期 ↔ MCP Tools & Tasks 映射
 │       ├── skills-bridge.mjs     # units/skills ↔ Skills over MCP 动态下发
 │       ├── gate-bridge.mjs       # Elicitation 交互门禁 (accept / reject / cancel / orphan clean)
@@ -104,7 +104,7 @@ units/mcp-server/
 
 ---
 
-## 4. MCP 工具清单与使用要点（21 项工具 · 5 大 Bridge）
+## 4. MCP 工具清单与使用要点（22 项工具 · 5 大 Bridge）
 
 > 全局单实例挂载（不传固定 `--cwd`）时，建议**所有涉及仓库与会话的工具**均显式传入 `cwd`（目标仓绝对路径）和 `session_id`（当前对话 ID）。
 
@@ -121,6 +121,7 @@ units/mcp-server/
 | **Task** | `baton_cancel` | 发起方作废未闭环工单至 `cancelled`（交互确认优先用 `gate_baton_cancel`） | `ticket_id`, `reason`, `as`, `prune_worktree`（仅发起方） |
 | **Task** | `baton_archive` | 将终态（`closed`/`cancelled`）工单及回执迁入 `archive/YYYY-MM/` | `ticket_id` 或 `older_than` 至少其一, `status`, `dry_run` |
 | **Task** | `baton_check` | 体检状态机强一致性与证据合法性（支持 `--fix`） | `ticket_id`, `fix` |
+| **Task** | `baton_lane` | 锁定/查看当前会话 Baton 身份（接单第一步，派单提示 `Action: baton lane <lane>` 的 MCP 等价路径） | `session_id`, `lane`, `clear`, `json` |
 | **Gate** | `gate_baton_accept` | 带 Elicitation 确认门禁的工单闭环（防自审自结） | `ticket_id`, `notes`, `confirmed`, `elicitation_id`, `as` |
 | **Gate** | `gate_baton_reject` | 带 Elicitation 确认门禁的工单驳回 | `ticket_id`, `reason`, `confirmed`, `elicitation_id`, `as` |
 | **Gate** | `gate_baton_cancel` | 带 Elicitation 确认门禁的工单作废 | `ticket_id`, `reason`, `confirmed`, `elicitation_id`, `as`, `prune_worktree` |
@@ -132,4 +133,4 @@ units/mcp-server/
 | **Skills** | `reasonweave_skills_list` | 列出 4 项微观工程原子技能摘要 | 无（只读） |
 | **Skills** | `reasonweave_skills_get` | 按需动态拉取指定原子技能完整 Playbook | `name`（只读） |
 
-> **升级提示**：升级 `reasonweave` 后，请重启 / Refresh 宿主客户端内的 MCP 服务进程，使客户端重新拉取最新 21 项工具的 Schema。
+> **升级提示**：升级 `reasonweave` 后，请重启 / Refresh 宿主客户端内的 MCP 服务进程，使客户端重新拉取最新 22 项工具的 Schema。

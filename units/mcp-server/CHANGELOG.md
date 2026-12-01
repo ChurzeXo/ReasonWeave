@@ -2,6 +2,12 @@
 
 All notable changes to this unit will be documented in this file.
 
+## [2.1.2] - 2026-12-01
+
+### Added
+- `task-bridge.mjs` 注册 `baton_lane` MCP 工具（第 12 个 Task Bridge 工具）：支持 `session_id` / `lane` / `clear` / `json` 参数，透传 CLI `lane` 子命令，补齐派单提示 `Action: baton lane <to_lane>` 在 MCP 侧的可执行路径；
+- `tests/mcp-server.test.mjs` 工具数断言 21 → 22，新增 Test 19 端到端验证 `baton_lane` 锁定 audit → 结构化回读 → clear 复位全流程。
+
 ## [2.1.0] - 2026-12-01
 
 ### Added & Changed

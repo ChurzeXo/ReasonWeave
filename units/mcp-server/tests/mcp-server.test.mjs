@@ -90,6 +90,7 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
     const out = execFileSync(process.execPath, [CLI_PATH, 'inspect'], { encoding: 'utf8' });
     assert.match(out, /baton_status/);
     assert.match(out, /baton_forward/);
+    assert.match(out, /baton_lane/);
     assert.match(out, /reasonweave_skills_list/);
     assert.match(out, /gate_baton_accept/);
     assert.match(out, /evidence_attach/);
@@ -475,7 +476,7 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
       assert.equal(lines[0].id, 1);
       assert.equal(lines[0].result.serverInfo.name, 'reasonweave-mcp-server');
       assert.equal(lines[1].id, 2);
-      assert.equal(lines[1].result.tools.length, 21);
+      assert.equal(lines[1].result.tools.length, 22);
     } finally {
       child.stdin.end();
       child.kill();
@@ -668,11 +669,11 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
     }
   });
 
-  it('Test 17: tools/list 为全部 21 个工具暴露准确的 MCP ToolAnnotations (readOnlyHint/destructiveHint)', async () => {
+  it('Test 17: tools/list 为全部 22 个工具暴露准确的 MCP ToolAnnotations (readOnlyHint/destructiveHint)', async () => {
     const server = createReasonWeaveMcpServer({ version: '0.2.4' });
     const listResp = await server.handleMessage({ jsonrpc: '2.0', id: 201, method: 'tools/list' });
     const tools = listResp.result.tools;
-    assert.equal(tools.length, 21);
+    assert.equal(tools.length, 22);
 
     const byName = new Map(tools.map((t) => [t.name, t]));
     const expectedReadOnly = [
@@ -693,6 +694,8 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
 
     assert.equal(byName.get('baton_check')?.annotations?.readOnlyHint, false);
     assert.equal(byName.get('baton_check')?.annotations?.idempotentHint, true);
+    assert.equal(byName.get('baton_lane')?.annotations?.readOnlyHint, false);
+    assert.equal(byName.get('baton_lane')?.annotations?.idempotentHint, true);
     assert.equal(byName.get('gate_orphan_clean')?.annotations?.destructiveHint, true);
     assert.equal(byName.get('baton_new')?.annotations?.readOnlyHint, false);
     assert.equal(byName.get('baton_new')?.annotations?.destructiveHint, false);
@@ -775,6 +778,57 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
       assert.equal(archOk.result.isError, false, archOk.result.content[0].text);
       assert.match(archOk.result.content[0].text, /archived/);
       assert.equal(fs.existsSync(path.join(sandbox.dir, '.handoffs', 'handoffs', `${ticketId}.md`)), false);
+    } finally {
+      sandbox.cleanup();
+    }
+  });
+
+  it('Test 19: baton_lane 工具可在 MCP 侧接单前锁定 audit 身份并结构化回读', async () => {
+    const sandbox = createSandbox();
+    const sessionId = 'mcp-lane-audit-0001';
+    try {
+      const server = createReasonWeaveMcpServer({ cwd: sandbox.dir });
+
+      // 1. 初始为 unbound
+      const before = await server.handleMessage({
+        jsonrpc: '2.0',
+        id: 220,
+        method: 'tools/call',
+        params: { name: 'baton_lane', arguments: { cwd: sandbox.dir, session_id: sessionId, json: true } },
+      });
+      assert.equal(before.result.isError, false, before.result.content[0].text);
+      assert.match(before.result.content[0].text, /"effective_lane":\s*"unbound"/);
+
+      // 2. 接单第一步：锁定 audit
+      const bind = await server.handleMessage({
+        jsonrpc: '2.0',
+        id: 221,
+        method: 'tools/call',
+        params: { name: 'baton_lane', arguments: { cwd: sandbox.dir, session_id: sessionId, lane: 'audit' } },
+      });
+      assert.equal(bind.result.isError, false, bind.result.content[0].text);
+      assert.match(bind.result.content[0].text, /audit/);
+
+      // 3. 结构化回读确认落盘
+      const after = await server.handleMessage({
+        jsonrpc: '2.0',
+        id: 222,
+        method: 'tools/call',
+        params: { name: 'baton_lane', arguments: { cwd: sandbox.dir, session_id: sessionId, json: true } },
+      });
+      assert.equal(after.result.isError, false, after.result.content[0].text);
+      assert.match(after.result.content[0].text, /"session_lane":\s*"audit"/);
+      assert.match(after.result.content[0].text, /"effective_lane":\s*"audit"/);
+
+      // 4. 清除后恢复 unbound
+      const cleared = await server.handleMessage({
+        jsonrpc: '2.0',
+        id: 223,
+        method: 'tools/call',
+        params: { name: 'baton_lane', arguments: { cwd: sandbox.dir, session_id: sessionId, clear: true, json: true } },
+      });
+      assert.equal(cleared.result.isError, false, cleared.result.content[0].text);
+      assert.match(cleared.result.content[0].text, /"cleared":\s*true/);
     } finally {
       sandbox.cleanup();
     }

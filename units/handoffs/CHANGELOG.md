@@ -6,6 +6,12 @@
 
 ---
 
+> **v2.1.2 补丁（2026-12-01 · 根治 audit 接单方误用 `conversation_id` 作 session_id 导致回执被身份门禁硬拦 · 已动 STUB_BODY，消费方需重刷接入桩）**：
+> 1. **派单卡片显式隔离会话 ID 与工单 ID**：`cmdPrompt` 生成的提示卡片新增 `Session: Use YOUR OWN agent session ID ... NEVER reuse the Ticket ID above` 独立行，并追加 `MCP-first: baton_lane(...) then baton_show`（保留原 `Action: baton lane <to_lane> && baton show <id>` 行精确不变，兼容既有断言）；中英 STUB 模板同步，已跑 `baton install --project/--global` 幂等刷新全载体。
+> 2. **接单身份预检（read-only 提示，不阻断 show）**：`cmdShow` 在 banner 后检测 `会话有效 lane ≠ 工单 to_lane` 且会话身份属于 `from_lane` 时打印 `RECEIVER_LANE_MISMATCH` 对照表，直接给出 `baton lane <to_lane>` / `baton_lane` 修复路径，把冲突暴露在接单第一步而非 receipt 阶段。
+> 3. **门禁文案可操作化**：`CROSS_LANE_IMPERSONATION_BLOCKED` 在检测到 `当前会话 ID == 工单 conversation_id` 时追加"你正在使用发起方会话"诊断与独立会话修复步骤；保留原有"禁止发起方伪装"硬锚文案不变，兼容既有测试。
+> 4. **回归测试**：新增 `tests/receiver-lane-preflight.test.mjs` 3 用例（show 预检 / 干净 audit 会话无误报 / 门禁文案引导），全绿。
+
 > **v2.1.1 补丁（2026-12-01 · 根治 Windows npm 标准 Shim 解析失败与 `baton doctor` 假绿灯 · 未动 STUB_BODY，消费方无需重刷接入桩）**：
 > 1. **抽提跨平台 Shim 解析器 [`shim-resolver.mjs`](shim-resolver.mjs)（`resolvesToEngine` / `whichBin` / `isDirInPath` / `isUnderDir` / `inspectShimStatus`）**：
 >    - 解决原 `resolvesToEngine` 仅匹配字面绝对路径、导致 `npm install -g reasonweave` / `npm link` 生成的标准相对变量 shim（`%dp0%\node_modules\...`、`%~dp0\...`、`$basedir/node_modules/...`、`$PSScriptRoot/...`）在 Windows 上被 `checkCliReachable` 100% 误判失败（`baton check` exit 1）的根因；

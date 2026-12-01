@@ -1635,6 +1635,24 @@ function resolveExecutionLane(asInput, ctx = {}) {
         if (op === 'deliver' || op === 'receipt') {
           console.error(`❌ 跨角色伪装拦截 (CROSS_LANE_IMPERSONATION_BLOCKED): 禁止发起方 (${sessionLane}) 伪装为目标方 (${targetToLane}) 交付！`);
           console.error(`   👉 这是 AEF 最高宪法级门禁（禁止自我闭环）。当前会话已绑定为发起方，严禁越权代办审计或验收交付。`);
+          // 接单身份引导（P0 · v2.48.0）：误用工单 conversation_id 作 session_id 时，
+          // 接单方会继承发起方 lane 并撞上本门禁。此时并非恶意伪装，而是接单姿势错误，
+          // 必须给出可操作的区分指引，避免接单方误判为工具缺陷而放弃交付。
+          const curSess = getSessionId();
+          let ticketConv = '';
+          try {
+            const tf = ticketId ? path.join(H_DIR, `${ticketId}.md`) : '';
+            if (tf && fs.existsSync(tf)) {
+              ticketConv = String(readFM(fs.readFileSync(tf, 'utf8'))?.conversation_id || '');
+            }
+          } catch {}
+          if (curSess && ticketConv && curSess === ticketConv) {
+            console.error(`   ⚠️ 检测到你正在使用工单 conversation_id 作为会话身份：当前会话 [${curSess}] 是发起方会话，它的身份锁为 ${sessionLane}。`);
+            console.error(`   👉 如果你是真实的接收方 (${targetToLane})：请改用你自己 Agent 的真实会话 ID（MCP 传 session_id=<你自己的会话> / CLI 用 BATON_SESSION_ID），`);
+            console.error(`      接单第一步先锁定身份：MCP 调用 baton_lane(lane="${targetToLane}") 或 CLI 执行 baton lane ${targetToLane}，再 show / receipt。切勿使用 --force-session 绕过（会破坏双盲审计）。`);
+          } else {
+            console.error(`   👉 若你是真实的接收方 (${targetToLane})：请在独立会话中用你自己的 session_id 接单，先执行 baton lane ${targetToLane} 锁定身份，再提交回执。`);
+          }
           process.exit(1);
         }
       }
@@ -4159,6 +4177,41 @@ function cmdShow(args) {
   if (curLane && !args.includes('--json')) {
     printRoleCapabilityBanner(curLane, id, fm?.round || 1, fm);
   }
+  // 接单身份预检（P0 · v2.48.0）：在 show 阶段（接单第一步）就暴露"会话身份 ≠ 工单目标 lane"
+  // 的冲突，而不是等到 receipt/deliver 被硬拦才发现。只读提示，不阻断 show。
+  if (!isResp && !args.includes('--json')) {
+    const tgtLane = String(fm?.to_lane || fm?.target || '').toLowerCase().trim();
+    const fromLanes = String(fm?.from_lane || '').toLowerCase().split(/[,/]/).map(s => s.trim()).filter(Boolean);
+    const sessDataShow = getSessionData();
+    const sessLaneShow = String(sessDataShow.lane || '').toLowerCase().trim();
+    const envLaneShow = String(process.env.HANDOFF_LANE || '').toLowerCase().trim();
+    const effectiveShow = envLaneShow || sessLaneShow;
+    const convShow = String(fm?.conversation_id || '');
+    const curSessShow = getSessionId();
+    const usingInitiatorSession = Boolean(curSessShow && convShow && curSessShow === convShow);
+    if (tgtLane && effectiveShow && effectiveShow !== tgtLane && fromLanes.includes(effectiveShow)) {
+      const zh = detectLang() === 'zh';
+      console.log('');
+      console.log(zh
+        ? `┌─ ⚠️ 接单身份预检 (RECEIVER_LANE_MISMATCH) ─────────────────────`
+        : `┌─ ⚠️ Receiver lane preflight (RECEIVER_LANE_MISMATCH) ───────────`);
+      console.log(zh
+        ? `│ 当前会话身份: ${effectiveShow}    工单目标方: ${tgtLane}`
+        : `│ Current session lane: ${effectiveShow}    Ticket target: ${tgtLane}`);
+      if (usingInitiatorSession) {
+        console.log(zh
+          ? `│ 你正在使用工单 conversation_id 作会话 ID（即发起方会话），会继承发起方身份锁。`
+          : `│ You are using the ticket conversation_id as session ID (the initiator's session).`);
+      }
+      console.log(zh
+        ? `│ 👉 若你是接收方 (${tgtLane})：用你自己的会话 ID，先 baton lane ${tgtLane}（MCP: baton_lane）再操作。`
+        : `│ 👉 If you are the receiver (${tgtLane}): use your own session ID, run baton lane ${tgtLane} (MCP: baton_lane) first.`);
+      console.log(zh
+        ? `│    切勿复用 Ticket ID 作 session_id；切勿用 --force-session 绕过（破坏双盲）。`
+        : `│    Never reuse Ticket ID as session_id; never use --force-session (breaks double-blind).`);
+      console.log(`└──────────────────────────────────────────────────────────────────\n`);
+    }
+  }
   const body = stripFM(raw);
   console.log(`# ${id}`);
   const keys = isResp
@@ -4288,7 +4341,8 @@ const STUB_BODY_ZH = `### Agent Baton (Handoff) 接入桩（轻量韧性版 · �
    Topic: <Title>
    Ticket: <conversation_id>-R<round>
    File: <Path>
-   Action: baton lane <to_lane> && baton show <conversation_id>-R<round>
+   Session: 使用你自己的会话 ID（MCP 传 session_id / CLI 用 BATON_SESSION_ID），切勿复用上方 Ticket ID——它是发起方会话 ID，会导致身份锁冲突。
+   Action: baton lane <to_lane> && baton show <conversation_id>-R<round>（MCP 优先：baton_lane(lane=<to_lane>, session_id=<你自己的会话ID>) 再 baton_show）
    \`\`\`
 
 详见 \`$(lab path handoffs)/AGENT-GUIDE.md\` 获取完整版 Preflight。`;
@@ -4333,7 +4387,8 @@ const STUB_BODY_EN = `### Agent Baton (Handoff) Guard Stub (Resilient & Slim · 
    Topic: <Title>
    Ticket: <conversation_id>-R<round>
    File: <Path>
-   Action: baton lane <to_lane> && baton show <conversation_id>-R<round>
+   Session: Use YOUR OWN agent session ID (MCP session_id / CLI BATON_SESSION_ID); never reuse the Ticket ID above — it is the initiator's session ID and causes lane-lock conflicts.
+   Action: baton lane <to_lane> && baton show <conversation_id>-R<round> (MCP-first: baton_lane(lane=<to_lane>, session_id=<your-own-session-id>) then baton_show)
    \`\`\`
 
 See \`$(lab path handoffs)/AGENT-GUIDE.md\` for full Preflight.`;
@@ -5109,12 +5164,18 @@ function cmdPrompt(args) {
       ? `baton lane ${toLane} && baton show ${promptId}`
       : `baton show ${promptId}`;
 
+    // 会话身份引导（P0 · 防止接单方复用工单 conversation_id 触发身份锁冲突）：
+    // v2.47.0 起工单基础 ID = 发起方会话 ID，提示词中的 Ticket 号即发起方会话。
+    // 接单方若误将其作 session_id，会继承发起方 lane（通常是 impl），导致 receipt --as audit
+    // 被 CROSS_LANE_IMPERSONATION_BLOCKED 硬拦。必须在派单卡片显式隔离这两个 ID。
+    const sessionLine = 'Session: Use YOUR OWN agent session ID (MCP `session_id` / CLI `BATON_SESSION_ID`). NEVER reuse the Ticket ID above — it is the initiator\'s session ID and will lock you into the wrong lane.\n';
+    const mcpActionLine = toLane ? `MCP-first: baton_lane(lane="${toLane}", session_id=<your-own-session-id>) then baton_show\n` : '';
     const promptCardText = [
       `@${toRole} Please take handoff (${fromRole} -> ${toRole})${worktreeTag}:`,
       `Topic: ${cleanTitle}`,
       `Ticket: ${promptId}`,
       `File: ${display}`,
-      `${guardLine}Action: ${actionCmd}`,
+      `${guardLine}${sessionLine}Action: ${actionCmd}\n${mcpActionLine}`,
     ].join('\n');
 
     const chosenPromptText = promptCardText;
