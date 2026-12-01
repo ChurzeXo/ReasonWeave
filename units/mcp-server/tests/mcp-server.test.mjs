@@ -481,4 +481,190 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
       child.kill();
     }
   });
+
+  it('全局 MCP 模式跨工作区路由 (args.cwd / session_id / auto_nonce / -R1 后缀提取 & T6 跨会话防越权)', async () => {
+    const sandbox = createSandbox();
+    const savedEnv = {
+      HANDOFF_LANE: process.env.HANDOFF_LANE,
+      BATON_SESSION_ID: process.env.BATON_SESSION_ID,
+      ANTIGRAVITY_CONVERSATION_ID: process.env.ANTIGRAVITY_CONVERSATION_ID,
+      CODEBUDDY_SESSION_ID: process.env.CODEBUDDY_SESSION_ID,
+    };
+    delete process.env.HANDOFF_LANE;
+    delete process.env.BATON_SESSION_ID;
+    delete process.env.ANTIGRAVITY_CONVERSATION_ID;
+    delete process.env.CODEBUDDY_SESSION_ID;
+
+    try {
+      // 模拟全局 MCP Server 在 os.tmpdir() 启动，而消费仓位于 sandbox.dir
+      const server = createReasonWeaveMcpServer({ cwd: os.tmpdir() });
+      const sessId = '11112222-3333-4444-5555-666677778888';
+      const expectedTicketId = `${sessId}-R1`;
+
+      // 1. baton_new 携带 cwd、session_id、profile='readonly'
+      const newResp = await server.handleMessage({
+        jsonrpc: '2.0',
+        id: 101,
+        method: 'tools/call',
+        params: {
+          name: 'baton_new',
+          arguments: {
+            cwd: sandbox.dir,
+            session_id: sessId,
+            to_lane: 'audit',
+            type: 'task',
+            title: 'MCP Bridge 跨工作区端到端测试',
+            from_lane: 'impl',
+            profile: 'readonly',
+          },
+        },
+      });
+      assert.equal(newResp.result.isError, false, newResp.result.content[0].text);
+      const hFile = path.join(sandbox.dir, '.handoffs', 'handoffs', `${expectedTicketId}.md`);
+      assert.ok(fs.existsSync(hFile), '必须按显式 cwd 创建 -R1 工单文件');
+      const taskRecord = server.getTask(expectedTicketId);
+      assert.ok(taskRecord, 'MCP Tasks 注册表必须保留完整 -R1 后缀');
+      assert.equal(taskRecord.metadata.cwd, sandbox.dir);
+
+      // 2. 异源 session_id 调用 baton_forward 必须被 T6 门禁阻断
+      const crossFwd = await server.handleMessage({
+        jsonrpc: '2.0',
+        id: 102,
+        method: 'tools/call',
+        params: {
+          name: 'baton_forward',
+          arguments: {
+            cwd: sandbox.dir,
+            session_id: '99999999-aaaa-bbbb-cccc-dddddddddddd',
+            ticket_id: expectedTicketId,
+          },
+        },
+      });
+      assert.equal(crossFwd.result.isError, true);
+      assert.match(crossFwd.result.content[0].text, /CROSS_SESSION_MUTATION_BLOCKED/);
+
+      // 3. 原会话调用 baton_forward 放行
+      const okFwd = await server.handleMessage({
+        jsonrpc: '2.0',
+        id: 103,
+        method: 'tools/call',
+        params: {
+          name: 'baton_forward',
+          arguments: {
+            cwd: sandbox.dir,
+            session_id: sessId,
+            ticket_id: expectedTicketId,
+          },
+        },
+      });
+      assert.equal(okFwd.result.isError, false, okFwd.result.content[0].text);
+
+      // 4. 审计方先通过 baton_status 查待办，再通过 baton_receipt + auto_nonce + deliver 提交回执
+      const auditStatusResp = await server.handleMessage({
+        jsonrpc: '2.0',
+        id: 1039,
+        method: 'tools/call',
+        params: {
+          name: 'baton_status',
+          arguments: {
+            cwd: sandbox.dir,
+            session_id: 'audit-mcp-session-1',
+            as: 'audit',
+          },
+        },
+      });
+      assert.equal(auditStatusResp.result.isError, false, auditStatusResp.result.content[0].text);
+
+      const receiptResp = await server.handleMessage({
+        jsonrpc: '2.0',
+        id: 104,
+        method: 'tools/call',
+        params: {
+          name: 'baton_receipt',
+          arguments: {
+            cwd: sandbox.dir,
+            session_id: 'audit-mcp-session-1',
+            ticket_id: expectedTicketId,
+            notes: '## 状态 / 结论\n- **结论**：PASS\n## 验证\n- 全量通过',
+            auto_nonce: true,
+            deliver: true,
+            as: 'audit',
+            evidence_note: '只读核验全绿',
+          },
+        },
+      });
+      assert.equal(receiptResp.result.isError, false, receiptResp.result.content[0].text);
+
+      // 5. 发起方通过 gate_baton_accept (confirmed: true + cwd + session_id) 闭环
+      const acceptResp = await server.handleMessage({
+        jsonrpc: '2.0',
+        id: 105,
+        method: 'tools/call',
+        params: {
+          name: 'gate_baton_accept',
+          arguments: {
+            cwd: sandbox.dir,
+            session_id: sessId,
+            ticket_id: expectedTicketId,
+            confirmed: true,
+            as: 'impl',
+            notes: '验收闭环通过',
+          },
+        },
+      });
+      assert.equal(acceptResp.result.isError, false, acceptResp.result.content[0].text);
+
+      // 6. evidence_attach / evidence_query / backlog_list 均尊重 args.cwd
+      const attachResp = await server.handleMessage({
+        jsonrpc: '2.0',
+        id: 106,
+        method: 'tools/call',
+        params: {
+          name: 'evidence_attach',
+          arguments: {
+            cwd: sandbox.dir,
+            title: 'mcp_smoke',
+            content: 'line1\nPASS_KEY_MARKER\nline3\n',
+          },
+        },
+      });
+      assert.equal(attachResp.result.isError, false);
+      const attached = JSON.parse(attachResp.result.content[0].text);
+
+      const queryResp = await server.handleMessage({
+        jsonrpc: '2.0',
+        id: 107,
+        method: 'tools/call',
+        params: {
+          name: 'evidence_query',
+          arguments: {
+            cwd: sandbox.dir,
+            path: attached.path,
+            keyword: 'PASS_KEY_MARKER',
+          },
+        },
+      });
+      assert.equal(queryResp.result.isError, false);
+      assert.match(queryResp.result.content[0].text, /PASS_KEY_MARKER/);
+
+      const blResp = await server.handleMessage({
+        jsonrpc: '2.0',
+        id: 108,
+        method: 'tools/call',
+        params: {
+          name: 'backlog_list',
+          arguments: { cwd: sandbox.dir },
+        },
+      });
+      assert.equal(blResp.result.isError, false);
+      const bl = JSON.parse(blResp.result.content[0].text);
+      assert.equal(bl.total, 1);
+    } finally {
+      for (const [k, v] of Object.entries(savedEnv)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+      sandbox.cleanup();
+    }
+  });
 });

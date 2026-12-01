@@ -1,71 +1,31 @@
 // task-bridge.mjs — Baton 工单生命周期 ↔ MCP Tools & Tasks 桥接实现
-import { execFileSync } from 'node:child_process';
-import path from 'node:path';
-import fs from 'node:fs';
+import {
+  buildBatonEnv,
+  execUnitCli,
+  extractTicketIdFromOutput,
+  resolveBridgeCwd,
+  resolveUnitBinary,
+} from '../core/bridge-utils.mjs';
 
-/**
- * 寻找 baton CLI 脚本路径
- * @param {string} cwd
- * @returns {string}
- */
-function resolveBatonBin(cwd = process.cwd()) {
-  // 1. 尝试环境变量
-  if (process.env.BATON_BIN && fs.existsSync(process.env.BATON_BIN)) {
-    return process.env.BATON_BIN;
-  }
-
-  // 2. 尝试从项目根目录找 units/handoffs/handoff.mjs
-  let dir = cwd;
-  for (let i = 0; i < 5; i++) {
-    const candidate = path.join(dir, 'units', 'handoffs', 'handoff.mjs');
-    if (fs.existsSync(candidate)) {
-      return candidate;
-    }
-    const parent = path.dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
-  }
-
-  // 3. 回退为 global/bin 查找
-  return 'baton';
-}
+const CWD_PROP = {
+  type: 'string',
+  description: '目标项目根目录路径 (全局 MCP 模式下建议显式传入当前仓路径，默认 process.cwd())',
+};
+const SESSION_PROP = {
+  type: 'string',
+  description: '当前对话/会话 ID，用于透传 BATON_SESSION_ID 满足 T5/T6 会话亲和与隔离门禁',
+};
 
 /**
  * 安全执行 baton CLI
- * @param {string[]} args
+ * @param {string[]} cliArgs
  * @param {object} options
  * @returns {{ stdout: string, exitCode: number, error?: string }}
  */
-function runBatonCli(args, options = {}) {
+function runBatonCli(cliArgs, options = {}) {
   const cwd = options.cwd || process.cwd();
-  const batonScript = resolveBatonBin(cwd);
-  const isDirectJs = batonScript.endsWith('.mjs') || batonScript.endsWith('.js');
-
-  const execCmd = isDirectJs ? process.execPath : batonScript;
-  const execArgs = isDirectJs ? [batonScript, ...args] : args;
-
-  const env = {
-    ...process.env,
-    ...(options.env || {}),
-  };
-
-  try {
-    const stdout = execFileSync(execCmd, execArgs, {
-      cwd,
-      env,
-      encoding: 'utf8',
-      stdio: ['pipe', 'pipe', 'pipe'],
-      timeout: options.timeout || 15000,
-    });
-    return { stdout, exitCode: 0 };
-  } catch (err) {
-    const out = (err.stdout ? String(err.stdout) : '') + (err.stderr ? String(err.stderr) : '');
-    return {
-      stdout: out || err.message,
-      exitCode: typeof err.status === 'number' ? err.status : 1,
-      error: err.message,
-    };
-  }
+  const batonScript = resolveUnitBinary(cwd, ['units', 'handoffs', 'handoff.mjs'], 'baton');
+  return execUnitCli(batonScript, cliArgs, options);
 }
 
 /**
@@ -74,8 +34,6 @@ function runBatonCli(args, options = {}) {
  * @param {object} bridgeOptions
  */
 export function registerTaskBridge(server, bridgeOptions = {}) {
-  const getCwd = () => bridgeOptions.cwd || process.cwd();
-
   // 1. baton_status
   server.registerTool(
     'baton_status',
@@ -83,6 +41,8 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
     {
       type: 'object',
       properties: {
+        cwd: CWD_PROP,
+        session_id: SESSION_PROP,
         as: { type: 'string', description: '声明当前执行角色 (如 impl, audit)' },
         current: { type: 'boolean', description: '只查看当前会话绑定的工单待办' },
         active: { type: 'boolean', description: '折叠历史陈旧工单，仅展示当前活跃项' },
@@ -90,13 +50,14 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
       },
     },
     async (args) => {
+      const cwd = resolveBridgeCwd(args, bridgeOptions);
       const cliArgs = ['status'];
       if (args.as) cliArgs.push('--as', args.as);
       if (args.current) cliArgs.push('--current');
       if (args.active) cliArgs.push('--active');
       if (args.json) cliArgs.push('--json');
 
-      const res = runBatonCli(cliArgs, { cwd: getCwd() });
+      const res = runBatonCli(cliArgs, { cwd, env: buildBatonEnv(args) });
       return {
         content: [{ type: 'text', text: res.stdout }],
         isError: res.exitCode !== 0,
@@ -107,26 +68,33 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
   // 2. baton_new
   server.registerTool(
     'baton_new',
-    '在当前工作区新建一张工程工单并锚定会话 (Baton New)',
+    '在目标工作区新建一张工程工单并锚定会话 (Baton New)',
     {
       type: 'object',
       required: ['to_lane', 'type', 'title'],
       properties: {
-        to_lane: { type: 'string', description: '接收方角色 (如 audit, impl)' },
-        type: { type: 'string', description: '工单类型 (如 task, bug, arch)' },
+        cwd: CWD_PROP,
+        session_id: SESSION_PROP,
+        to_lane: { type: 'string', description: '接收方角色 (如 audit, impl, arch)' },
+        type: { type: 'string', description: '工单类型 (如 task, bug, feature)' },
         title: { type: 'string', description: '工单业务标题 (母题必须恒定)' },
-        from_lane: { type: 'string', description: '发起方角色 (默认推导)' },
+        from_lane: { type: 'string', description: '发起方角色 (默认自动推导)' },
+        workspace: { type: 'string', enum: ['same', 'separate', 'worktree'], description: '工作区隔离模式' },
+        profile: { type: 'string', enum: ['full', 'readonly'], description: '工具写权限档位' },
+        id_format: { type: 'string', enum: ['session', 'timestamp', 'legacy'], description: '可选，显式指定 ID 生成格式' },
       },
     },
     async (args, ctx) => {
+      const cwd = resolveBridgeCwd(args, bridgeOptions);
       const cliArgs = ['new', args.to_lane, args.type, args.title];
       if (args.from_lane) cliArgs.push('--from', args.from_lane);
+      if (args.workspace) cliArgs.push('--workspace', args.workspace);
+      if (args.profile) cliArgs.push('--profile', args.profile);
 
-      const res = runBatonCli(cliArgs, { cwd: getCwd() });
+      const res = runBatonCli(cliArgs, { cwd, env: buildBatonEnv(args) });
 
-      // 提取生成的 ticket_id 并注册到 MCP Tasks
-      const match = res.stdout.match(/([a-zA-Z0-9_\-]+(?:-\d{8}-\d{4}(?:-\d+)?)?|[a-f0-9\-]{36})/);
-      const ticketId = match ? match[1] : null;
+      // 提取生成的完整 ticket_id（保留 -R1..-RN 后缀）并注册到 MCP Tasks
+      const ticketId = extractTicketIdFromOutput(res.stdout);
 
       if (ticketId && ctx.server) {
         ctx.server.setTask(ticketId, {
@@ -136,6 +104,7 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
             to_lane: args.to_lane,
             from_lane: args.from_lane || 'impl',
             type: args.type,
+            cwd,
           },
         });
       }
@@ -155,17 +124,20 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
       type: 'object',
       required: ['ticket_id'],
       properties: {
-        ticket_id: { type: 'string', description: '工单编号或会话 ID' },
+        cwd: CWD_PROP,
+        session_id: SESSION_PROP,
+        ticket_id: { type: 'string', description: '工单编号（支持裸 base ID 或 -R<N>）' },
         json: { type: 'boolean', description: '是否以 JSON 格式输出' },
         nonce: { type: 'boolean', description: '仅输出审计挑战令牌 (Nonce)' },
       },
     },
     async (args) => {
+      const cwd = resolveBridgeCwd(args, bridgeOptions);
       const cliArgs = ['show', args.ticket_id];
       if (args.json) cliArgs.push('--json');
       if (args.nonce) cliArgs.push('--nonce');
 
-      const res = runBatonCli(cliArgs, { cwd: getCwd() });
+      const res = runBatonCli(cliArgs, { cwd, env: buildBatonEnv(args) });
       return {
         content: [{ type: 'text', text: res.stdout }],
         isError: res.exitCode !== 0,
@@ -176,38 +148,47 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
   // 4. baton_forward (核心：同时驱动 MCP Task 状态)
   server.registerTool(
     'baton_forward',
-    '将工单正式派发给接收方并开启监听，在 MCP 侧创建/同步后台 Task (Baton Forward)',
+    '将工单正式派发给接收方并在 MCP 侧创建/同步后台 Task；若需长时间阻塞监听，请由宿主后台任务运行 CLI baton forward <id> --wait',
     {
       type: 'object',
       required: ['ticket_id'],
       properties: {
+        cwd: CWD_PROP,
+        session_id: SESSION_PROP,
         ticket_id: { type: 'string', description: '工单编号' },
         blind: { type: 'boolean', description: '开启双盲脱敏 (脱敏发起方思考自辩与上下文)' },
-        wait: { type: 'boolean', description: '挂起后台监听直到回执到达' },
+        wait: { type: 'boolean', description: '挂起阻塞等待回执到达 (受 RPC 超时限制，长等待建议由宿主后台任务执行 CLI)' },
         round: { type: 'number', description: '显式指定整改轮次' },
         as: { type: 'string', description: '声明当前派发身份' },
+        force_session: { type: 'boolean', description: '显式豁免跨会话限制 (--force-session)' },
       },
     },
     async (args, ctx) => {
+      const cwd = resolveBridgeCwd(args, bridgeOptions);
       const cliArgs = ['forward', args.ticket_id];
       if (args.blind) cliArgs.push('--blind');
       if (args.round) cliArgs.push('--round', String(args.round));
       if (args.as) cliArgs.push('--as', args.as);
-      // 在 MCP 协议层通过 Task 状态追踪，默认使用 async 派发避免锁定子进程，若显式要求 wait 则带参数
+      if (args.force_session) cliArgs.push('--force-session');
       if (args.wait) {
         cliArgs.push('--wait');
       } else {
         cliArgs.push('--no-wait');
       }
 
-      const res = runBatonCli(cliArgs, { cwd: getCwd() });
+      const res = runBatonCli(cliArgs, {
+        cwd,
+        env: buildBatonEnv(args),
+        timeout: args.wait ? 120000 : 15000,
+      });
 
       if (ctx.server) {
         ctx.server.setTask(args.ticket_id, {
-          status: 'running',
+          status: res.exitCode === 0 ? (args.wait ? 'completed' : 'running') : 'failed',
           metadata: {
             ticket_id: args.ticket_id,
             blind: Boolean(args.blind),
+            cwd,
             forwardedAt: new Date().toISOString(),
           },
         });
@@ -228,20 +209,49 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
       type: 'object',
       required: ['ticket_id', 'notes'],
       properties: {
+        cwd: CWD_PROP,
+        session_id: SESSION_PROP,
         ticket_id: { type: 'string', description: '工单编号' },
         notes: { type: 'string', description: '回执正文或修改摘要 (必须包含结论硬锚节)' },
-        evidence_paths: { type: 'string', description: '客观证据文件物理路径 (以空格或逗号分隔)' },
+        evidence_paths: { type: 'string', description: '客观证据文件物理路径 (以逗号分隔)' },
+        evidence_commits: { type: 'string', description: '关联 Git Commit SHA 列表' },
+        evidence_repo: { type: 'string', description: '跨仓场景下的目标证据仓 key 或路径' },
+        evidence_note: { type: 'string', description: '无代码改动时的纯验证/受阻说明' },
+        audit_nonce: { type: 'string', description: '审计工单挑战令牌 (--audit-nonce)' },
+        auto_nonce: { type: 'boolean', description: '同工作区审计授权下自动绑定最新 Audit Nonce (--auto-nonce)' },
+        needs_change: { type: 'boolean', description: '标记是否仍需发起方/实现方变更 (--needs-change)' },
         deliver: { type: 'boolean', description: '一步完成登记并交付 (直接翻转为 delivered)' },
         as: { type: 'string', description: '声明回执身份 (如 impl, audit)' },
+        force_session: { type: 'boolean', description: '显式豁免跨会话限制 (--force-session)' },
       },
     },
-    async (args) => {
+    async (args, ctx) => {
+      const cwd = resolveBridgeCwd(args, bridgeOptions);
       const cliArgs = ['receipt', args.ticket_id, '-n', args.notes];
       if (args.evidence_paths) cliArgs.push('--evidence-paths', args.evidence_paths);
+      if (args.evidence_commits) cliArgs.push('--evidence-commits', args.evidence_commits);
+      if (args.evidence_repo) cliArgs.push('--evidence-repo', args.evidence_repo);
+      if (args.evidence_note) cliArgs.push('--evidence-note', args.evidence_note);
+      if (args.audit_nonce) cliArgs.push('--audit-nonce', args.audit_nonce);
+      if (args.auto_nonce) cliArgs.push('--auto-nonce');
+      if (args.needs_change) cliArgs.push('--needs-change');
       if (args.deliver) cliArgs.push('--deliver');
       if (args.as) cliArgs.push('--as', args.as);
+      if (args.force_session) cliArgs.push('--force-session');
 
-      const res = runBatonCli(cliArgs, { cwd: getCwd() });
+      const res = runBatonCli(cliArgs, { cwd, env: buildBatonEnv(args) });
+      if (args.deliver && res.exitCode === 0 && ctx.server) {
+        const existing = ctx.server.getTask(args.ticket_id);
+        ctx.server.setTask(args.ticket_id, {
+          status: 'completed',
+          progress: 100,
+          metadata: {
+            ...(existing?.metadata || {}),
+            deliveredAt: new Date().toISOString(),
+          },
+          result: { stdout: res.stdout },
+        });
+      }
       return {
         content: [{ type: 'text', text: res.stdout }],
         isError: res.exitCode !== 0,
@@ -257,17 +267,30 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
       type: 'object',
       required: ['ticket_id'],
       properties: {
+        cwd: CWD_PROP,
+        session_id: SESSION_PROP,
         ticket_id: { type: 'string', description: '工单编号' },
         evidence_paths: { type: 'string', description: '证据路径' },
+        evidence_commits: { type: 'string', description: '关联 Git Commit SHA 列表' },
+        evidence_repo: { type: 'string', description: '跨仓目标证据仓 key' },
+        evidence_note: { type: 'string', description: '纯验证/受阻说明' },
+        auto_nonce: { type: 'boolean', description: '同工作区审计授权下自动绑定最新 Audit Nonce (--auto-nonce)' },
         as: { type: 'string', description: '声明交付角色' },
+        force_session: { type: 'boolean', description: '显式豁免跨会话限制 (--force-session)' },
       },
     },
     async (args, ctx) => {
+      const cwd = resolveBridgeCwd(args, bridgeOptions);
       const cliArgs = ['deliver', args.ticket_id];
       if (args.evidence_paths) cliArgs.push('--evidence-paths', args.evidence_paths);
+      if (args.evidence_commits) cliArgs.push('--evidence-commits', args.evidence_commits);
+      if (args.evidence_repo) cliArgs.push('--evidence-repo', args.evidence_repo);
+      if (args.evidence_note) cliArgs.push('--evidence-note', args.evidence_note);
+      if (args.auto_nonce) cliArgs.push('--auto-nonce');
       if (args.as) cliArgs.push('--as', args.as);
+      if (args.force_session) cliArgs.push('--force-session');
 
-      const res = runBatonCli(cliArgs, { cwd: getCwd() });
+      const res = runBatonCli(cliArgs, { cwd, env: buildBatonEnv(args) });
 
       if (res.exitCode === 0 && ctx.server) {
         const existing = ctx.server.getTask(args.ticket_id);
@@ -297,23 +320,28 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
       type: 'object',
       required: ['ticket_id'],
       properties: {
+        cwd: CWD_PROP,
+        session_id: SESSION_PROP,
         ticket_id: { type: 'string', description: '工单编号' },
         notes: { type: 'string', description: '闭环说明' },
         as: { type: 'string', description: '声明发起方身份' },
+        force_session: { type: 'boolean', description: '显式豁免跨会话限制 (--force-session)' },
       },
     },
     async (args, ctx) => {
+      const cwd = resolveBridgeCwd(args, bridgeOptions);
       const cliArgs = ['accept', args.ticket_id];
       if (args.notes) cliArgs.push('-n', args.notes);
       if (args.as) cliArgs.push('--as', args.as);
+      if (args.force_session) cliArgs.push('--force-session');
 
-      const res = runBatonCli(cliArgs, { cwd: getCwd() });
+      const res = runBatonCli(cliArgs, { cwd, env: buildBatonEnv(args) });
 
       if (res.exitCode === 0 && ctx.server) {
         ctx.server.setTask(args.ticket_id, {
           status: 'completed',
           progress: 100,
-          metadata: { acceptedAt: new Date().toISOString() },
+          metadata: { acceptedAt: new Date().toISOString(), cwd },
           result: { stdout: res.stdout },
         });
       }
@@ -333,16 +361,21 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
       type: 'object',
       required: ['ticket_id', 'reason'],
       properties: {
+        cwd: CWD_PROP,
+        session_id: SESSION_PROP,
         ticket_id: { type: 'string', description: '工单编号' },
         reason: { type: 'string', description: '驳回理由与具体未达标项' },
-        as: { type: 'string', description: '声明驳回者角色 (如 audit, impl)' },
+        as: { type: 'string', description: '声明驳回者角色 (如 audit, impl, arch)' },
+        force_session: { type: 'boolean', description: '显式豁免跨会话限制 (--force-session)' },
       },
     },
     async (args, ctx) => {
+      const cwd = resolveBridgeCwd(args, bridgeOptions);
       const cliArgs = ['reject', args.ticket_id, '-n', args.reason];
       if (args.as) cliArgs.push('--as', args.as);
+      if (args.force_session) cliArgs.push('--force-session');
 
-      const res = runBatonCli(cliArgs, { cwd: getCwd() });
+      const res = runBatonCli(cliArgs, { cwd, env: buildBatonEnv(args) });
 
       if (ctx.server) {
         ctx.server.setTask(args.ticket_id, {
@@ -350,6 +383,7 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
           metadata: {
             rejected: true,
             reason: args.reason,
+            cwd,
             rejectedAt: new Date().toISOString(),
           },
         });
@@ -369,16 +403,19 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
     {
       type: 'object',
       properties: {
+        cwd: CWD_PROP,
+        session_id: SESSION_PROP,
         ticket_id: { type: 'string', description: '可选，定向检查单个工单' },
         fix: { type: 'boolean', description: '自动以回执为单一事实源修复漂移' },
       },
     },
     async (args) => {
+      const cwd = resolveBridgeCwd(args, bridgeOptions);
       const cliArgs = ['check'];
       if (args.ticket_id) cliArgs.push(args.ticket_id);
       if (args.fix) cliArgs.push('--fix');
 
-      const res = runBatonCli(cliArgs, { cwd: getCwd() });
+      const res = runBatonCli(cliArgs, { cwd, env: buildBatonEnv(args) });
       return {
         content: [{ type: 'text', text: res.stdout }],
         isError: res.exitCode !== 0,

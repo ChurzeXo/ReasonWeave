@@ -2,6 +2,15 @@
 
 All notable changes to this unit will be documented in this file.
 
+## [0.2.3] - 2026-12-01
+
+### Added
+- 抽取共享底层桥接辅助 `src/core/bridge-utils.mjs`（`resolveBridgeCwd`、`buildBatonEnv`、`extractTicketIdFromOutput`、`resolveUnitBinary`、`execUnitCli`），消除 `task-bridge` 与 `gate-bridge` 重复调度逻辑；
+- 全部 4 个可写/工作区依赖内部 Bridge（`task-bridge`、`gate-bridge`、`evidence-bridge`、`backlog-bridge`）全面支持显式 `cwd` 参数，全局单实例 MCP 模式下无需重启即可安全操作任意消费方仓库；
+- `task-bridge` 与 `gate-bridge` 补齐 `session_id` 会话隔离透传（`BATON_SESSION_ID`）、`baton_new`（`workspace` / `profile` / `id_format`）、`baton_forward`（`force_session`）、`baton_receipt` / `baton_deliver`（`audit_nonce` / `auto_nonce` / `evidence_commits` / `evidence_repo` / `evidence_note` / `needs_change` / `force_session`）及 `v2.47.0+` `-R1 .. -RN` 工单 ID 提取；
+- `resolveUnitBinary` 支持从安装包自身 `units/` 目录兜底定位 `handoff.mjs` 与 `lab-orphan.mjs`，彻底消除 GUI 客户端缺少 `PATH` 导致的找不到二进制问题；
+- 新增跨工作区全局 MCP 模式、`-R1` 后缀提取、`auto_nonce`、Elicitation 闭环与 T6 跨会话防越权端到端回归测试。
+
 ## [0.2.2] - 2026-12-01
 
 ### Fixed

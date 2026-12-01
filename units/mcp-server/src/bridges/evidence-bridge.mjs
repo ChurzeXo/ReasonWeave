@@ -2,6 +2,12 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { resolveBridgeCwd } from '../core/bridge-utils.mjs';
+
+const CWD_PROP = {
+  type: 'string',
+  description: '目标项目根目录路径 (全局 MCP 模式下建议显式传入当前仓路径，默认 process.cwd())',
+};
 
 /**
  * 获取证据存储目录
@@ -20,8 +26,6 @@ function getEvidenceDir(cwd) {
  * @param {object} bridgeOptions
  */
 export function registerEvidenceBridge(server, bridgeOptions = {}) {
-  const getCwd = () => bridgeOptions.cwd || process.cwd();
-
   // 1. evidence_attach: 直传并挂载大报告/长日志资产
   server.registerTool(
     'evidence_attach',
@@ -30,6 +34,7 @@ export function registerEvidenceBridge(server, bridgeOptions = {}) {
       type: 'object',
       required: ['title', 'content'],
       properties: {
+        cwd: CWD_PROP,
         title: { type: 'string', description: '证据标题或类型 (如 test_output, sast_sarif, diff_impact)' },
         content: { type: 'string', description: '大文件文本或原始日志内容' },
         ticket_id: { type: 'string', description: '关联的工单编号 (可选)' },
@@ -37,7 +42,7 @@ export function registerEvidenceBridge(server, bridgeOptions = {}) {
       },
     },
     async (args) => {
-      const cwd = getCwd();
+      const cwd = resolveBridgeCwd(args, bridgeOptions);
       const evidenceDir = getEvidenceDir(cwd);
 
       const hash = crypto.createHash('sha256').update(args.content, 'utf8').digest('hex');
@@ -84,6 +89,7 @@ export function registerEvidenceBridge(server, bridgeOptions = {}) {
       type: 'object',
       required: ['path'],
       properties: {
+        cwd: CWD_PROP,
         path: { type: 'string', description: '证据文件相对或绝对路径' },
         keyword: { type: 'string', description: '可选，只返回包含关键词的行' },
         start_line: { type: 'number', description: '起始行号 (从 1 开始)' },
@@ -91,7 +97,7 @@ export function registerEvidenceBridge(server, bridgeOptions = {}) {
       },
     },
     async (args) => {
-      const cwd = path.resolve(getCwd());
+      const cwd = path.resolve(resolveBridgeCwd(args, bridgeOptions));
       const resolved = path.resolve(cwd, args.path);
 
       if (resolved !== cwd && !resolved.startsWith(cwd + path.sep)) {

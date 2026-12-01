@@ -1,49 +1,20 @@
 // gate-bridge.mjs — MCP Elicitation 协议级交互确认门禁 (ADR-0021)
-import { execFileSync } from 'node:child_process';
-import path from 'node:path';
-import fs from 'node:fs';
+import {
+  buildBatonEnv,
+  execUnitCli,
+  resolveBridgeCwd,
+  resolveUnitBinary,
+} from '../core/bridge-utils.mjs';
 import { verifyOrRequestElicitation } from '../core/elicitation-helper.mjs';
 
-/**
- * 安全执行 CLI 辅助函数
- */
-function execCli(binPath, args, cwd) {
-  try {
-    const isJs = binPath.endsWith('.mjs') || binPath.endsWith('.js');
-    const cmd = isJs ? process.execPath : binPath;
-    const finalArgs = isJs ? [binPath, ...args] : args;
-
-    const stdout = execFileSync(cmd, finalArgs, {
-      cwd,
-      encoding: 'utf8',
-      stdio: ['pipe', 'pipe', 'pipe'],
-      timeout: 20000,
-    });
-    return { stdout, exitCode: 0 };
-  } catch (err) {
-    const out = (err.stdout ? String(err.stdout) : '') + (err.stderr ? String(err.stderr) : '');
-    return {
-      stdout: out || err.message,
-      exitCode: typeof err.status === 'number' ? err.status : 1,
-      error: err.message,
-    };
-  }
-}
-
-/**
- * 在当前目录向上寻找单元脚本路径
- */
-function resolveUnitScript(cwd, relativeSegments, fallbackBin) {
-  let dir = cwd;
-  for (let i = 0; i < 6; i++) {
-    const candidate = path.join(dir, ...relativeSegments);
-    if (fs.existsSync(candidate)) return candidate;
-    const parent = path.dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
-  }
-  return fallbackBin;
-}
+const CWD_PROP = {
+  type: 'string',
+  description: '目标项目根目录路径 (全局 MCP 模式下建议显式传入当前仓路径，默认 process.cwd())',
+};
+const SESSION_PROP = {
+  type: 'string',
+  description: '当前对话/会话 ID，用于透传 BATON_SESSION_ID 满足 T5/T6 隔离门禁',
+};
 
 /**
  * 注册带有 Elicitation 门禁保护的高危操作工具
@@ -51,8 +22,6 @@ function resolveUnitScript(cwd, relativeSegments, fallbackBin) {
  * @param {object} bridgeOptions
  */
 export function registerGateBridge(server, bridgeOptions = {}) {
-  const getCwd = () => bridgeOptions.cwd || process.cwd();
-
   // 1. gate_baton_accept: 带有 Elicitation 协议确认的工单闭环
   server.registerTool(
     'gate_baton_accept',
@@ -61,6 +30,8 @@ export function registerGateBridge(server, bridgeOptions = {}) {
       type: 'object',
       required: ['ticket_id'],
       properties: {
+        cwd: CWD_PROP,
+        session_id: SESSION_PROP,
         ticket_id: { type: 'string', description: '工单编号' },
         notes: { type: 'string', description: '闭环验收评价' },
         confirmed: {
@@ -72,7 +43,7 @@ export function registerGateBridge(server, bridgeOptions = {}) {
       },
     },
     async (args, ctx) => {
-      const cwd = getCwd();
+      const cwd = resolveBridgeCwd(args, bridgeOptions);
       const gate = verifyOrRequestElicitation(ctx.server, args, {
         title: '工单验收闭环确认 (Baton Accept)',
         message: `检测到闭环工单请求 [${args.ticket_id}]。根据最高工程宪法 T4/T9，发起方闭环须经人类明确确认。`,
@@ -100,12 +71,12 @@ export function registerGateBridge(server, bridgeOptions = {}) {
       }
 
       const finalNotes = gate.data?.notes || args.notes;
-      const batonPath = resolveUnitScript(cwd, ['units', 'handoffs', 'handoff.mjs'], 'baton');
+      const batonPath = resolveUnitBinary(cwd, ['units', 'handoffs', 'handoff.mjs'], 'baton');
       const cliArgs = ['accept', args.ticket_id];
       if (finalNotes) cliArgs.push('-n', finalNotes);
       if (args.as) cliArgs.push('--as', args.as);
 
-      const res = execCli(batonPath, cliArgs, cwd);
+      const res = execUnitCli(batonPath, cliArgs, { cwd, env: buildBatonEnv(args), timeout: 20000 });
       return {
         content: [{ type: 'text', text: res.stdout }],
         isError: res.exitCode !== 0,
@@ -121,6 +92,8 @@ export function registerGateBridge(server, bridgeOptions = {}) {
       type: 'object',
       required: ['ticket_id', 'reason'],
       properties: {
+        cwd: CWD_PROP,
+        session_id: SESSION_PROP,
         ticket_id: { type: 'string', description: '工单编号' },
         reason: { type: 'string', description: '驳回理由与具体未达标项' },
         confirmed: { type: 'boolean', description: '是否确认打回整改' },
@@ -129,7 +102,7 @@ export function registerGateBridge(server, bridgeOptions = {}) {
       },
     },
     async (args, ctx) => {
-      const cwd = getCwd();
+      const cwd = resolveBridgeCwd(args, bridgeOptions);
       const gate = verifyOrRequestElicitation(ctx.server, args, {
         title: '工单驳回整改确认 (Baton Reject)',
         message: `即将驳回工单 [${args.ticket_id}] 并打回实现方进入下一轮整改。`,
@@ -149,11 +122,11 @@ export function registerGateBridge(server, bridgeOptions = {}) {
       }
 
       const finalReason = gate.data?.reason || args.reason;
-      const batonPath = resolveUnitScript(cwd, ['units', 'handoffs', 'handoff.mjs'], 'baton');
+      const batonPath = resolveUnitBinary(cwd, ['units', 'handoffs', 'handoff.mjs'], 'baton');
       const cliArgs = ['reject', args.ticket_id, '-n', finalReason];
       if (args.as) cliArgs.push('--as', args.as);
 
-      const res = execCli(batonPath, cliArgs, cwd);
+      const res = execUnitCli(batonPath, cliArgs, { cwd, env: buildBatonEnv(args), timeout: 20000 });
       return {
         content: [{ type: 'text', text: res.stdout }],
         isError: res.exitCode !== 0,
@@ -168,6 +141,7 @@ export function registerGateBridge(server, bridgeOptions = {}) {
     {
       type: 'object',
       properties: {
+        cwd: CWD_PROP,
         confirmed: { type: 'boolean', description: '是否已核对差集并确认删除' },
         elicitation_id: { type: 'string', description: '已响应的 Elicitation 请求 ID' },
         dry_run: { type: 'boolean', description: '是否仅模拟演练不写盘 (默认 true)', default: true },
@@ -180,8 +154,8 @@ export function registerGateBridge(server, bridgeOptions = {}) {
       },
     },
     async (args, ctx) => {
-      const cwd = getCwd();
-      const orphanBin = resolveUnitScript(cwd, ['units', 'orphan', 'bin', 'lab-orphan.mjs'], 'lab-orphan');
+      const cwd = resolveBridgeCwd(args, bridgeOptions);
+      const orphanBin = resolveUnitBinary(cwd, ['units', 'orphan', 'bin', 'lab-orphan.mjs'], 'lab-orphan');
 
       const gate = verifyOrRequestElicitation(ctx.server, args, {
         title: '孤儿资产与死代码批量清理确认 (Orphan Clean)',
@@ -218,7 +192,7 @@ export function registerGateBridge(server, bridgeOptions = {}) {
         cliArgs.push('--force');
       }
 
-      const res = execCli(orphanBin, cliArgs, cwd);
+      const res = execUnitCli(orphanBin, cliArgs, { cwd, timeout: 20000 });
       return {
         content: [{ type: 'text', text: res.stdout }],
         isError: res.exitCode !== 0,

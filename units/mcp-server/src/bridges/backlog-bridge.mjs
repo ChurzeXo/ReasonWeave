@@ -1,7 +1,13 @@
 // backlog-bridge.mjs — units/backlog 待办捕获与交互式批量拍板桥接 (ADR-0021)
 import fs from 'node:fs';
 import path from 'node:path';
+import { resolveBridgeCwd } from '../core/bridge-utils.mjs';
 import { verifyOrRequestElicitation } from '../core/elicitation-helper.mjs';
+
+const CWD_PROP = {
+  type: 'string',
+  description: '目标项目根目录路径 (全局 MCP 模式下建议显式传入当前仓路径，默认 process.cwd())',
+};
 
 /**
  * 寻找 docs/backlogs 目录
@@ -49,8 +55,6 @@ function parseBacklogFile(filePath) {
  * @param {object} bridgeOptions
  */
 export function registerBacklogBridge(server, bridgeOptions = {}) {
-  const getCwd = () => bridgeOptions.cwd || process.cwd();
-
   // 1. backlog_list: 列出所有捕获的活决策与待办碎片
   server.registerTool(
     'backlog_list',
@@ -58,11 +62,12 @@ export function registerBacklogBridge(server, bridgeOptions = {}) {
     {
       type: 'object',
       properties: {
+        cwd: CWD_PROP,
         filter_status: { type: 'string', description: '可选，按状态过滤 (如 待排期, 实施中, 已完成)' },
       },
     },
     async (args) => {
-      const cwd = getCwd();
+      const cwd = resolveBridgeCwd(args, bridgeOptions);
       const bDir = resolveBacklogsDir(cwd);
 
       if (!bDir) {
@@ -108,6 +113,7 @@ export function registerBacklogBridge(server, bridgeOptions = {}) {
       type: 'object',
       required: ['backlog_id'],
       properties: {
+        cwd: CWD_PROP,
         backlog_id: { type: 'string', description: '待办条目 ID 或文件名' },
         decision: {
           type: 'string',
@@ -120,7 +126,7 @@ export function registerBacklogBridge(server, bridgeOptions = {}) {
       },
     },
     async (args, ctx) => {
-      const cwd = getCwd();
+      const cwd = resolveBridgeCwd(args, bridgeOptions);
       const bDir = resolveBacklogsDir(cwd);
 
       if (!bDir) {
