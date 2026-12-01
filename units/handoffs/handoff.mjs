@@ -2316,6 +2316,20 @@ function cmdAccept(args) {
   });
 }
 
+function stripReverseOutboundPrompt(note) {
+  if (!note) return note;
+  const detectRe = /(?:##\s*(?:Baton Pass Prompt|交接提示词)|@[A-Za-z0-9_-]+\s+Please\s+take\s+handoff|Please\s+\[.*\]\s+take\s+handoff|请\s*\[.*\]\s*接单)/i;
+  if (!detectRe.test(note)) return note;
+  const isZh = detectLang() === 'zh';
+  console.warn(isZh
+    ? `⚠️ [反向交接卡片清洗] 检测到回执正文包含出站交接提示词卡片（这是发起方的专有行为，接收方严禁反向输出）。已自动清除该片段，防止双向乒乓混淆。`
+    : `⚠️ [Anti-Reverse Prompt] Stripped outbound handoff prompt card from receipt body.`);
+  return note.replace(
+    /(?:##\s*(?:Baton Pass Prompt|交接提示词)[\s\S]*?(?:```[\s\S]*?```|$)|```text\s*(?:@[A-Za-z0-9_-]+\s+Please\s+take\s+handoff|请\s*\[.*\]\s*接单|Please\s*\[.*\]\s*take\s*handoff)[\s\S]*?```)/gi,
+    ''
+  ).trim();
+}
+
 /** 审计驳回（reject）：发起方收回执后实测不过 ⇒ received → forwarded（退回执行方继续改）。
  * 驳回理由追加进回执文件「驳回记录」节（回执是执行方产物，驳回是发起方反馈，落同一文件便于对账）；
  * 状态翻 forwarded 表达「待执行方继续改」。 */
@@ -2323,13 +2337,7 @@ function cmdReject(args) {
   const noteIdx = args.indexOf('-n');
   const rawNote = noteIdx !== -1 ? args[noteIdx + 1]?.trim() : undefined;
   let note = rawNote !== undefined ? rawNote.replace(/\\r\\n/g, '\n').replace(/\\n/g, '\n') : undefined;
-  if (note && /(?:##\s*(?:Baton Pass Prompt|交接提示词)|Please\s+\[.*\]\s+take\s+handoff|请\s*\[.*\]\s*接单)/i.test(note)) {
-    const isZh = detectLang() === 'zh';
-    console.warn(isZh
-      ? `⚠️ [反向交接卡片清洗] 检测到回执正文包含出站交接提示词卡片（这是发起方的专有行为，接收方严禁反向输出）。已自动清除该片段，防止双向乒乓混淆。`
-      : `⚠️ [Anti-Reverse Prompt] Stripped outbound handoff prompt card from receipt body.`);
-    note = note.replace(/(?:##\s*(?:Baton Pass Prompt|交接提示词)[\s\S]*?(?:```[\s\S]*?```|$)|```text\s*请\s*\[.*\]\s*接单[\s\S]*?```|```text\s*Please\s*\[.*\]\s*take\s*handoff[\s\S]*?```)/gi, '').trim();
-  }
+  note = stripReverseOutboundPrompt(note);
   const byIdx = args.indexOf('--by');
   const asIdx = args.indexOf('--as');
   const byArg = byIdx !== -1 ? args[byIdx + 1]?.trim() : undefined;
@@ -2737,13 +2745,7 @@ function cmdReceipt(args) {
   const noteIdx = args.indexOf('-n');
   const rawNote = noteIdx !== -1 ? args[noteIdx + 1]?.trim() : undefined;
   let note = rawNote !== undefined ? rawNote.replace(/\\r\\n/g, '\n').replace(/\\n/g, '\n') : undefined;
-  if (note && /(?:##\s*(?:Baton Pass Prompt|交接提示词)|Please\s+\[.*\]\s+take\s+handoff|请\s*\[.*\]\s*接单)/i.test(note)) {
-    const isZh = detectLang() === 'zh';
-    console.warn(isZh
-      ? `⚠️ [反向交接卡片清洗] 检测到回执正文包含出站交接提示词卡片（这是发起方的专有行为，接收方严禁反向输出）。已自动清除该片段，防止双向乒乓混淆。`
-      : `⚠️ [Anti-Reverse Prompt] Stripped outbound handoff prompt card from receipt body.`);
-    note = note.replace(/(?:##\s*(?:Baton Pass Prompt|交接提示词)[\s\S]*?(?:```[\s\S]*?```|$)|```text\s*请\s*\[.*\]\s*接单[\s\S]*?```|```text\s*Please\s*\[.*\]\s*take\s*handoff[\s\S]*?```)/gi, '').trim();
-  }
+  note = stripReverseOutboundPrompt(note);
   // evidence flags（P0-c）：CLI 传入可核验证据，落进 frontmatter 供门禁/check 校验
   const evidenceFlags = {
     commits: flagValue(args, '--evidence-commits'),
@@ -3003,13 +3005,7 @@ function cmdDeliver(args) {
   const noteIdx = args.indexOf('-n');
   const rawNote = noteIdx !== -1 ? args[noteIdx + 1]?.trim() : undefined;
   let note = rawNote !== undefined ? rawNote.replace(/\\r\\n/g, '\n').replace(/\\n/g, '\n') : undefined;
-  if (note && /(?:##\s*(?:Baton Pass Prompt|交接提示词)|Please\s+\[.*\]\s+take\s+handoff|请\s*\[.*\]\s*接单)/i.test(note)) {
-    const isZh = detectLang() === 'zh';
-    console.warn(isZh
-      ? `⚠️ [反向交接卡片清洗] 检测到回执正文包含出站交接提示词卡片（这是发起方的专有行为，接收方严禁反向输出）。已自动清除该片段，防止双向乒乓混淆。`
-      : `⚠️ [Anti-Reverse Prompt] Stripped outbound handoff prompt card from receipt body.`);
-    note = note.replace(/(?:##\s*(?:Baton Pass Prompt|交接提示词)[\s\S]*?(?:```[\s\S]*?```|$)|```text\s*请\s*\[.*\]\s*接单[\s\S]*?```|```text\s*Please\s*\[.*\]\s*take\s*handoff[\s\S]*?```)/gi, '').trim();
-  }
+  note = stripReverseOutboundPrompt(note);
   const asInput = flagValue(args, '--as') || flagValue(args, '--by');
   const valFlags = ['-n', '--evidence-commits', '--evidence-paths', '--evidence-repo', '--evidence-note', '--as', '--by'];
   const valueIdx = new Set();
@@ -3814,12 +3810,11 @@ const STUB_BODY_ZH = `### Agent Baton (Handoff) 接入桩（轻量韧性版 · �
 4. **出站回复收尾（交接提示词规范）**：出站由发起方统一计算与推进 Round 轮次；回复最末块必须固定为独立代码块，方便人类一键复制给接收方 Agent（其后无任何正文）：
    ## Baton Pass Prompt
    \`\`\`text
-   Please [<to_lane>] take handoff:
-   [Initiator] [<from_lane>]
-   [Task Topic] <Title>
-   [Ticket ID] [<conversation_id>-R<round>]
-   [Ticket Path] <Path>
-   [Assignee Instruction] baton lane <to_lane> (or pass --as <to_lane>)
+   @<to_lane> Please take handoff (<from_lane> -> <to_lane>):
+   Topic: <Title>
+   Ticket: <conversation_id>-R<round>
+   File: <Path>
+   Action: baton lane <to_lane> && baton show <conversation_id>-R<round>
    \`\`\`
 
 详见 \`$(lab path handoffs)/AGENT-GUIDE.md\` 获取完整版 Preflight。`;
@@ -3860,12 +3855,11 @@ const STUB_BODY_EN = `### Agent Baton (Handoff) Guard Stub (Resilient & Slim · 
 4. **Outbound Reply Closing (Baton Pass Prompt)**: Initiator calculates and advances Round count; end outbound replies with an isolated code block for one-click human copying (no text after):
    ## Baton Pass Prompt
    \`\`\`text
-   Please [<to_lane>] take handoff:
-   [Initiator] [<from_lane>]
-   [Task Topic] <Title>
-   [Ticket ID] [<conversation_id>-R<round>]
-   [Ticket Path] <Path>
-   [Assignee Instruction] baton lane <to_lane> (or pass --as <to_lane>)
+   @<to_lane> Please take handoff (<from_lane> -> <to_lane>):
+   Topic: <Title>
+   Ticket: <conversation_id>-R<round>
+   File: <Path>
+   Action: baton lane <to_lane> && baton show <conversation_id>-R<round>
    \`\`\`
 
 See \`$(lab path handoffs)/AGENT-GUIDE.md\` for full Preflight.`;
@@ -4583,16 +4577,28 @@ function cmdPrompt(args) {
     const fromRole = fromLane || 'initiator';
     const cleanTitle = sanitizeTaskTopic(title);
     const round = Number(fm.round || 1);
-    const profileLine = fm.tool_profile === 'readonly' ? `[Tool Profile] tool_profile=readonly (Read-only: Prohibited from modifying production code)\n` : '';
     const promptId = `${stripRoundSuffix(id)}-R${round}`;
-    const initiatorLine = `[Initiator] [${fromRole}]\n`;
     const isAuditLane = (toLane === 'audit');
-    const roleAnchor = isAuditLane ? `[Role Anchor] This session is an isolated audit sandbox. Act directly as the audit verifier to execute and verify tests (do not trigger dispatch/forwarding logic).\n` : '';
-    const instructionLine = `\n[Assignee Instruction] baton lane ${toLane} (or pass --as ${toLane})`;
+    const guardParts = [];
+    if (isAuditLane) {
+      guardParts.push('Audit sandbox (run tests independently; do not dispatch)');
+    }
+    if (fm.tool_profile === 'readonly') {
+      guardParts.push('tool_profile=readonly (read-only: prohibited from modifying production code)');
+    }
+    const guardLine = guardParts.length > 0 ? `Guard: ${guardParts.join(' | ')}\n` : '';
+    const worktreeTag = ws === 'worktree' ? ` [worktree: ${path.join('.worktrees', id)}]` : '';
+    const actionCmd = toLane
+      ? `baton lane ${toLane} && baton show ${promptId}`
+      : `baton show ${promptId}`;
 
-    const promptCardText = (ws === 'worktree')
-      ? `Please [${toRole}] take handoff in isolated worktree:\n${initiatorLine}${roleAnchor}[Task Topic] ${cleanTitle}\n${profileLine}[Worktree] ${path.join('.worktrees', id)}\n[Ticket ID] [${promptId}]\n[Ticket Path] ${display}${instructionLine}`.trimEnd()
-      : `Please [${toRole}] take handoff:\n${initiatorLine}${roleAnchor}[Task Topic] ${cleanTitle}\n${profileLine}[Ticket ID] [${promptId}]\n[Ticket Path] ${display}${instructionLine}`.trimEnd();
+    const promptCardText = [
+      `@${toRole} Please take handoff (${fromRole} -> ${toRole})${worktreeTag}:`,
+      `Topic: ${cleanTitle}`,
+      `Ticket: ${promptId}`,
+      `File: ${display}`,
+      `${guardLine}Action: ${actionCmd}`,
+    ].join('\n');
 
     const chosenPromptText = promptCardText;
     writeLatestPrompt(chosenPromptText, cleanTitle, id);
@@ -4694,10 +4700,25 @@ function cmdPrompt(args) {
   const cleanTitle = sanitizeTaskTopic(title);
   const round = Number(readFM(content)?.round || 1);
   const promptId = `${stripRoundSuffix(id)}-R${round}`;
-  const crossIsAudit = (String(readFM(content)?.to_lane || '').toLowerCase() === 'audit');
-  const crossRoleAnchor = crossIsAudit ? `[Role Anchor] This session is an isolated audit sandbox. Act directly as the audit verifier to execute and verify tests (do not trigger dispatch/forwarding logic).\n` : '';
+  const crossFm = readFM(content) || {};
+  const crossIsAudit = (String(crossFm.to_lane || '').toLowerCase() === 'audit');
+  const crossGuardParts = [];
+  if (crossIsAudit) {
+    crossGuardParts.push('Audit sandbox (run tests independently; do not dispatch)');
+  }
+  if (crossFm.tool_profile === 'readonly') {
+    crossGuardParts.push('tool_profile=readonly (read-only: prohibited from modifying production code)');
+  }
+  const crossGuardLine = crossGuardParts.length > 0 ? `Guard: ${crossGuardParts.join(' | ')}\n` : '';
+  const crossFromLabel = crossFm.repo || crossFm.from_lane || 'initiator';
 
-  const promptCardText = `Please [${targetLabel}] take handoff:\n${crossRoleAnchor}[Task Topic] ${cleanTitle}\n[Ticket ID] [${promptId}]\n[Ticket Path] ${display}`.trimEnd();
+  const promptCardText = [
+    `@${targetLabel} Please take handoff (${crossFromLabel} -> ${targetLabel}):`,
+    `Topic: ${cleanTitle}`,
+    `Ticket: ${promptId}`,
+    `File: ${display}`,
+    `${crossGuardLine}Action: handoff show ${promptId}`,
+  ].join('\n');
   const chosenPromptText = promptCardText;
   writeLatestPrompt(chosenPromptText, cleanTitle, id);
   const clipOk = copyToClipboard(chosenPromptText);

@@ -6,6 +6,11 @@
 
 ---
 
+> **v2.48.0 里程碑（2026-12-01 · 出站交接卡片重构为去方括号流向极简风格 · 方案 A 无缩进 · 动 STUB_BODY ⇒ 各载体须重跑 baton install）**：动因——人类操作员反馈原卡片中 `[Initiator] [impl]` / `[Ticket ID] [uuid]` 等双重方括号视觉噪音过大且角色/命令割裂：
+> 1. **Option A 无缩进出站交接卡片**：首行合并流向宣言 `@<to_lane> Please take handoff (<from_lane> -> <to_lane>):`，正文采用纯净无缩进 `Topic:` / `Ticket:` / `File:` / `Guard:` / `Action:` 键值行，并将冷启动指令统一收口为 `Action: baton lane <to_lane> && baton show <ticket_id>`（跨仓同步采用 `Action: handoff show <ticket_id>`）；
+> 2. **提取 `stripReverseOutboundPrompt` 防重复辅助函数**：统一 `cmdReject` / `cmdReceipt` / `cmdDeliver` 中的反向出站卡片清洗逻辑，同步兼容拦截新旧两种卡片格式；
+> 3. **同步更新 `STUB_BODY_ZH` / `STUB_BODY_EN` 与全载体刷新**：接入桩出站模板示例更新至 v2.48.0。
+
 > **v2.47.0 里程碑（2026-12-01 · 工单 ID 原生拼接轮次 `-R1 .. -RN`、原地演进防断链、出站卡片纯化移除独立 `[Task Round]` 行 · 动 STUB_BODY ⇒ 各载体须重跑 baton install）**：
 > 1. **工单 ID 原生拼接 `-R1` 与原地演进**：`baton new` 默认统一生成 `<base_id>-R1`；`baton reject` 递增轮次及 `forward --round <N>` 时通过 `evolveTicketRoundId` 原地原子重命名工单、回执、`.watch` 注册表与 `.sessions` 粘性锁至 `<base_id>-R<N>`；
 > 2. **防断链解析与粘性锁同源兼容**：`resolveTicketId` 自动反查最新轮次；`assertTicketAffinity` 基于 `stripRoundSuffix` 实施同源粘性锁定；`cmdWait` 自动追踪演进后的新轮次文件；
