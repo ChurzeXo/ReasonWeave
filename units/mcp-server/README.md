@@ -19,16 +19,57 @@ ReasonWeave 坚持 **CLI 为体，MCP 为翼（Dual-Bridge Invariant）**：
 
 ---
 
-## 2. CLI 使用指南
+## 2. 安装、客户端挂载与 CLI 使用指南
+
+### 2.1 前置准备（二选一）
+
+- **方式 A（推荐）：全局安装 / `npm link` 后直接使用 `rw-mcp`**
+  ```bash
+  # 在线 NPM 标准全局安装（推荐）
+  npm install -g reasonweave
+  # 或在 lab 源码根目录执行
+  npm link
+  ```
+- **方式 B（免全局安装）：直接通过 Node 路径启动**
+  若当前机器未做全局 `npm install -g` / `npm link`，可直接使用 `node` 运行本单元入口脚本 `units/mcp-server/mcp-server.mjs`。
+
+### 2.2 AI 客户端 MCP 配置示例（Stdio）
+
+以下配置适用于 Claude Code、Cursor、Antigravity、WorkBuddy / CodeBuddy 及 Claude Desktop 等支持标准 `stdio` MCP 的客户端：
+
+- **Claude Code CLI 一键注册**：
+  ```bash
+  # 用户级挂载（推荐，需先完成方式 A 全局安装/link）
+  claude mcp add reasonweave -s user -- rw-mcp start
+  ```
+
+- **通用 `.mcp.json` / `.cursor/mcp.json` / 客户端 `mcpServers` 配置**：
+  ```json
+  {
+    "mcpServers": {
+      "reasonweave": {
+        "command": "rw-mcp",
+        "args": ["start", "--cwd", "/path/to/your-project"]
+      }
+    }
+  }
+  ```
+  > **提示**：
+  > - 若未全局挂载 `rw-mcp`，将 `"command"` 改为 `"node"`，`"args"` 改为 `["/path/to/lab/units/mcp-server/mcp-server.mjs", "start", "--cwd", "/path/to/your-project"]`。
+  > - 若宿主客户端拉起 MCP 子进程时的工作目录本身即为目标项目根目录，可省略 `"--cwd", "/path/to/your-project"` 参数（默认使用 `process.cwd()`）。
+
+### 2.3 CLI 命令与安装验真
 
 ```bash
-# 启动 MCP Server (stdio 模式，供 Claude Desktop / Claude Code / Antigravity 连接)
+# 查看支持的 MCP 工具、动态技能与协议能力（安装后推荐先跑一次验真）
+rw-mcp inspect --cwd /path/to/your-project
+# 或
+lab mcp inspect
+
+# 手动在 stdio 上启动 MCP 2.0 Server
 lab mcp start
 # 或直接通过二进制入口
 rw-mcp start
-
-# 查看支持的 MCP 工具、动态技能与协议能力
-rw-mcp inspect
 
 # 契约帮助与版本查询 (遵循 ADR-0013)
 rw-mcp --help
