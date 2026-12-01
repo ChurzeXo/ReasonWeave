@@ -6,6 +6,8 @@
 
 ---
 
+> **v2.49.0 里程碑（2026-12-01 · 接入桩增补 MCP Dual-Bridge 协同指引 · 动 STUB_BODY ⇒ 各载体须重跑 baton install）**：配合 `units/mcp-server v0.2.3` 内部 Bridge 全参数补齐，在中英文接入桩增加 1 条轻量级 MCP 双桥路由说明（引导挂载了 `reasonweave` MCP 的消费方 Agent 调用 `baton_*` / `gate_*` / `evidence_*` / `backlog_*` 时显式传入 `cwd` 与 `session_id`，长时唤醒监听继续沿用宿主后台任务 `baton forward <id> --wait`）。
+
 > **v2.48.0 里程碑（2026-12-01 · 出站交接卡片重构为去方括号流向极简风格 · 方案 A 无缩进 · 动 STUB_BODY ⇒ 各载体须重跑 baton install）**：动因——人类操作员反馈原卡片中 `[Initiator] [impl]` / `[Ticket ID] [uuid]` 等双重方括号视觉噪音过大且角色/命令割裂：
 > 1. **Option A 无缩进出站交接卡片**：首行合并流向宣言 `@<to_lane> Please take handoff (<from_lane> -> <to_lane>):`，正文采用纯净无缩进 `Topic:` / `Ticket:` / `File:` / `Guard:` / `Action:` 键值行，并将冷启动指令统一收口为 `Action: baton lane <to_lane> && baton show <ticket_id>`（跨仓同步采用 `Action: handoff show <ticket_id>`）；
 > 2. **提取 `stripReverseOutboundPrompt` 防重复辅助函数**：统一 `cmdReject` / `cmdReceipt` / `cmdDeliver` 中的反向出站卡片清洗逻辑，同步兼容拦截新旧两种卡片格式；

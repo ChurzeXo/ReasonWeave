@@ -1478,14 +1478,24 @@ status: draft
         HOME: tmpDir
       });
 
-      // 短暂等待 SIGTERM 信号传递
-      await new Promise(r => setTimeout(r, 100));
-
-      let childAAfterSameSession = false;
-      try {
-        process.kill(childA.pid, 0);
-        childAAfterSameSession = true;
-      } catch {}
+      // 等待 SIGTERM 信号传递与内核/libuv 回收子进程（避免高负载下固定 100ms 偶发竞态）
+      let childAExited = false;
+      childA.once('exit', () => { childAExited = true; });
+      const deadline = Date.now() + 1500;
+      let childAAfterSameSession = true;
+      while (Date.now() < deadline) {
+        await new Promise(r => setTimeout(r, 50));
+        if (childAExited || childA.exitCode !== null || childA.signalCode !== null) {
+          childAAfterSameSession = false;
+          break;
+        }
+        try {
+          process.kill(childA.pid, 0);
+        } catch {
+          childAAfterSameSession = false;
+          break;
+        }
+      }
       assert.ok(!childAAfterSameSession, '同会话内重复开启监听，应当精准终止本会话旧孤儿进程！');
     } finally {
       try { process.kill(childA.pid, 'SIGKILL'); } catch {}
