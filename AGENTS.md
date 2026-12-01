@@ -89,6 +89,29 @@ docs/                辅助文档与待办 (docs/backlogs/)
   3. **动架构决策 / 研发纪律 / 门禁防线** $\to$ 必立项 ADR，提炼核心不可违背铁律注入 `AGENTS.md` / `CLAUDE.md` 的 `## Agent Guidelines`，并在 `units/playbook/docs/` 沉淀对应方法论；
   4. **纯内部实现重构（外部契约、版本号与 CLI 未变）** $\to$ 仅更新 Unit 内部 `CHANGELOG.md` 与测试用例，**严禁**随意篡改全局安装与使用文档制造无意义噪音。
 
+## Release 发布与发布说明规范（Release Protocol · 强制）
+
+1. **发版前提与原子提交顺序**：
+   - 必须且仅能在工作树干净的 `main` 分支执行发版。
+   - 若涉及多个 Unit，必须遵循「**先共享底座（如 `bin/`），后业务 Unit，最后根文档与发布快照**」的原子 commit 顺序拆分提交；严禁跳过 `.git/hooks/pre-commit`（`node --check` + `lab-orphan check-diff --staged`）。
+2. **Lockstep 版本与接入桩判定矩阵**：
+   - **升版规则**：修订根目录 `package.json` `"version"`（单一事实源），同步更新全部 10 个 `units/*/VERSION.md` 首行至同版本号；**仅在实际发生变更的 Unit** 的 `CHANGELOG.md` 写入条目。
+   - **接入桩规则（`stub:sha256`）**：若本轮修改了 `units/handoffs/handoff.mjs` 中的 `STUB_BODY_ZH` / `STUB_BODY_EN`，必须运行 `baton install` 刷新 `AGENTS.md` / `CLAUDE.md` / `GEMINI.md` / `README.md` 及全局载体；若未改 `STUB_BODY`，严禁制造无意义桩变更，应在发布说明中明示「消费方无需重刷接入桩」。
+   - **文档快照联动**：同步更新 `README.md`、`INSTALL.md`、`使用说明.md`、`docs/CONSUMER-PROMPTS.md` 中的预期版本引用，确保 `tests/cli-contract.test.mjs` Doc-Code 对账 100% 通过。
+3. **发版前客观门禁 (Pre-Release Gates)**：
+   - 最终提交（或发布前最后一次代码修改）后必须实测全绿：
+     - `npm test`（Exit 0：含环境体检、全 Unit 套件、CLI 对称契约、10 Unit Lockstep 对齐与 Doc-Code 对账）；
+     - `npm pack --dry-run`（确认包名 `reasonweave-X.Y.Z.tgz`、`files` 白名单体积合理，且绝不含 `.handoffs/handoffs/`、`.handoffs/receipts/`、`.worktrees/` 等本地运行态数据）；
+     - `baton link --check`（Exit 0：`package.json == VERSION.md == 引擎版本` 且全部载体 `stub:sha256` 一致）。
+4. **打 Tag、推仓、发布与收尾校验**：
+   - 依次执行 `git tag -a vX.Y.Z -m "Release reasonweave vX.Y.Z"` $\to$ `git push origin main --tags` $\to$ `npm publish --access public` $\to$ 本机运行 `lab sync-consumers` 与 `lab doctor`。
+   - **诚实汇报传播状态**：若 `npm publish` 返回 `+ reasonweave@X.Y.Z` 但立即执行 `npm view reasonweave dist-tags` 仍显示前一版本，须如实注明为 registry CDN 异步索引延迟，严禁虚报尚未观测到的远端响应。
+5. **Release Notes / Changelog 标准模板（四段结构）**：
+   - **① 版本摘要与升级影响**：一句话说明版本主旨 + 明确标出「是否变动 `stub:sha256`（消费方是否需重跑 `baton install`）」与「MCP 客户端是否需 Refresh/Restart」。
+   - **② 按 Unit 分类变更（Added / Changed / Fixed）**：仅陈述本轮实际落盘并验证过的模块、文件、CLI/MCP 工具能力，禁止泛化夸大。
+   - **③ 客观验证证据 (E1)**：列明最终编辑后实测通过的命令与真实结果（如 `npm test` 退出码与关键通过数、`npm pack --dry-run` 包体积/文件数、`lab doctor` / `baton link --check` 输出）。
+   - **④ 兼容与注意事项**：若存在行为变化或人工动作（如桌面端 MCP 重载、跳过手写全局记忆载体等），显式列出。
+
 ## 反未接线与反假接线宪章（Anti-Orphan & Anti-Fake-Wiring · 强制）
 
 > 权威出处：[ADR-0009](group/architecture/adr/0009-anti-orphan-deterministic-wiring-governance-and-federated-guardrails.md) → `units/playbook/docs/19-anti-orphan-vertical-slicing.md` & `units/orphan/README.md`（§5–§8）。与 `CLAUDE.md` 同名章节等价，改一处须同步另一处。

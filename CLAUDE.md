@@ -33,6 +33,11 @@
 - **Unit 原子提交规范**：遵循 Conventional Commits：`<type>(<unit>): <desc>`，严禁单次 commit 杂糅多个 Unit，各 Unit 改动须同步维护对应 `CHANGELOG.md`（版本号按全仓 Lockstep 统一对齐 `package.json` 与各 Unit `VERSION.md`）。
 - **PR 提交与合流前置门禁**：PR 必须声明所属 Unit、变更影响面（`code-review-graph impact`）、全绿单测证据（`npm test`）与 Anti-Orphan 接线核验。
 
+### 6. Release 发布与版本纪律（权威细则见 `AGENTS.md §Release`）
+- **Lockstep 单一事实源**：发版统一 bump 根目录 `package.json` `"version"`，同步对齐全部 10 个 `units/*/VERSION.md`（经 `tests/cli-contract.test.mjs` 强制校验），仅在有实质改动的 Unit 更新 `CHANGELOG.md`；联动对齐 `README.md`、`INSTALL.md`、`使用说明.md`、`docs/CONSUMER-PROMPTS.md`。
+- **接入桩按需刷新**：仅当改动 `STUB_BODY` 导致 `stub:sha256` 变化时才执行 `baton install` 刷新载体并提示消费方升级桩。
+- **发布硬门禁与 Release Notes 规范**：`main` 干净工作树 $\to$ 全量 `npm test` + `npm pack --dry-run` + `baton link --check` 实测全绿 $\to$ `git tag -a vX.Y.Z` + `git push origin main --tags` + `npm publish --access public` $\to$ `lab sync-consumers`；Release Notes 须包含「摘要与迁移影响（桩/MCP 重载）」、「按 Unit 归类的实际变更」、「E1 实测证据」与「注意事项」。
+
 <!-- handoff-stub:v2.1 begin -->
 <!-- generated — do not edit -->
 <!-- stub:sha256:e9175642 -->
