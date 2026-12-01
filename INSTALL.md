@@ -147,7 +147,7 @@ lab doctor        # Node / Git / OpenGrep 环境体检
 baton doctor      # 引擎版本 + shim 指向 + 各载体接入桩版本一致性（等价于 baton link --check）
 baton --help      # 确认交接引擎可用
 baton check       # 交接 / 回执合规自检（exit 0 = 合规）
-rw-mcp inspect    # 检视 18 项 MCP 工具、Tasks、Skills over MCP 与 Elicitation 能力清单
+rw-mcp inspect    # 检视 21 项 MCP 工具、Tasks、Skills over MCP 与 Elicitation 能力清单
 ```
 
 `baton doctor` 期望输出：`✅ [桩指纹一致] ... 🎉 判定结果: 桩指纹一致 (...) · 桩版本 == 引擎版本 (v2.0.1)`。
@@ -265,7 +265,7 @@ spec-guard verify-evidence [ADR-ID]    # 校验实测数据机器签名与凭据
 spec-guard check-wiring [ADR-ID]       # 探测决策在生产代码中的真实接线（拦截孤儿决策）
 spec-guard audit-adr ADR-060 [--out report.md]
 spec-guard mutate --file <file> --cmd "<test-command>"
-rw-mcp inspect [--cwd <path>]           # 检视 18 项 MCP 2.0 工具、Tasks 与 Skills 清单
+rw-mcp inspect [--cwd <path>]           # 检视 21 项 MCP 2.0 工具、Tasks 与 Skills 清单
 rw-mcp start [--cwd <path>]             # 启动 stdio MCP 2.0 服务端
 adr-init <项目目录> <light|standard|frozen> "<项目名>"
 ```

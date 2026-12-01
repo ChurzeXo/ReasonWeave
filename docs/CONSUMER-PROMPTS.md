@@ -562,7 +562,7 @@ baton install && baton link --check && lab doctor && baton check
 3. **生成/检查项目级 MCP 配置**：
    - 按宿主客户端类型写入标准 stdio 配置（如 `.mcp.json` 或 `.cursor/mcp.json`），设置 `"command": "rw-mcp"`, `"args": ["start", "--cwd", "<本项目根目录>"]`（若未全局安装则用 `node` 启动 `mcp-server.mjs`）。
 4. **验证与回报**：
-   - 运行 `rw-mcp inspect --cwd .` 确认 18 项工具、Tasks、Skills over MCP 与 Elicitation 就绪，汇报配置路径与校验输出。
+   - 运行 `rw-mcp inspect --cwd .` 确认 21 项工具、Tasks、Skills over MCP 与 Elicitation 就绪，汇报配置路径与校验输出。
 ```
 
 

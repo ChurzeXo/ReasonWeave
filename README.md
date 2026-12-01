@@ -277,7 +277,7 @@ codex mcp add reasonweave -- rw-mcp start
 ```
 > **桌面 GUI 客户端必读提示 & 常见坑位**：
 > 1. **未全局安装或 GUI 找不到 `PATH`**：若桌面端未继承 nvm / Homebrew `PATH`，请将 `"command"` 改为 `node` 绝对路径（如 `/Users/<you>/.nvm/versions/node/v26.8.1/bin/node`），`"args"` 改为 `["/path/to/lab/units/mcp-server/mcp-server.mjs", "start"]`（或全局包对应路径），并在 `"env"` 中显式补充 `PATH` 与 `BATON_BIN`。
-> 2. **安装后验真**：终端运行 `rw-mcp inspect --cwd .` 确认 18 项工具、MCP `ToolAnnotations`、Tasks 与 Skills over MCP 均已就绪。
+> 2. **安装后验真**：终端运行 `rw-mcp inspect --cwd .` 确认 21 项工具、MCP `ToolAnnotations`、Tasks 与 Skills over MCP 均已就绪。
 > 3. **升级后必须重载客户端**：每次升级 `reasonweave` 后，请在对应桌面端（Antigravity / WorkBuddy / Cursor）的 MCP 面板点击 **Refresh / Restart** 重启服务进程，使客户端刷新最新工具 Schema。完整说明见 [units/mcp-server/README.md](units/mcp-server/README.md)。
 
 ---
