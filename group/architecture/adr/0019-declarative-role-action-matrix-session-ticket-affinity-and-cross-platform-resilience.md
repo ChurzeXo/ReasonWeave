@@ -99,12 +99,16 @@ ReasonWeave 的 Agent Baton 是面向多 Agent 协同的去中心化工程中枢
 
 | 项 | 状态 | 规范与模块位置 |
 |---|:---:|---|
-| **Role-Action 声明式权能矩阵** | ⏳ 待实现 | `units/handoffs/handoff.mjs` (`ROLE_ACTION_MATRIX`) |
-| **会话-工单互斥粘性锁 (Session-Ticket Lock)** | ⏳ 待实现 | `units/handoffs/handoff.mjs` (`assertTicketAffinity`) |
-| **跨轮次单调性与因果链校验** | ⏳ 待实现 | `units/handoffs/handoff.mjs` (`cmdReceipt`, `cmdReject`) |
-| **动态角色权能 Banner 注入** | ⏳ 待实现 | `units/handoffs/handoff.mjs` (`printRoleCapabilityBanner`) |
-| **Windows 文件锁指数退避与路径归一化** | ⏳ 待实现 | `units/handoffs/handoff.mjs` (`safeReadFileWithRetry`, `normalizeFsPath`) |
-| **独立回归测试套件** | ⏳ 待实现 | `units/handoffs/tests/role-action-affinity.test.mjs` |
+| **Role-Action 声明式权能矩阵** | ✅ 已实现 | `units/handoffs/handoff.mjs` (`ROLE_ACTION_MATRIX` @ `assertRoleCommandAllowed`) |
+| **会话-工单互斥粘性锁 (Session-Ticket Lock)** | ✅ 已实现 | `units/handoffs/handoff.mjs` (`assertTicketAffinity` @ `bindSessionTicket`) |
+| **跨轮次单调性与因果链校验** | ✅ 已实现 | `units/handoffs/handoff.mjs` (`cmdReceipt`, `cmdReject` 的 `nextRound` / `audit_nonce` 轮转) |
+| **动态角色权能 Banner 注入** | ✅ 已实现 | `units/handoffs/handoff.mjs` (`printRoleCapabilityBanner`) |
+| **Windows 文件锁指数退避与路径归一化** | ✅ 已实现 | `units/handoffs/handoff.mjs` (`safeReadFileWithRetry`, `normalizeFsPath`) |
+| **独立回归测试套件** | ✅ 已实现 | `units/handoffs/tests/role-action-affinity.test.mjs`、`audit-receipt.test.mjs`、`receiver-lane-preflight.test.mjs`、`dual-session-model.test.mjs` |
+| **接单身份引导 (MCP `baton_lane` + 派单 Session 声明 + 预检)** | ✅ 已实现 (P0) | `units/mcp-server/src/bridges/task-bridge.mjs` (`baton_lane`)、`handoff.mjs` (`cmdPrompt` / `cmdShow` 预检 / `resolveExecutionLane` 文案) |
+| **双会话模型 (origin_session / assignee_session 解耦)** | ✅ 已实现 (P1) | `handoff.mjs` (`getOriginSession` / `claimAssigneeSession` / `bindSessionTicket` 角色一致性校验) |
+
+> 状态校准说明（v2.49.0）：上表前 6 项原文长期标注「⏳ 待实现」，但代码与测试均已落地并经门禁验证，属于文档滞后，本次据实修正。后 2 项为 v2.48.0（P0）与 v2.49.0（P1）针对「接单方复用工单 conversation_id 继承发起方 lane 导致回执被拦」事故新增的能力，详见 `receipts/` 对应审计工单与 `units/handoffs/CHANGELOG.md`。
 
 ---
 

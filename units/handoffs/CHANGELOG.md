@@ -6,6 +6,14 @@
 
 ---
 
+> **v2.1.3 补丁（2026-12-01 · P1 双会话模型根治「impl 身份随工单 ID 继承」· 未动 STUB_BODY，消费方无需重刷接入桩）**：
+> 1. **工单新增 `origin_session` / `assignee_session` 字段**：建单时固化 `origin_session`（发起方会话，语义独立于工单基础 ID），`assignee_session` 留空；`forward` 对存量工单幂等补齐 `origin_session`，`check --fix` 从 `conversation_id` 回填；`cmdReject` 轮次演进时清空 `assignee_session` 供新接单方重认。`conversation_id` 语义与工单 ID 体系完全不变，历史工单 `getOriginSession()` fallback 到 `conversation_id`，行为零漂移。
+> 2. **接单方认领执行会话**：`claimAssigneeSession` 在 receipt/deliver 写入 `assignee_session` + `assignee_lane` 并记流水；发起方会话永不认领，已被其他会话认领则不覆盖。`show` 字段白名单与 `assertSessionAffinity` 统一切到 `getOriginSession()`。
+> 3. **绑定侧角色一致性硬校验（SESSION_TICKET_LANE_MISMATCH）**：`bindSessionTicket` 在绑定前比对「会话 lane vs 工单 to_lane」，若会话已锁为发起方 lane 而工单派给其他 lane，拒绝写入粘性锁并打印可操作指引（含误用 `origin_session/conversation_id` 的专属诊断）。`--force-ticket` 为显式人工切单保留放行。这补上了事故链条的最后一环——此前 P0 只在 show/receipt 侧提示与拦截，绑定动作仍会把错误身份固化成粘性锁。
+> 4. **回归与文档**：新增 `tests/dual-session-model.test.mjs`（4 用例：字段固化 / 拒绑 / 认领 / 存量兼容）；`audit-receipt.test.mjs` 43/43 保持全绿。ADR-0019 Implementation Status 六项「待实现」按实际落地状态据实修正，并补记 P0/P1 两项新能力。
+
+---
+
 > **v2.1.2 补丁（2026-12-01 · 根治 audit 接单方误用 `conversation_id` 作 session_id 导致回执被身份门禁硬拦 · 已动 STUB_BODY，消费方需重刷接入桩）**：
 > 1. **派单卡片显式隔离会话 ID 与工单 ID**：`cmdPrompt` 生成的提示卡片新增 `Session: Use YOUR OWN agent session ID ... NEVER reuse the Ticket ID above` 独立行，并追加 `MCP-first: baton_lane(...) then baton_show`（保留原 `Action: baton lane <to_lane> && baton show <id>` 行精确不变，兼容既有断言）；中英 STUB 模板同步，已跑 `baton install --project/--global` 幂等刷新全载体。
 > 2. **接单身份预检（read-only 提示，不阻断 show）**：`cmdShow` 在 banner 后检测 `会话有效 lane ≠ 工单 to_lane` 且会话身份属于 `from_lane` 时打印 `RECEIVER_LANE_MISMATCH` 对照表，直接给出 `baton lane <to_lane>` / `baton_lane` 修复路径，把冲突暴露在接单第一步而非 receipt 阶段。

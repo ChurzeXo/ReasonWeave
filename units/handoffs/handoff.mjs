@@ -1386,6 +1386,44 @@ function clearSessionLane() {
   } catch {}
 }
 
+/**
+ * 工单归属会话（发起方）统一提取（P1 · 双会话模型）。
+ * 新工单显式写 origin_session；存量工单 fallback 到 conversation_id
+ * （v2.47.0 起两者同值），保证历史工单行为完全不变。
+ */
+function getOriginSession(fm) {
+  return String(fm?.origin_session || fm?.conversation_id || '').trim();
+}
+
+/**
+ * 安全读取工单 frontmatter，专供 bindSessionTicket 的角色一致性校验使用。
+ * 刻意不复用 resolveTicketId（后者在找不到工单时会 process.exit），
+ * 本函数在任何异常下静默返回 null，保证绑定路径零副作用。
+ */
+function findTicketFmForBinding(ticketId) {
+  try {
+    if (!ticketId) return null;
+    let f = path.join(H_DIR, String(ticketId).trim().replace(/\.md$/, '') + '.md');
+    if (!fs.existsSync(f)) {
+      const baseLower = stripRoundSuffix(ticketId).toLowerCase();
+      const matches = [];
+      for (const name of fs.readdirSync(H_DIR)) {
+        if (!name.endsWith('.md') || name.toUpperCase() === 'README.MD') continue;
+        const bid = name.replace(/\.md$/, '');
+        if (stripRoundSuffix(bid).toLowerCase() === baseLower) {
+          matches.push({ f: path.join(H_DIR, name), r: extractRoundSuffix(bid) });
+        }
+      }
+      matches.sort((a, b) => b.r - a.r);
+      if (matches[0]) f = matches[0].f;
+    }
+    if (!fs.existsSync(f)) return null;
+    return readFM(safeReadFileWithRetry(f, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
 /** 跨会话操作硬门禁（Anti-Cross-Session Hard Gate · v2.36.0 宪法 T6）：
  *  严禁跨会话处理工单。发起方推进（forward）、闭环（accept）、重开（reopen）仅限原工单归属会话执行。 */
 function assertSessionAffinity(fm, op, id, args = []) {
@@ -1398,7 +1436,8 @@ function assertSessionAffinity(fm, op, id, args = []) {
   if (!curSession || curSession === 'global' || curSession.startsWith('ppid-')) {
     return;
   }
-  const ticketSession = fm?.conversation_id || id;
+  // 归属会话权威源：origin_session（P1 双会话模型）> conversation_id（存量兼容）> 工单 ID
+  const ticketSession = getOriginSession(fm) || id;
   // 若工单并非在某个特定真实会话中创建（例如纯终端/ppid/global），允许被当前真实会话接管处理
   if (!ticketSession || ticketSession === 'global' || ticketSession.startsWith('ppid-')) {
     return;
@@ -1559,6 +1598,38 @@ function bindSessionTicket(ticketId, round = 1, force = false, ticketStatus = ''
   const normTarget = String(ticketId).trim();
   const r = Number(round) || 1;
   const isSameFamily = sessData.bound_ticket && stripRoundSuffix(sessData.bound_ticket).toLowerCase() === stripRoundSuffix(normTarget).toLowerCase();
+
+  // 角色一致性校验（P1 · v2.49.0）：禁止把"派给其他 lane 的工单"绑到发起方身份的会话上。
+  // 这次事故的固化点：消费方误用工单 conversation_id 作 session_id，读到发起方会话
+  // （lane=impl），bindSessionTicket 无脑把 audit 工单绑上去，impl 身份就此继承并锁死。
+  // 绑定是写侧动作，必须校验"会话身份 vs 工单目标方"，不一致即拒绑并给出可操作指引。
+  // force（--force-ticket / BATON_FORCE_TICKET）为显式人工切单，保留放行。
+  if (!force) {
+    const bindFm = findTicketFmForBinding(normTarget);
+    const bindSessionLane = String(sessData.lane || '').toLowerCase().trim();
+    const bindTargetLane = String(bindFm?.to_lane || bindFm?.target || '').toLowerCase().trim();
+    const bindFromLanes = String(bindFm?.from_lane || '').toLowerCase().split(/[,/]/).map(s => s.trim()).filter(Boolean);
+    const bindOrigin = getOriginSession(bindFm);
+    const isOriginSession = Boolean(curSession && bindOrigin && curSession === bindOrigin);
+    if (bindSessionLane && bindTargetLane && bindSessionLane !== bindTargetLane && bindFromLanes.includes(bindSessionLane)) {
+      const isZh = detectLang() === 'zh';
+      console.error(`\n❌ 会话-工单角色不一致拦截 (SESSION_TICKET_LANE_MISMATCH):`);
+      console.error(isZh
+        ? `   当前会话 [${curSession}] 身份锁为 ${bindSessionLane}（发起方），但工单 [${normTarget}] 的目标方是 ${bindTargetLane}，禁止绑定。`
+        : `   Session [${curSession}] is locked as ${bindSessionLane} (initiator), but ticket [${normTarget}] targets ${bindTargetLane}; binding refused.`);
+      if (isOriginSession) {
+        console.error(isZh
+          ? `   👉 你正在使用工单 origin_session/conversation_id（即发起方会话）。若你是接收方 ${bindTargetLane}，请用你自己的会话 ID，先 baton lane ${bindTargetLane}（MCP: baton_lane）再 show。`
+          : `   👉 You are using the ticket origin_session/conversation_id (the initiator's session). If you are the ${bindTargetLane} receiver, use your own session ID and run baton lane ${bindTargetLane} (MCP: baton_lane) first.`);
+      } else {
+        console.error(isZh
+          ? `   👉 若你是接收方 ${bindTargetLane}：请在独立会话执行 baton lane ${bindTargetLane} 后重试；切勿用 --force-session / --force-ticket 绕过。`
+          : `   👉 If you are the ${bindTargetLane} receiver: run baton lane ${bindTargetLane} in a separate session; never use --force-session / --force-ticket.`);
+      }
+      return;
+    }
+  }
+
   if (force || !sessData.bound_ticket || isSameFamily) {
     setSessionData({
       bound_ticket: normTarget,
@@ -1567,6 +1638,26 @@ function bindSessionTicket(ticketId, round = 1, force = false, ticketStatus = ''
         : Math.max(Number(sessData.bound_round) || 1, r)
     });
   }
+}
+
+/**
+ * 接单方认领工单执行会话（P1 双会话模型）。
+ * 仅在工单 assignee_session 为空时写入，且绝不写发起方会话；一轮一认领，后续轮次由 cmdReject 清空重认。
+ */
+function claimAssigneeSession(ticketId, fm, lane) {
+  try {
+    if (!ticketId || !fm || !lane) return;
+    const cur = getSessionId();
+    if (!cur || cur === 'global' || cur.startsWith('ppid-')) return;
+    if (getOriginSession(fm) === cur) return; // 发起方会话永不认领执行身份
+    if (fm.assignee_session && fm.assignee_session !== cur) return; // 已被其他接单会话认领
+    const file = path.join(H_DIR, `${ticketId}.md`);
+    if (!fs.existsSync(file)) return;
+    const fresh = readFM(safeReadFileWithRetry(file, 'utf8')) || {};
+    if (fresh.assignee_session === cur) return;
+    setFM(file, { assignee_session: cur, assignee_lane: String(lane).toLowerCase().trim() });
+    logStateJournal(ticketId, 'assignee_claimed', { assignee_session: cur, lane: String(lane).toLowerCase().trim() });
+  } catch {}
 }
 
 /** 获取或生成审计私钥凭据（.handoffs/.secrets/audit.token 或 BATON_AUDIT_TOKEN） */
@@ -1643,7 +1734,7 @@ function resolveExecutionLane(asInput, ctx = {}) {
           try {
             const tf = ticketId ? path.join(H_DIR, `${ticketId}.md`) : '';
             if (tf && fs.existsSync(tf)) {
-              ticketConv = String(readFM(fs.readFileSync(tf, 'utf8'))?.conversation_id || '');
+              ticketConv = getOriginSession(readFM(fs.readFileSync(tf, 'utf8')));
             }
           } catch {}
           if (curSess && ticketConv && curSess === ticketConv) {
@@ -2063,6 +2154,10 @@ function cmdNew(args) {
     type: ty,
     status: 'draft',
     conversation_id: getSessionId(),
+    // P1 双会话模型：归属会话（发起方）与执行会话（接单方）显式分离。
+    // conversation_id 保留原语义（工单基础 ID），不参与执行身份判定，杜绝接单方复用后被锁成 from_lane。
+    origin_session: getSessionId(),
+    assignee_session: '',
     round: 1,
     needs_change: false,
     needs_iggle_change: false, // 兼容历史消费方
@@ -2176,6 +2271,9 @@ function cmdNewIntra(args) {
     type: ty,
     status: 'draft',
     conversation_id: getSessionId(),
+    // P1 双会话模型：归属会话与执行会话分离（详见 cross-repo cmdNew 注释）
+    origin_session: getSessionId(),
+    assignee_session: '',
     round: 1,
     needs_change: false,
     created: todayISO(),
@@ -2664,7 +2762,10 @@ function cmdReject(args) {
       rejected_receipt_hash: rHash,
       reject_count: curCount,
       round: nextRound,
-      needs_change: true
+      needs_change: true,
+      // P1 双会话模型：轮次演进后由新接单方重新认领执行会话
+      assignee_session: '',
+      assignee_lane: ''
     };
     if (MODE === 'intra-repo' && String(hFm?.to_lane || '').toLowerCase() === 'audit') {
       updateReject.audit_nonce = generateAuditNonce(nextId);
@@ -3264,6 +3365,7 @@ function cmdReceipt(args) {
       }
     }
     bindSessionTicket(id, hFm?.round || 1, args.includes('--force-ticket') || process.env.BATON_FORCE_TICKET === '1', st);
+    claimAssigneeSession(id, hFm, cur);
     // 状态转换合法性内联（v2.6；v2.12.5 放开 draft）：draft/forwarded → received。
     if (st === 'draft') {
       console.log(`ℹ️ ${id} 仍为 draft（发起方未跑可选标记 forward）→ 直接登记回执（draft → received）。`);
@@ -3521,6 +3623,7 @@ function cmdDeliver(args) {
     const cur = resolveExecutionLane(asInput, { fromLane: hFm?.from_lane, toLane: hFm?.to_lane, op: 'deliver', ticketId: id });
     assertRoleCommandAllowed('deliver', cur, hFm);
     bindSessionTicket(id, hFm?.round || 1, args.includes('--force-ticket') || process.env.BATON_FORCE_TICKET === '1', st);
+    claimAssigneeSession(id, hFm, cur);
     if (MODE === 'intra-repo') {
       const toLane = String(hFm?.to_lane || '').toLowerCase();
       const fromLane = String(hFm?.from_lane || '').toLowerCase();
@@ -3963,6 +4066,9 @@ async function cmdForward(args) {
         forwardUpdates.round = 1;
       }
       if (!fm?.conversation_id) forwardUpdates.conversation_id = getSessionId();
+      // P1 双会话模型：存量工单在派单时补齐 origin_session（幂等，只读锁定原值）；
+      // assignee_session 由接收方在 receipt/deliver 时认领，此处绝不写入发起方会话。
+      if (!fm?.origin_session) forwardUpdates.origin_session = getOriginSession(fm) || getSessionId();
       if (MODE === 'intra-repo' && toLane === 'audit' && !fm?.audit_nonce) {
         forwardUpdates.audit_nonce = generateAuditNonce(id);
       }
@@ -4186,7 +4292,7 @@ function cmdShow(args) {
     const sessLaneShow = String(sessDataShow.lane || '').toLowerCase().trim();
     const envLaneShow = String(process.env.HANDOFF_LANE || '').toLowerCase().trim();
     const effectiveShow = envLaneShow || sessLaneShow;
-    const convShow = String(fm?.conversation_id || '');
+    const convShow = getOriginSession(fm);
     const curSessShow = getSessionId();
     const usingInitiatorSession = Boolean(curSessShow && convShow && curSessShow === convShow);
     if (tgtLane && effectiveShow && effectiveShow !== tgtLane && fromLanes.includes(effectiveShow)) {
@@ -4219,7 +4325,7 @@ function cmdShow(args) {
         ? ['handoff_id', 'mode', 'from_lane', 'to_lane', 'needs_change', 'audit_nonce', 'blind', 'date', 'delivered_at', 'delivered_by_lane']
         : ['handoff_id', 'needs_change', 'needs_iggle_change', 'from_repo', 'to_repo', 'date', 'delivered_at'])
     : (MODE === 'intra-repo'
-        ? ['mode', 'project', 'from_lane', 'to_lane', 'conversation_id', 'workspace', 'timing', 'type', 'status', 'round', 'tool_profile', 'needs_change', 'audit_nonce', 'blind', 'reject_count', 'created', 'rejected_at', 'rejected_by', 'delivered_at', 'accepted_at', 'reopened_at', 'closed']
+        ? ['mode', 'project', 'from_lane', 'to_lane', 'conversation_id', 'origin_session', 'assignee_session', 'assignee_lane', 'workspace', 'timing', 'type', 'status', 'round', 'tool_profile', 'needs_change', 'audit_nonce', 'blind', 'reject_count', 'created', 'rejected_at', 'rejected_by', 'delivered_at', 'accepted_at', 'reopened_at', 'closed']
         : ['target', 'type', 'status', 'conversation_id', 'round', 'tool_profile', 'needs_change', 'needs_iggle_change', 'reject_count', 'created', 'rejected_at', 'rejected_by', 'delivered_at', 'accepted_at', 'reopened_at', 'closed']);
   for (const k of keys) {
     if (fm && fm[k] !== undefined && fm[k] !== '') {
@@ -4761,6 +4867,14 @@ function cmdCheckIntra(args = []) {
       setFM(p, { conversation_id: fixedConv });
       logStateJournal(id, 'repair', { note: 'Backfill missing conversation_id', conversation_id: fixedConv });
       console.log(`🔧 已安全补齐缺失的 conversation_id: ${id} → ${fixedConv}`);
+    }
+
+    // P1 双会话模型：存量工单补齐 origin_session（取 conversation_id，绝不覆盖已有值）
+    if (isFix && !fm.origin_session) {
+      const fixedOrigin = getOriginSession(fm) || getSessionId();
+      setFM(p, { origin_session: fixedOrigin });
+      logStateJournal(id, 'repair', { note: 'Backfill missing origin_session', origin_session: fixedOrigin });
+      console.log(`🔧 已安全补齐缺失的 origin_session: ${id} → ${fixedOrigin}`);
     }
 
     // tool_profile 严格核验 (ADR-0012 §2.6 / ADR-0009 反假接线)
