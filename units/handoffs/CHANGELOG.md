@@ -6,6 +6,15 @@
 
 ---
 
+> **v2.1.1 补丁（2026-12-01 · 根治 Windows npm 标准 Shim 解析失败与 `baton doctor` 假绿灯 · 未动 STUB_BODY，消费方无需重刷接入桩）**：
+> 1. **抽提跨平台 Shim 解析器 [`shim-resolver.mjs`](shim-resolver.mjs)（`resolvesToEngine` / `whichBin` / `isDirInPath` / `isUnderDir` / `inspectShimStatus`）**：
+>    - 解决原 `resolvesToEngine` 仅匹配字面绝对路径、导致 `npm install -g reasonweave` / `npm link` 生成的标准相对变量 shim（`%dp0%\node_modules\...`、`%~dp0\...`、`$basedir/node_modules/...`、`$PSScriptRoot/...`）在 Windows 上被 `checkCliReachable` 100% 误判失败（`baton check` exit 1）的根因；
+>    - 解析相对路径后调用 `fs.realpathSync` 穿透 Windows directory junction / symlink，同时支持大小写不敏感与正反斜杠归一化比较；
+>    - `cmdLink` 中 `PATH` 与 `home` 目录判定同步采用 Windows 大小写不敏感与去引号/末尾斜杠归一化（`isDirInPath` / `isUnderDir`）。
+> 2. **根治 `baton doctor` / `baton link --check` Windows 假绿灯**：
+>    - 废除原 `win32` 分支仅凭 `fs.existsSync(pCmd)` 即输出 `✅ [Shim 正常]` 的假校验；改用 `inspectShimStatus` 优先检查 `whichBin` 实际 PATH 命中并通过 `resolvesToEngine` 验真目标指向，区分 `ok`、`mismatch`、`shadowed`、`not_in_path` 与 `missing`。
+> 3. **回归测试与文档对齐**：新增 [`tests/shim-resolver.test.mjs`](tests/shim-resolver.test.mjs) 5 大用例（含端到端 `baton check` / `baton doctor`），并在根目录 `package.json` `files` 白名单补齐 `units/handoffs/shim-resolver.mjs`。
+
 > **v2.1.0 里程碑（2026-12-01 · 工单作废 `cancel` / 物理归档 `archive` 生命周期 + 接收方终态自动解绑 · 未动 STUB_BODY，消费方无需重刷接入桩）**：
 > 1. **新增显式终态 `cancelled` 与 `archived`（`TERMINAL_STATUSES = {'closed', 'cancelled', 'archived'}`）**：
 >    - 新增 `baton cancel <id> -n "<作废理由>" [--as <lane>] [--prune-worktree]`（仅发起方 `from_lane` 在 `ROLE_ACTION_MATRIX.initiator` 权限内可触发）：记录 `## 作废记录（Cancelled）`、`cancelled_at`/`cancelled_by`/`cancel_reason` 与状态流水，清理 `.watch/<id>.json`、`unwatched-debt` 与会话粘性锁，并即时唤醒正在 `baton wait` 监听的进程退出（Exit 0）；误作废可通过 `baton reopen <id> -n "<理由>"` 恢复；

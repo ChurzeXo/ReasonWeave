@@ -23,6 +23,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { execFileSync, execSync, spawn } from 'node:child_process';
 import { readToolkitVersion } from '../../bin/version.mjs';
+import { isDirInPath, isUnderDir, whichBin, resolvesToEngine, inspectShimStatus } from './shim-resolver.mjs';
 
 const SCRIPT_ROOT = path.dirname(fileURLToPath(import.meta.url));
 const BATON_VERSION = readToolkitVersion(SCRIPT_ROOT);
@@ -5366,7 +5367,7 @@ function cmdLink(args) {
     ? path.join(home, 'AppData', 'Roaming', 'npm')
     : path.join(home, '.local', 'bin');
   const canonical = path.join(canonicalDir, 'handoff');
-  const inPath = (d) => String(process.env.PATH || '').split(path.delimiter).filter(Boolean).includes(d);
+  const inPath = (d) => isDirInPath(d);
   const writable = (d) => { try { fs.accessSync(d, fs.constants.W_OK); return true; } catch { return false; } };
 
   // 选落点
@@ -5377,7 +5378,7 @@ function cmdLink(args) {
   }
   if (!dir) {
     for (const d of String(process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
-      if (!d.startsWith(home + path.sep)) continue;                                   // 只认 home 下目录
+      if (!isUnderDir(d, home)) continue;                                   // 只认 home 下目录
       if (/[\\/]\.(workbuddy|nvm|cargo|swiftly|antigravity)[\\/]/.test(d + path.sep)) continue;   // 不污染受管运行时
       try { if (fs.statSync(d).isDirectory() && writable(d)) { dir = d; break; } } catch {}
     }
@@ -5409,19 +5410,8 @@ function cmdLink(args) {
       }
     }
     for (const binName of ['baton', 'handoff']) {
-      const p = path.join(dir, binName);
-      const pCmd = path.join(dir, `${binName}.cmd`);
-      try {
-        if (process.platform === 'win32' && fs.existsSync(pCmd)) {
-          console.log(`✅ [Shim 正常] ${pCmd} → ${engine}`);
-        } else if (fs.lstatSync(p).isSymbolicLink() && fs.realpathSync(p) === engine) {
-          console.log(`✅ [Shim 正常] ${p} → ${engine}`);
-        } else {
-          console.log(`⚠️ [Shim 需同步] ${p} 未指向本引擎`);
-        }
-      } catch {
-        console.log(`ℹ️ [Shim 未创建] ${p}`);
-      }
+      const res = inspectShimStatus({ binName, dir, engine });
+      console.log(res.message);
     }
     const checkTargets = ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'README.md']
       .map(f => path.join(process.cwd(), f))
@@ -5566,52 +5556,6 @@ function verifyLink(link, binName = 'handoff') {
       console.error(`⚠️ shim 已建但验证调用失败: ${e.message}`);
     }
   }
-}
-
-/** PATH 中解析可执行命令（跨平台支持：Windows 扩展名与 PATHEXT，Unix 可执行权限位）。 */
-function whichBin(binName) {
-  const isWin = process.platform === 'win32';
-  const exts = isWin
-    ? (process.env.PATHEXT ? process.env.PATHEXT.split(';').map(e => e.toLowerCase()) : ['.cmd', '.bat', '.ps1', '.exe', ''])
-    : [''];
-  if (isWin && !exts.includes('')) exts.push('');
-
-  for (const d of String(process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
-    for (const ext of exts) {
-      const p = path.join(d, binName + ext);
-      try {
-        const st = fs.statSync(p);
-        if (st.isFile()) {
-          if (isWin || fs.accessSync(p, fs.constants.X_OK) === undefined) {
-            return p;
-          }
-        }
-      } catch {}
-    }
-  }
-  return null;
-}
-
-/** 判定二进制路径或脚本是否实际解析/指向中央引擎。
- * 兼容符号链接、Windows .cmd/.ps1 启动脚本、以及路径大小写不敏感匹配。
- */
-function resolvesToEngine(binPath, engine) {
-  if (!binPath || !engine) return false;
-  try {
-    const real = fs.realpathSync(binPath);
-    if (path.normalize(real).toLowerCase() === path.normalize(engine).toLowerCase()) return true;
-  } catch {}
-
-  // Windows 下针对 .cmd / .ps1 / shell shim 文本内容的检测
-  if (process.platform === 'win32' || binPath.endsWith('.cmd') || binPath.endsWith('.ps1')) {
-    try {
-      const content = fs.readFileSync(binPath, 'utf8');
-      const normEngine = path.normalize(engine).toLowerCase();
-      const normContent = path.normalize(content).toLowerCase();
-      if (normContent.includes(normEngine)) return true;
-    } catch {}
-  }
-  return false;
 }
 
 /** CLI 可达性门禁（ADR-0008 & 韧性收敛）：主命令 `baton` 或兼容别名 `handoff` 必须可用且指向中央引擎。
