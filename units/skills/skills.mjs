@@ -3,23 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { readToolkitVersion } from '../../bin/version.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-function getSkillsVersion() {
-  try {
-    const versionPath = path.join(__dirname, 'VERSION.md');
-    if (fs.existsSync(versionPath)) {
-      const content = fs.readFileSync(versionPath, 'utf8').trim();
-      const match = content.match(/v?(\d+\.\d+\.\d+)/);
-      if (match) return match[1];
-    }
-  } catch {}
-  return '0.1.0';
-}
-
-const VERSION = getSkillsVersion();
+const VERSION = readToolkitVersion(__dirname);
 const CATALOG_DIR = path.join(__dirname, 'catalog');
 
 function printHelp() {
