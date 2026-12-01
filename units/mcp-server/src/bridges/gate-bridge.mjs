@@ -140,7 +140,7 @@ export function registerGateBridge(server, bridgeOptions = {}) {
   // 3. gate_baton_cancel: 带有 Elicitation 确认门禁的工单作废
   server.registerTool(
     'gate_baton_cancel',
-    '带有 MCP Elicitation 确认门禁的工单作废操作 (安全废弃不再推进的工单并释放监听/粘性锁)',
+    '带有 MCP Elicitation 确认门禁的工单作废操作 (仅发起方可用；安全废弃未闭环工单至 cancelled 终态并释放监听/粘性锁)',
     {
       type: 'object',
       required: ['ticket_id', 'reason'],

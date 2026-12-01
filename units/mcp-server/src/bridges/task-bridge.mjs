@@ -228,7 +228,7 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
         deliver: { type: 'boolean', description: '一步完成登记并交付 (直接翻转为 delivered)' },
         as: { type: 'string', description: '声明回执身份 (如 impl, audit)' },
         force_session: { type: 'boolean', description: '显式豁免跨会话限制 (--force-session)' },
-        force_ticket: { type: 'boolean', description: '显式豁免同会话跨工单粘性锁 (--force-ticket)' },
+        force_ticket: { type: 'boolean', description: '仅在上一单仍未终态但需紧急强制切换工单时使用 (--force-ticket；若上一单已 closed/cancelled/archived 会自动解绑，无需传此参数)' },
       },
     },
     async (args, ctx) => {
@@ -285,7 +285,7 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
         auto_nonce: { type: 'boolean', description: '同工作区审计授权下自动绑定最新 Audit Nonce (--auto-nonce)' },
         as: { type: 'string', description: '声明交付角色' },
         force_session: { type: 'boolean', description: '显式豁免跨会话限制 (--force-session)' },
-        force_ticket: { type: 'boolean', description: '显式豁免同会话跨工单粘性锁 (--force-ticket)' },
+        force_ticket: { type: 'boolean', description: '仅在上一单仍未终态但需紧急强制切换工单时使用 (--force-ticket；若上一单已 closed/cancelled/archived 会自动解绑，无需传此参数)' },
       },
     },
     async (args, ctx) => {
@@ -326,7 +326,7 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
   // 7. baton_accept
   server.registerTool(
     'baton_accept',
-    '发起方验收回执并正式闭环工单 (Baton Accept)',
+    '发起方验收回执并正式闭环工单至 closed 终态 (仅发起方可用；若需 Elicitation 交互确认请优先使用 gate_baton_accept)',
     {
       type: 'object',
       required: ['ticket_id'],
@@ -368,7 +368,7 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
   // 8. baton_reject
   server.registerTool(
     'baton_reject',
-    '审计方或发起方行使裁决权打回工单，记录驳回现场并自动递增轮次 (Baton Reject)',
+    '审计方或发起方行使裁决权打回工单，记录驳回现场并自动递增轮次 (若需 Elicitation 确认请优先使用 gate_baton_reject)',
     {
       type: 'object',
       required: ['ticket_id', 'reason'],
@@ -412,7 +412,7 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
   // 9. baton_cancel
   server.registerTool(
     'baton_cancel',
-    '作废不再推进或已被取代的工单至 cancelled 终态，同时清理监听与粘性锁 (Baton Cancel)',
+    '发起方作废不再推进或已被取代的未闭环工单至 cancelled 终态，同时清理监听与粘性锁 (仅发起方可用；若需 Elicitation 确认请优先使用 gate_baton_cancel)',
     {
       type: 'object',
       required: ['ticket_id', 'reason'],
@@ -420,7 +420,7 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
         cwd: CWD_PROP,
         session_id: SESSION_PROP,
         ticket_id: { type: 'string', description: '工单编号' },
-        reason: { type: 'string', description: '作废/废弃理由（如需求取消、拆分替代）' },
+        reason: { type: 'string', description: '作废/废弃理由（必填，例如需求取消、拆单替换）' },
         as: { type: 'string', description: '声明发起方身份' },
         force_session: { type: 'boolean', description: '显式豁免跨会话限制 (--force-session)' },
         prune_worktree: { type: 'boolean', description: '若关联 worktree，是否一并清理隔离工作树' },
@@ -458,15 +458,15 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
   // 10. baton_archive
   server.registerTool(
     'baton_archive',
-    '将终态工单（closed / cancelled）连同回执迁入 archive/YYYY-MM/ 冷归档目录 (Baton Archive)',
+    '将终态工单（仅限 closed / cancelled）连同回执迁入 archive/YYYY-MM/ 冷归档目录；至少传入 ticket_id 或 older_than 之一 (Baton Archive)',
     {
       type: 'object',
       properties: {
         cwd: CWD_PROP,
         session_id: SESSION_PROP,
-        ticket_id: { type: 'string', description: '指定归档的单个工单编号（与 older_than 二选一）' },
-        older_than: { type: 'string', description: '批量归档阈值，如 7d / 30d / 24h' },
-        status: { type: 'string', description: '批量归档筛选的终态集合，默认 closed,cancelled' },
+        ticket_id: { type: 'string', description: '指定归档的单个终态工单编号（与 older_than 至少传入其一）' },
+        older_than: { type: 'string', description: '批量归档阈值，如 "7d" / "30d" / "24h" / "0d"（纯数字默认按天，与 ticket_id 至少传入其一）' },
+        status: { type: 'string', description: '批量归档筛选的终态集合，仅支持 closed,cancelled（默认两者均包含）' },
         reason: { type: 'string', description: '归档备注说明' },
         dry_run: { type: 'boolean', description: '仅模拟演练不迁移文件' },
         as: { type: 'string', description: '声明发起方身份' },

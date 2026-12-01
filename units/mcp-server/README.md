@@ -1,6 +1,6 @@
 # units/mcp-server — ReasonWeave MCP 2.0 智能体工程协议服务器
 
-**版本**: v2.0.0 (ReasonWeave Lockstep · SSOT: package.json)  
+**版本**: Lockstep (动态读取根目录 `package.json`，见 [`VERSION.md`](VERSION.md))  
 **定位**: 将 ReasonWeave 研发纪律机件（Baton、Skills、Review-Gate、Orphan、Backlog、ADR）无缝桥接为标准 MCP 2.0 服务的适配引擎。  
 **关联合约**: ADR-0021 (ReasonWeave Dual-Bridge 架构与 MCP 2.0 演进)
 
@@ -78,11 +78,11 @@ rw-mcp --version
 
 ---
 
-## 3. 架构设计 (v0.2.1 · Dual-Bridge 全能力)
+## 3. 架构设计 (Dual-Bridge 全能力)
 
 ```
 units/mcp-server/
-├── VERSION.md                    # 单一事实源版本号 (0.2.1)
+├── VERSION.md                    # 与根目录 package.json 对齐的 Lockstep 版本号
 ├── CHANGELOG.md                  # 模块变更记录
 ├── README.md                     # 本说明文档
 ├── AGENTS.md                     # 面向 Agent 的开发与接入规范
@@ -101,3 +101,35 @@ units/mcp-server/
 └── tests/
     └── mcp-server.test.mjs       # 隔离沙箱集成测试套件
 ```
+
+---
+
+## 4. MCP 工具清单与使用要点（21 项工具 · 5 大 Bridge）
+
+> 全局单实例挂载（不传固定 `--cwd`）时，建议**所有涉及仓库与会话的工具**均显式传入 `cwd`（目标仓绝对路径）和 `session_id`（当前对话 ID）。
+
+| Bridge | 工具名 | 用途说明 | 关键参数 / 权限 |
+|---|---|---|---|
+| **Task** | `baton_status` | 查看工单流转状态与待办 | `cwd`, `session_id`, `as`, `current`, `active`, `json`（只读） |
+| **Task** | `baton_new` | 新建工程工单并锚定会话 | `to_lane`, `type`, `title`, `from_lane`, `workspace`, `profile` |
+| **Task** | `baton_show` | 读取工单摘要、判据与驳回流水（支持已归档工单） | `ticket_id`, `json`, `nonce`（只读） |
+| **Task** | `baton_forward` | 转递工单并同步 MCP Task（长等待请配合 CLI `baton forward <id> --wait`） | `ticket_id`, `blind`, `round`, `as`, `force_session` |
+| **Task** | `baton_receipt` | 登记回执草稿或一步直达交付（`deliver: true`） | `ticket_id`, `notes`, `evidence_paths`, `audit_nonce`, `auto_nonce`, `deliver`, `as` |
+| **Task** | `baton_deliver` | 终态交付工单至 `delivered` | `ticket_id`, `evidence_paths`, `evidence_note`, `auto_nonce`, `as` |
+| **Task** | `baton_accept` | 发起方验收并闭环至 `closed`（交互确认优先用 `gate_baton_accept`） | `ticket_id`, `notes`, `as`（仅发起方） |
+| **Task** | `baton_reject` | 审查方或发起方驳回重做（交互确认优先用 `gate_baton_reject`） | `ticket_id`, `reason`, `as` |
+| **Task** | `baton_cancel` | 发起方作废未闭环工单至 `cancelled`（交互确认优先用 `gate_baton_cancel`） | `ticket_id`, `reason`, `as`, `prune_worktree`（仅发起方） |
+| **Task** | `baton_archive` | 将终态（`closed`/`cancelled`）工单及回执迁入 `archive/YYYY-MM/` | `ticket_id` 或 `older_than` 至少其一, `status`, `dry_run` |
+| **Task** | `baton_check` | 体检状态机强一致性与证据合法性（支持 `--fix`） | `ticket_id`, `fix` |
+| **Gate** | `gate_baton_accept` | 带 Elicitation 确认门禁的工单闭环（防自审自结） | `ticket_id`, `notes`, `confirmed`, `elicitation_id`, `as` |
+| **Gate** | `gate_baton_reject` | 带 Elicitation 确认门禁的工单驳回 | `ticket_id`, `reason`, `confirmed`, `elicitation_id`, `as` |
+| **Gate** | `gate_baton_cancel` | 带 Elicitation 确认门禁的工单作废 | `ticket_id`, `reason`, `confirmed`, `elicitation_id`, `as`, `prune_worktree` |
+| **Gate** | `gate_orphan_clean` | 带 Elicitation 清单确认的孤儿代码清理（默认 `dry_run: true`） | `confirmed`, `dry_run`, `symbols`, `candidates_file` |
+| **Evidence** | `evidence_attach` | 将长日志/SAST 报告直传落盘 `.handoffs/evidence/` 并返回轻量哈希 | `title`, `content`, `ticket_id`, `format` |
+| **Evidence** | `evidence_query` | 按关键词或行号切片读取已挂载证据（防上下文膨胀） | `path`, `keyword`, `start_line`, `max_lines`（只读） |
+| **Backlog** | `backlog_list` | 列出 `docs/backlogs/` 活决策与待办条目 | `filter_status`（只读） |
+| **Backlog** | `backlog_triage` | 带 Elicitation 确认的批量拍板（采纳/延后/废弃/转工单） | `backlog_id`, `decision`, `confirmed`, `elicitation_id`, `notes` |
+| **Skills** | `reasonweave_skills_list` | 列出 4 项微观工程原子技能摘要 | 无（只读） |
+| **Skills** | `reasonweave_skills_get` | 按需动态拉取指定原子技能完整 Playbook | `name`（只读） |
+
+> **升级提示**：升级 `reasonweave` 后，请重启 / Refresh 宿主客户端内的 MCP 服务进程，使客户端重新拉取最新 21 项工具的 Schema。
