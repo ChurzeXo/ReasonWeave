@@ -9,19 +9,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { readToolkitVersion } from '../../bin/version.mjs';
 
 const SCRIPT_ROOT = path.dirname(fileURLToPath(import.meta.url));
-const WORKTREE_VERSION = (() => {
-  try {
-    const vPath = path.join(SCRIPT_ROOT, 'VERSION.md');
-    if (fs.existsSync(vPath)) {
-      const line = fs.readFileSync(vPath, 'utf8').trim().split('\n')[0];
-      const m = line.match(/v?(\d+\.\d+\.\d+)/);
-      if (m) return m[1];
-    }
-  } catch {}
-  return '0.1.0';
-})();
+const WORKTREE_VERSION = readToolkitVersion(SCRIPT_ROOT);
 
 const args = process.argv.slice(2);
 const command = args[0] || 'help';
