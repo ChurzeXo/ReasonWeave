@@ -74,11 +74,11 @@ docs/                辅助文档与待办 (docs/backlogs/)
 
 ## Agent Guidelines
 - 读取上下文顺序：**本文件 → `constitution.md` → 目标 Unit 的 `AGENTS.md` 与 `README.md`**。
-- 对任一 Unit 的改动，必须在该 Unit 内完成更新、测试并更新对应的 `VERSION.md` 与 `CHANGELOG.md`。
+- 对任一 Unit 的改动，必须在该 Unit 内完成更新、测试并更新对应的 `CHANGELOG.md`；版本号统一以根目录 `package.json`（通过 `bin/version.mjs`）为 Lockstep 单一事实源，各 Unit 的 `VERSION.md` 同步保持与 `package.json` 一致。
 - 修改脚本文件（`*.sh` / `*.mjs`）必须保持 POSIX 兼容性或纯 Node 原生模块依赖。
 - 未经请求不得随意引入重量级第三方依赖。
 - **改源不改造实例（SSOT 核心铁律）**：动任何“种子/默认值/派生镜像/配置”前，必须先确认单一事实源（SSOT）；严禁绕过源直接在库中敲裸 UPDATE 或就地 patch 物化副本，任何源的修改必须与迁移同步脚本/重物化在同一 commit 提交。
-- **全 CLI 物理契约对齐律（CLI Contract Invariant · ADR-0013）**：所有 CLI 工具入口（`package.json` `bin`）必须提供 `--version` / `-v` / `--help` / `-h` 并以 Exit 0 退出；版本号必须动态解析自本模块 `VERSION.md`（或根目录 `package.json`），严禁手写静态版本字面量；由 `tests/cli-contract.test.mjs` 门禁常驻核验。
+- **全 CLI 物理契约对齐律（CLI Contract Invariant · ADR-0013）**：所有 CLI 工具入口（`package.json` `bin`）必须提供 `--version` / `-v` / `--help` / `-h` 并以 Exit 0 退出；版本号统一通过 `bin/version.mjs` 动态解析自根目录 `package.json`（Lockstep SSOT），各 Unit `VERSION.md` 同步对齐，严禁手写静态版本字面量；由 `tests/cli-contract.test.mjs` 门禁常驻核验。
 - **单测零环境寄生与沙箱隔离律（Hermetic Testing Sandbox · ADR-0013）**：单测严禁在宿主仓直接写操作或依赖宿主 ambient 状态；涉及文件/Git/Hub 操作必须强制使用 `createTestRepo()` 在 `os.tmpdir()` 创建独立沙箱并在 `finally` 阶段可靠清场；运行前必须清洗宿主注入的外部会话环境变量；脚本路径解析统一使用 `import.meta.url`。
 - **结构化输出优先与单事实提取（Structured Output Protocol · ADR-0013）**：程序间交互必须优先使用 `--json`；纯文本解析严禁使用 `[a-f0-9\-]+` 等极易发生贪婪截断的简陋正则，统一使用权威提取函数（`extractTicketId`）。
 - **产物同构与防御性探针（Schema Invariance & Defensive Probe · ADR-0013）**：多执行引擎（原生 vs 降级）工具的产物必须输出一致的顶层控制元数据（`engine`, `fallback`, `version`）；环境探针（`lab doctor`）严禁盲目吞没异常，必须明确区分物理文件缺失、进程超时与 PATH 未配置。
@@ -100,8 +100,8 @@ docs/                辅助文档与待办 (docs/backlogs/)
 
 <!-- handoff-stub:v2.1 begin -->
 <!-- generated — do not edit -->
-<!-- stub:sha256:75e54472 -->
-### Agent Baton (Handoff) 接入桩（轻量韧性版 · 细则以 $(lab path handoffs)/README.md 契约 v2.50.0 为准）
+<!-- stub:sha256:e9175642 -->
+### Agent Baton (Handoff) 接入桩（轻量韧性版 · 细则以 $(lab path handoffs)/README.md 契约为准）
 
 **核心守卫与身份（强制）**
 - **物理工作区边界**：会话严格绑定当前宿主工作区，严禁跨仓 cd 操作外部代码；跨仓请输出交接提示词引导人类在目标仓 Agent 会话中派发。

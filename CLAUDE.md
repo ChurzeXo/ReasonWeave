@@ -30,13 +30,13 @@
   4. **并发任务 / 耗时验证** $\to$ 强制 `baton-worktree allocate <id>` 物理隔离目录与分支。
 - **分支命名规范**：基于 `main` 开特性分支，格式统一为 `<type>/<unit>/<desc>`（如 `feat/handoffs/session-ticket-affinity`、`fix/orphan/ast-parser-cache`，临时工单为 `ticket/<ticket-id>`）；严禁无 Unit 归属的游离分支。
 - **并发 Worktree 物理隔离**：多任务、跨 Unit 对比或长链路单测开发，强制使用 `baton-worktree allocate <id>` 隔离工作区，严禁同一工作区切分支交叉污染 `node_modules` 与运行态缓存。
-- **Unit 原子提交规范**：遵循 Conventional Commits：`<type>(<unit>): <desc>`，严禁单次 commit 杂糅多个 Unit，各 Unit 改动与内部 `CHANGELOG.md`、`VERSION.md` 必须原子同交。
+- **Unit 原子提交规范**：遵循 Conventional Commits：`<type>(<unit>): <desc>`，严禁单次 commit 杂糅多个 Unit，各 Unit 改动须同步维护对应 `CHANGELOG.md`（版本号按全仓 Lockstep 统一对齐 `package.json` 与各 Unit `VERSION.md`）。
 - **PR 提交与合流前置门禁**：PR 必须声明所属 Unit、变更影响面（`code-review-graph impact`）、全绿单测证据（`npm test`）与 Anti-Orphan 接线核验。
 
 <!-- handoff-stub:v2.1 begin -->
 <!-- generated — do not edit -->
-<!-- stub:sha256:75e54472 -->
-### Agent Baton (Handoff) 接入桩（轻量韧性版 · 细则以 $(lab path handoffs)/README.md 契约 v2.50.0 为准）
+<!-- stub:sha256:e9175642 -->
+### Agent Baton (Handoff) 接入桩（轻量韧性版 · 细则以 $(lab path handoffs)/README.md 契约为准）
 
 **核心守卫与身份（强制）**
 - **物理工作区边界**：会话严格绑定当前宿主工作区，严禁跨仓 cd 操作外部代码；跨仓请输出交接提示词引导人类在目标仓 Agent 会话中派发。

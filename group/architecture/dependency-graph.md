@@ -52,9 +52,10 @@ graph TD
 | `units/backlog/` | 规范文档 + 模板 | `VERSION.md` | 无 | 低频 (记录格式演进) |
 | `units/playbook/` | 文档与方法论全集 | `README.md` | 无 | 持续积累 |
 
-## 3. 隔离与变更规则
-1. **独立发布**：任一 Unit 的逻辑调整，仅在该 Unit 目录下 bump `VERSION.md` 并记录 `CHANGELOG.md`。
-2. **跨 Unit 变更流程**：
+## 3. 版本收口与跨 Unit 变更规则
+1. **全仓 Lockstep 统一版本策略（SSOT: 根 `package.json`）**：所有 Unit 共用根目录 `package.json` 的统一版本号（via `bin/version.mjs`），并将各 Unit 下的 `VERSION.md` 同步对齐至该统一版本号；任一 Unit 的逻辑调整，在本 Unit 目录更新 `CHANGELOG.md` 并在发版时整体 bump 统一版本。
+2. **接入桩内容指纹解耦**：`handoffs` 接入桩（`AGENTS.md` / `CLAUDE.md` 等）通过 `stub:sha256` 校验正文完整性，不把整包迭代版本写入桩正文；仅当接入桩正文规范发生变化时才要求消费方执行 `baton install`。
+3. **跨 Unit 变更流程**：
    - 当 `handoffs` 调度契约变动影响到回执模板或 backlog 联动时，需在 `group/contracts/` 记录契约变更。
    - 跨 Unit 的重大架构与协作决策，须在 `group/architecture/adr/` 沉淀并冻结架构决策记录（ADR）。
    - 禁止在修改一个 Unit 时隐式篡改其他 Unit 的既有行为。

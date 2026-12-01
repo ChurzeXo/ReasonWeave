@@ -6,22 +6,21 @@
 
 ---
 
-## 0. 当前版本快照（2026-11-24）
+## 0. 当前版本快照（2026-12-01 · ReasonWeave Lockstep v2.0.0）
 
 | 组件 | 版本 | 备注 |
 |---|---|---|
-| **Agent Baton / handoffs** | **v2.50.0** | MCP 双桥优先策略、声明式 Role-Action 权能矩阵、会话-工单互斥粘性锁 (ADR-0019)、Windows 文件锁指数退避自愈与跨平台路径归一化、动态角色权能锚定 Banner、防角色漂移、CLI 权能物理白名单、确定性 FSM 授权与反向提示词拦截 (ADR-0018)、宿主后台任务契约与自主续办协议、严禁将普通 shell `session_id` 当作自动唤醒保证、明确降级协议与会话恢复自动续办纪律、修复发起方 delivered 看板不可见缺陷、审计负向裁决/驳回对端自动唤醒根治修复、平息缓冲原子化加固、跨客户端交接角色锚定与状态机归属确定性 (ADR-0016)、根治建单 from_lane 为空与上游角色倒错、出站提示词显式双向角色锚定、自主双盲审计分诊协议、支持 Rule 8 分级 SDD 验收与负向测试先行证明 (ADR-0012)、`--profile readonly` 生产源码写保护物理硬门禁、密码学审计凭据防伪 |
-| **spec-guard / drift-gate** | **v2.2.2** | 架构规约与物理接线守卫（ADR-064 机器信任根验签、三维热力表、约定阈值解耦、增量感知门禁、支持 `--version` / `-v` 动态对齐） |
-| **preflight** | **v1.1.0** | 仓库不变量探针（A1~A5 配置化对账防漂移、工程落地指引） |
-| **orphan** | **v1.4.2** | 全局死代码与孤儿资产清道夫（ADR-0009 / ADR-0011 / ADR-0013）：S1–S3 求解器、L1/L2/L3 正交解耦、新增 `check-deps [--strict]` 孤儿依赖求解器与 `scan-secrets [--strict]` 零调用假凭证探针、支持 `--version` / `-v` 动态对齐 |
-| **worktree** | v0.1.1 | 多 Agent 物理工作树隔离调度（动态对齐 `VERSION.md`，支持 `--version`） |
-| **mcp-server / rw-mcp** | **v0.2.4** | ReasonWeave MCP 2.0 智能体工程协议服务器 (ADR-0021 · Tasks / Skills over MCP / Elicitation / Evidence / Backlog / ToolAnnotations 交互门禁与双桥架构) |
-| **review-gate** | **v1.2.3** | SAST + 双盲审计独立重跑器（ADR-0011 / ADR-0012 / ADR-0013）：`scan.sh --no-suppress` 穿透扫描、OpenGrep 原生模式对称注入 `engine: "opengrep"` 结构化元数据、Ruff Bandit 诚实降级、macOS bash 3.2 兼容自愈 |
+| **Agent Baton / handoffs** | **v2.0.0** | 全仓 Lockstep 统一版本 + 接入桩 `stub:sha256` 指纹解耦、MCP 双桥优先策略、声明式 Role-Action 权能矩阵、会话-工单互斥粘性锁 (ADR-0019)、Windows 文件锁指数退避自愈、动态角色权能锚定 Banner、防角色漂移物理白名单、确定性 FSM 授权 (ADR-0018)、宿主后台任务契约与自主续办协议、跨客户端交接角色锚定 (ADR-0016)、自主双盲审计分诊协议、`--profile readonly` 生产源码写保护物理硬门禁、密码学审计凭据防伪 |
+| **spec-guard / drift-gate** | **v2.0.0** | 架构规约与物理接线守卫（ADR-064 机器信任根验签、三维热力表、约定阈值解耦、增量感知门禁、Lockstep SSOT） |
+| **preflight** | **v2.0.0** | 仓库不变量探针（A1~A5 配置化对账防漂移、工程落地指引） |
+| **orphan** | **v2.0.0** | 全局死代码与孤儿资产清道夫（ADR-0009 / ADR-0011 / ADR-0013）：S1–S3 求解器、L1/L2/L3 正交解耦、`check-deps [--strict]`、`scan-secrets [--strict]` |
+| **worktree** | **v2.0.0** | 多 Agent 物理工作树隔离调度（Lockstep SSOT） |
+| **mcp-server / rw-mcp** | **v2.0.0** | ReasonWeave MCP 2.0 智能体工程协议服务器 (ADR-0021 · Tasks / Skills over MCP / Elicitation / Evidence / Backlog / ToolAnnotations 交互门禁与双桥架构) |
+| **review-gate** | **v2.0.0** | SAST + 双盲审计独立重跑器（ADR-0011 / ADR-0012 / ADR-0013）：`scan.sh --no-suppress`、OpenGrep `engine: "opengrep"`、Ruff Bandit 诚实降级、macOS bash 3.2 兼容自愈 |
 | **specs / playbook** | — | Spec Kit 活文档模板全集 (`specs/templates/` 01-research 到 05-evidence) 与 RePPIT 五步工程闭环手册 |
-| **adr / backlog** | v1.0.1 / v1.2.0 | 架构决策记录 (ADR-0011 ~ ADR-0014 🔒Frozen)、待办捕获跟踪 (Backlog 12 ~ 15) |
+| **adr / backlog** | **v2.0.0** | 架构决策记录 (ADR-0011 ~ ADR-0014 🔒Frozen)、待办捕获跟踪 (Backlog 12 ~ 15) |
 
-> 版本事实源 = `units/<unit>/VERSION.md` 与 `$(lab path handoffs)/README.md`。
-> `package.json` 当前为 `1.5.4`（随全局能力演进做 minor/patch 递增，便于下游对齐基线）；本机仍是**单一 lab 仓 + 软链 / 动态指针**模型，没有 submodule 或 commit 钉值，lab 仓更新后软链自动指向最新。
+> **单一版本事实源（Lockstep SSOT）**：全仓所有 Unit 与 CLI 统一对齐根目录 `package.json`（当前 `2.0.0`，通过 `bin/version.mjs` 动态解析，各 `units/<unit>/VERSION.md` 同步保持一致）；接入桩漂移通过 `stub:sha256` 内容指纹解耦检测。本机仍是**单一 lab 仓 + 软链 / 动态指针**模型，没有 submodule 或 commit 钉值。
 
 ---
 
@@ -70,14 +69,14 @@ npm link
 
 | CLI | 作用 |
 |---|---|
-| `reasonweave`（别名 `lab`, `rw`） | 能力库总管、`lab init` 全套一键初始化、路径动态解析、环境体检 (`lab doctor`)、ZSpec 脚手架、下游一键批量同步分发 (`sync-consumers`)、全量转发核心工具 (v1.5.4，支持 `--version`) |
-| `baton`（别名 `agent-baton` / `handoff`） | 跨仓 / 仓内任务交割中枢、MCP 双桥优先策略、声明式权能矩阵、会话-工单互斥锁、防角色漂移物理白名单、确定性 FSM 授权、统一会话ID、防跨会话硬门禁、会话锁、密码学防伪回执、事件驱动唤醒（v2.50.0） |
-| `baton-worktree` | 为工单分配 / 回收独立物理工作树（v0.1.1，支持 `--version`） |
-| `baton-audit-runner` | 无上下文独立进程重跑验收测试，真实 Exit 0 方可签发回执（v1.2.3，支持 `--version`） |
-| `lab-orphan` | 死代码与孤儿资产清道夫（v1.4.2，支持 `--version`，也可 `lab orphan <cmd>`） |
-| `spec-guard`（别名 `drift-gate`） | 架构规约与物理接线守卫、ADR 机器信任根验签、三维热力表（v2.2.2，支持 `--version`） |
-| `lab-skills`（别名 `skills`） | 微观工程原子技能库与上下文零污染切片引擎（v0.1.0，支持 `--version`，也可 `lab skills <cmd>`） |
-| `rw-mcp`（别名 `reasonweave-mcp`） | MCP 2.0 智能体工程协议服务器：Task Bridge / Skills over MCP / Elicitation / Evidence / Backlog / ToolAnnotations（v0.2.4，也可 `lab mcp <cmd>`） |
+| `reasonweave`（别名 `lab`, `rw`） | 能力库总管、`lab init` 全套一键初始化、路径动态解析、环境体检 (`lab doctor`)、ZSpec 脚手架、下游一键批量同步分发 (`sync-consumers`)、全量转发核心工具 (v2.0.0，支持 `--version`) |
+| `baton`（别名 `agent-baton` / `handoff`） | 跨仓 / 仓内任务交割中枢、MCP 双桥优先策略、声明式权能矩阵、会话-工单互斥锁、防角色漂移物理白名单、确定性 FSM 授权、统一会话ID、防跨会话硬门禁、会话锁、密码学防伪回执、事件驱动唤醒（v2.0.0） |
+| `baton-worktree` | 为工单分配 / 回收独立物理工作树（v2.0.0，支持 `--version`） |
+| `baton-audit-runner` | 无上下文独立进程重跑验收测试，真实 Exit 0 方可签发回执（v2.0.0，支持 `--version`） |
+| `lab-orphan` | 死代码与孤儿资产清道夫（v2.0.0，支持 `--version`，也可 `lab orphan <cmd>`） |
+| `spec-guard`（别名 `drift-gate`） | 架构规约与物理接线守卫、ADR 机器信任根验签、三维热力表（v2.0.0，支持 `--version`） |
+| `lab-skills`（别名 `skills`） | 微观工程原子技能库与上下文零污染切片引擎（v2.0.0，支持 `--version`，也可 `lab skills <cmd>`） |
+| `rw-mcp`（别名 `reasonweave-mcp`） | MCP 2.0 智能体工程协议服务器：Task Bridge / Skills over MCP / Elicitation / Evidence / Backlog / ToolAnnotations（v2.0.0，也可 `lab mcp <cmd>`） |
 | `adr-init` | 架构决策记录 (ADR) 三档脚手架 |
 
 > **无全局写权限时**：把 `bin` 与 `units/handoffs` 加入 PATH，例如 `export PATH="$HOME/Documents/lab/bin:$HOME/Documents/lab/units/handoffs:$PATH"`；`baton link` 会自愈 `baton` / `handoff` 的 shim 到 `~/.local/bin`。
@@ -151,7 +150,7 @@ baton check       # 交接 / 回执合规自检（exit 0 = 合规）
 rw-mcp inspect    # 检视 18 项 MCP 工具、Tasks、Skills over MCP 与 Elicitation 能力清单
 ```
 
-`baton doctor` 期望输出：`✅ [桩版本一致] ... 桩版本 == 引擎版本 (v2.50.0)`。
+`baton doctor` 期望输出：`✅ [桩指纹一致] ... 🎉 判定结果: 桩指纹一致 (...) · 桩版本 == 引擎版本 (v2.0.0)`。
 仓内还有全量回归自检：`npm test`（Node 内置 test runner，无额外依赖，含全 CLI 物理契约门禁）。
 
 ---
@@ -173,7 +172,7 @@ lab sync-consumers /path/to/parent_dir
 ### 4.1 为什么必须做两件事（手动逐仓升级原理）
 
 1. **重跑 `npm link`**：本轮新增了 `agent-baton`、`lab-orphan`、`spec-guard`、`drift-gate`、`baton-worktree`、`baton-audit-runner`、`lab-skills`、`rw-mcp`、`reasonweave-mcp` 等 bin。全局 bin shim 只在 `npm link` / `npm install -g` 时生成，旧的软链不会凭空多出新命令。
-2. **重跑 `baton install`**：接入桩正文已演进至最新版本（契约 v2.50.0）。旧桩留在 `AGENTS.md` / `CLAUDE.md` / `GEMINI.md` / `README.md` 及全局载体里，`baton link --check` 会判「桩版本漂移」并 **exit 1**，Agent 也会继续按过期工作流行动。
+2. **重跑 `baton install`**：当 `STUB_BODY` 接入桩正文规则变动时（`stub:sha256` 变更），旧桩留在 `AGENTS.md` / `CLAUDE.md` / `GEMINI.md` / `README.md` 及全局载体里会被 `baton link --check` 判「桩内容漂移」并 **exit 1**；若后续只是其余 Unit 小步发版未动桩正文，`stub:sha256` 保持不变，消费方无需重刷。
 
 > 对比 v2.22.0 那次「下游零文件改动」：那轮没动桩正文；**这轮动了，所以逐仓重刷是硬要求**。
 
@@ -191,7 +190,7 @@ npm test                  # 可选：全量回归，确认引擎无损
 
 ```bash
 baton install             # 幂等：刷新项目载体 + 全局载体的接入桩
-baton link --check        # 必须 RC=0，且显示 v2.50.0 桩版本一致
+baton link --check        # 必须 RC=0，且显示 stub:sha256 指纹与 v2.0.0 一致
 baton check               # 本仓交接 / 回执合规自检
 ```
 
@@ -204,7 +203,7 @@ baton check               # 本仓交接 / 回执合规自检
 - **不要覆盖消费方定制模板**：项目里 `review-gate/scan.sh`、`scripts/preflight.sh` 等副本多为项目定制（RULESETS、校准值），只要已用动态指针就**不要用 lab 源模板覆盖**。
 - **`lab migrate --help` 不是只读帮助**，会立即执行单向有损替换；查用法请读 `bin/lab.mjs`，预览只能用 `lab migrate <dir> --dry-run`，且不要在 lab 仓根执行。
 - **字段归一化**：同跨仓数据模型统一为 `needs_change`，引擎对历史 `needs_iggle_change` 透明向下兼容；若消费方有脚本自行解析该字段，需自行核对。
-- **别在 AGENTS.md 正文写死 `契约 vX.Y.Z`**：`baton doctor` 用正则抓载体里第一个 `契约 v<版本>` 与引擎比对；正文残留旧版本号会让升级后误判「桩版本漂移」。版本串只留在标准接入桩内，正文只放动态指针。
+- **接入桩已切换为 `stub:sha256` 内容指纹校验**：不再受 `package.json` 版本递增牵连，但不要手工修改 `<!-- handoff-stub:v2.1 begin --> ... end` 区间内的正文。
 - **行为变化**：写操作全面支持 `--as <lane>` 显式身份；`reject` / `reopen` 享无条件下车通道；`receipt --deliver` 一步直达终态交付；审计工单须带 `--audit-nonce`（用 `baton show <id> --nonce` / `baton nonce <id>` 取令牌）；`baton check <id> --fix` 可修复历史 `needs_change` 漂移。细则以 `$(lab path handoffs)/README.md` 契约为准。
 - **新单元按需接入**：`orphan`、`spec-guard` 的门禁模板属于可选增强，不是升级必做项；接入用 `$(lab path orphan)/README.md`、`$(lab path spec-guard)/README.md` 指针，不复制正文。其中 `orphan v1.3.0` 的 `AGENTS.md`（`<= 12` 行）/ `GEMINI.md`（`<= 6` 行）反假接线路径映射**仅在已有真实业务代码的下游项目仓创建，一般由消费方 Agent 探测本仓真实路径后写入**；全局安装/升级 `lab-agent-toolkit` 或 0 代码空目录无需创建。
 
@@ -229,7 +228,7 @@ lab zspec add-unit <端名>       # 新增工程端
 lab zspec guide                 # 面向 Agent 的 ZSpec 实施规范
 ```
 
-### 5.2 交接中枢 `baton`（别名 `handoff`，v2.50.0）
+### 5.2 交接中枢 `baton`（别名 `handoff`，v2.0.0）
 
 ```bash
 baton status [--for <lane|target> | --as <lane|target>]   # 待办入口（两者等价；加 --active 聚焦活跃）

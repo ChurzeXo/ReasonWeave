@@ -19,6 +19,19 @@ function readSemVer(filePath) {
 
 const PKG = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
 
+const UNIT_VERSION_DIRS = [
+  'adr',
+  'backlog',
+  'handoffs',
+  'mcp-server',
+  'orphan',
+  'preflight',
+  'review-gate',
+  'skills',
+  'spec-guard',
+  'worktree',
+];
+
 const CLI_TARGETS = [
   {
     name: 'reasonweave',
@@ -35,46 +48,56 @@ const CLI_TARGETS = [
   {
     name: 'baton (units/handoffs)',
     binPath: path.join(REPO_ROOT, 'units', 'handoffs', 'handoff.mjs'),
-    expectedVersion: readSemVer(path.join(REPO_ROOT, 'units', 'handoffs', 'VERSION.md')),
-    sourceFile: 'units/handoffs/VERSION.md',
+    expectedVersion: PKG.version,
+    sourceFile: 'package.json (Lockstep SSOT)',
   },
   {
     name: 'lab-orphan (units/orphan)',
     binPath: path.join(REPO_ROOT, 'units', 'orphan', 'bin', 'lab-orphan.mjs'),
-    expectedVersion: readSemVer(path.join(REPO_ROOT, 'units', 'orphan', 'VERSION.md')),
-    sourceFile: 'units/orphan/VERSION.md',
+    expectedVersion: PKG.version,
+    sourceFile: 'package.json (Lockstep SSOT)',
   },
   {
     name: 'spec-guard (units/spec-guard)',
     binPath: path.join(REPO_ROOT, 'units', 'spec-guard', 'bin', 'spec-guard.mjs'),
-    expectedVersion: readSemVer(path.join(REPO_ROOT, 'units', 'spec-guard', 'VERSION.md')),
-    sourceFile: 'units/spec-guard/VERSION.md',
+    expectedVersion: PKG.version,
+    sourceFile: 'package.json (Lockstep SSOT)',
   },
   {
     name: 'baton-worktree (units/worktree)',
     binPath: path.join(REPO_ROOT, 'units', 'worktree', 'worktree.mjs'),
-    expectedVersion: readSemVer(path.join(REPO_ROOT, 'units', 'worktree', 'VERSION.md')),
-    sourceFile: 'units/worktree/VERSION.md',
+    expectedVersion: PKG.version,
+    sourceFile: 'package.json (Lockstep SSOT)',
   },
   {
     name: 'baton-audit-runner (units/review-gate)',
     binPath: path.join(REPO_ROOT, 'units', 'review-gate', 'clean-runner.mjs'),
-    expectedVersion: readSemVer(path.join(REPO_ROOT, 'units', 'review-gate', 'VERSION.md')),
-    sourceFile: 'units/review-gate/VERSION.md',
+    expectedVersion: PKG.version,
+    sourceFile: 'package.json (Lockstep SSOT)',
   },
   {
     name: 'lab-skills (units/skills)',
     binPath: path.join(REPO_ROOT, 'units', 'skills', 'skills.mjs'),
-    expectedVersion: readSemVer(path.join(REPO_ROOT, 'units', 'skills', 'VERSION.md')),
-    sourceFile: 'units/skills/VERSION.md',
+    expectedVersion: PKG.version,
+    sourceFile: 'package.json (Lockstep SSOT)',
   },
   {
     name: 'rw-mcp (units/mcp-server)',
     binPath: path.join(REPO_ROOT, 'units', 'mcp-server', 'mcp-server.mjs'),
-    expectedVersion: readSemVer(path.join(REPO_ROOT, 'units', 'mcp-server', 'VERSION.md')),
-    sourceFile: 'units/mcp-server/VERSION.md',
+    expectedVersion: PKG.version,
+    sourceFile: 'package.json (Lockstep SSOT)',
   },
 ];
+
+describe('全仓 Lockstep 统一版本对齐门禁 (package.json == 全部 Unit VERSION.md)', () => {
+  for (const unit of UNIT_VERSION_DIRS) {
+    it(`units/${unit}/VERSION.md 与根目录 package.json (v${PKG.version}) 严格一致`, () => {
+      const vPath = path.join(REPO_ROOT, 'units', unit, 'VERSION.md');
+      assert.ok(fs.existsSync(vPath), `缺少 units/${unit}/VERSION.md`);
+      assert.equal(readSemVer(vPath), PKG.version);
+    });
+  }
+});
 
 describe('全 CLI 对称契约与版本单一事实源（SSOT）门禁测试', () => {
   for (const target of CLI_TARGETS) {
