@@ -15,7 +15,7 @@
 | **preflight** | **v1.1.0** | 仓库不变量探针（A1~A5 配置化对账防漂移、工程落地指引） |
 | **orphan** | **v1.4.2** | 全局死代码与孤儿资产清道夫（ADR-0009 / ADR-0011 / ADR-0013）：S1–S3 求解器、L1/L2/L3 正交解耦、新增 `check-deps [--strict]` 孤儿依赖求解器与 `scan-secrets [--strict]` 零调用假凭证探针、支持 `--version` / `-v` 动态对齐 |
 | **worktree** | v0.1.1 | 多 Agent 物理工作树隔离调度（动态对齐 `VERSION.md`，支持 `--version`） |
-| **mcp-server / rw-mcp** | **v0.2.1** | ReasonWeave MCP 2.0 智能体工程协议服务器 (ADR-0021 · Tasks / Skills over MCP / Elicitation / Evidence / Backlog 交互门禁与双桥架构) |
+| **mcp-server / rw-mcp** | **v0.2.2** | ReasonWeave MCP 2.0 智能体工程协议服务器 (ADR-0021 · Tasks / Skills over MCP / Elicitation / Evidence / Backlog 交互门禁与双桥架构) |
 | **review-gate** | **v1.2.3** | SAST + 双盲审计独立重跑器（ADR-0011 / ADR-0012 / ADR-0013）：`scan.sh --no-suppress` 穿透扫描、OpenGrep 原生模式对称注入 `engine: "opengrep"` 结构化元数据、Ruff Bandit 诚实降级、macOS bash 3.2 兼容自愈 |
 | **specs / playbook** | — | Spec Kit 活文档模板全集 (`specs/templates/` 01-research 到 05-evidence) 与 RePPIT 五步工程闭环手册 |
 | **adr / backlog** | v1.0.1 / v1.2.0 | 架构决策记录 (ADR-0011 ~ ADR-0014 🔒Frozen)、待办捕获跟踪 (Backlog 12 ~ 15) |
@@ -77,7 +77,7 @@ npm link
 | `lab-orphan` | 死代码与孤儿资产清道夫（v1.4.2，支持 `--version`，也可 `lab orphan <cmd>`） |
 | `spec-guard`（别名 `drift-gate`） | 架构规约与物理接线守卫、ADR 机器信任根验签、三维热力表（v2.2.2，支持 `--version`） |
 | `lab-skills`（别名 `skills`） | 微观工程原子技能库与上下文零污染切片引擎（v0.1.0，支持 `--version`，也可 `lab skills <cmd>`） |
-| `rw-mcp`（别名 `reasonweave-mcp`） | MCP 2.0 智能体工程协议服务器：Task Bridge / Skills over MCP / Elicitation / Evidence / Backlog（v0.2.1，也可 `lab mcp <cmd>`） |
+| `rw-mcp`（别名 `reasonweave-mcp`） | MCP 2.0 智能体工程协议服务器：Task Bridge / Skills over MCP / Elicitation / Evidence / Backlog（v0.2.2，也可 `lab mcp <cmd>`） |
 | `adr-init` | 架构决策记录 (ADR) 三档脚手架 |
 
 > **无全局写权限时**：把 `bin` 与 `units/handoffs` 加入 PATH，例如 `export PATH="$HOME/Documents/lab/bin:$HOME/Documents/lab/units/handoffs:$PATH"`；`baton link` 会自愈 `baton` / `handoff` 的 shim 到 `~/.local/bin`。

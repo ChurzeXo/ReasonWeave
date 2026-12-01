@@ -63,7 +63,7 @@ npm link
 | 🧹 `lab-orphan` | 全局死代码与孤儿资产清道夫、反未接线与反假接线三层治理门禁（S1–S3 求解器、L1/L2/L3 正交解耦、新增 `check-deps [--strict]` 孤儿依赖求解器与 `scan-secrets [--strict]` 零调用假凭证探针，v1.4.2） |
 | 🛡️ `spec-guard` / `drift-gate` | 架构规约与物理接线守卫（P3' 三元映射对账、三维热力表、ADR 机器信任根验签、约定阈值解耦，v2.2.1） |
 | ⚡ `lab-skills` / `skills` | 微观工程原子技能库与分发引擎（TDD、Systematic Debugging、先验后报、需求澄清，上下文零污染切片流水线，v0.1.0） |
-| 🔌 `rw-mcp` / `reasonweave-mcp` | MCP 2.0 智能体工程协议服务器（Dual-Bridge 架构：Task Bridge / Skills over MCP / Elicitation 交互门禁 / Evidence / Backlog 拍板，v0.2.1） |
+| 🔌 `rw-mcp` / `reasonweave-mcp` | MCP 2.0 智能体工程协议服务器（Dual-Bridge 架构：Task Bridge / Skills over MCP / Elicitation 交互门禁 / Evidence / Backlog 拍板，v0.2.2） |
 | 📐 `adr-init` | 架构决策记录 (ADR) 快速引导初始化 |
 
 ---
@@ -150,7 +150,7 @@ baton-audit-runner run <ID> [--auto-receipt] # 在无上下文隔离进程中自
 adr-init <目标目录> <档位: light|standard|frozen> "<项目名>"
 ```
 
-### 6. `rw-mcp` — MCP 2.0 智能体工程协议服务器 (v0.2.1)
+### 6. `rw-mcp` — MCP 2.0 智能体工程协议服务器 (v0.2.2)
 ```bash
 rw-mcp inspect [--cwd <项目路径>]   # 检视已挂载的 18 项 MCP 工具、Tasks 与 Skills 能力
 rw-mcp start [--cwd <项目路径>]     # 启动 stdio MCP 2.0 服务端（等价 lab mcp start）
@@ -171,7 +171,7 @@ rw-mcp start [--cwd <项目路径>]     # 启动 stdio MCP 2.0 服务端（等�
 | **handoffs** | [`units/handoffs/`](units/handoffs/) | 跨仓 / 同仓任务交割中枢（Agent Baton v2.48.0），声明式 Role-Action 权能矩阵与会话-工单互斥粘性锁 (ADR-0019)、Windows 文件锁指数退避自愈与跨平台路径归一化、动态角色权能锚定 Banner、统一会话ID、防跨会话硬门禁、会话身份锁、防角色漂移物理白名单、确定性 FSM 授权、跨客户端角色锚定与状态机归属确定性、宿主后台任务契约与自主续办协议、自主双盲审计分诊协议、避免角色漂移、纯化入站单行裁决提示词、Rule 8 分级 SDD 验收与负向测试先行证明、`--profile readonly` 生产源码写保护物理硬门禁、密码学审计凭据签章、出站防注入提示词、无条件下车、五态状态机与事件唤醒 |
 | **worktree** | [`units/worktree/`](units/worktree/) | 基于 Git Worktree 的物理目录隔离调度引擎，为多 Agent 并发分配独立沙盒并智能共享依赖缓存 |
 | **skills** | [`units/skills/`](units/skills/) | 微观工程原子技能库与分发引擎（v0.1.0，ADR-0015），官方沉淀 TDD、系统化调试、先验后报、需求澄清 4 大原子技能，带 Iron Law 与借口阻断表，提供 `task-brief` 与 `review-package` 零污染切片流水线 |
-| **mcp-server** | [`units/mcp-server/`](units/mcp-server/) | MCP 2.0 智能体工程协议服务器（v0.2.1，ADR-0021 Dual-Bridge 架构：Task Bridge / Skills over MCP / Elicitation 交互门禁 / Evidence 切片 / Backlog 拍板） |
+| **mcp-server** | [`units/mcp-server/`](units/mcp-server/) | MCP 2.0 智能体工程协议服务器（v0.2.2，ADR-0021 Dual-Bridge 架构：Task Bridge / Skills over MCP / Elicitation 交互门禁 / Evidence 切片 / Backlog 拍板） |
 | **specs** | [`specs/`](specs/) | Spec Kit 活文档模板全集（`specs/templates/` 01-research 到 05-evidence），赋能 RePPIT 5 步规约驱动开发闭环 (ADR-0012) |
 | **playbook** | [`units/playbook/`](units/playbook/) | Agent Engineering Framework (AEF) 完整方法论手册与模板库（含第 20/21 章战法手册） |
 
