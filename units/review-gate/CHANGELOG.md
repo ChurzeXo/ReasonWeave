@@ -1,5 +1,8 @@
 # Changelog — review-gate
 
+## v2.0.0 (2026-12-01)
+- **全仓 Lockstep 版本收口**：`clean-runner.mjs` 通过 `bin/version.mjs` 统一读取根目录 `package.json`（`v2.0.0`），`VERSION.md` 同步对齐 `v2.0.0`。
+
 ## v1.2.3 (2026-11-27)
 - **Ruff 降级结果解析与门禁拦截漏洞彻底根治**：重构 `pre-commit` 门禁与 `scan.sh`，支持准确解析 Ruff 输出的 JSON 数组结构并归一化转换为基线比对模型，杜绝因 `dict.get` 在列表上抛错被捕获而静默放行 Python 安全漏洞的问题。
 - **真实暂存区（Git Index Blob）快照扫描**：门禁扫描不再直接读取可能已被修改的工作区物理文件，改为通过 `git show :<staged_path>` 将待提交快照还原至独立沙箱目录进行扫描，彻底解决部分暂存误报或工作区未重新暂存导致的漏洞漏检。
