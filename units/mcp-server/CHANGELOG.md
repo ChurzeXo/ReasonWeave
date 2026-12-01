@@ -2,6 +2,13 @@
 
 All notable changes to this unit will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- `task-bridge.mjs` 新增 `baton_cancel` 与 `baton_archive` MCP 工具，并在 `baton_receipt` / `baton_deliver` 补齐 `force_ticket` 参数（与 CLI `--force-ticket` 对称）；
+- `gate-bridge.mjs` 新增受 Elicitation 门禁保护的 `gate_baton_cancel` 工具，作废成功后同步更新 MCP Task 状态为 `cancelled`；
+- `tests/mcp-server.test.mjs` 更新全量工具清单断言（21 个工具）并新增 `gate_baton_cancel` + `baton_archive` 端到端沙箱回归测试。
+
 ## [2.0.0] - 2026-12-01
 
 ### Changed

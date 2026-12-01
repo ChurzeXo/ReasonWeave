@@ -137,7 +137,75 @@ export function registerGateBridge(server, bridgeOptions = {}) {
     { annotations: TOOL_ANNOTATIONS.WRITE_LOCAL }
   );
 
-  // 3. gate_orphan_clean: 带有 Elicitation 确认的死代码与孤儿资产安全清理 (真实桥接 lab-orphan)
+  // 3. gate_baton_cancel: 带有 Elicitation 确认门禁的工单作废
+  server.registerTool(
+    'gate_baton_cancel',
+    '带有 MCP Elicitation 确认门禁的工单作废操作 (安全废弃不再推进的工单并释放监听/粘性锁)',
+    {
+      type: 'object',
+      required: ['ticket_id', 'reason'],
+      properties: {
+        cwd: CWD_PROP,
+        session_id: SESSION_PROP,
+        ticket_id: { type: 'string', description: '工单编号' },
+        reason: { type: 'string', description: '作废理由（如需求取消、拆单替换）' },
+        confirmed: { type: 'boolean', description: '是否确认作废该工单' },
+        elicitation_id: { type: 'string', description: '已响应的 Elicitation 请求 ID' },
+        as: { type: 'string', description: '发起方身份' },
+        force_session: { type: 'boolean', description: '显式豁免跨会话限制 (--force-session)' },
+        prune_worktree: { type: 'boolean', description: '是否同步回收 worktree' },
+      },
+    },
+    async (args, ctx) => {
+      const cwd = resolveBridgeCwd(args, bridgeOptions);
+      const gate = verifyOrRequestElicitation(ctx.server, args, {
+        title: '工单作废确认 (Baton Cancel)',
+        message: `即将作废工单 [${args.ticket_id}]（转为 cancelled 终态，并释放活跃监听与会话锁）。`,
+        requiredMessage: `[Elicitation 拦截] 作废工单 [${args.ticket_id}] 须由人类确认。请在交互表单中确认（或传 confirmed: true / 已确认的 elicitation_id）。`,
+        formSchema: {
+          type: 'object',
+          properties: {
+            confirmCancel: { type: 'boolean', title: '确认作废工单', default: true },
+            reason: { type: 'string', title: '作废理由', default: args.reason },
+          },
+          required: ['confirmCancel'],
+        },
+      });
+
+      if (!gate.authorized) {
+        return gate.response;
+      }
+
+      const finalReason = gate.data?.reason || args.reason;
+      const batonPath = resolveUnitBinary(cwd, ['units', 'handoffs', 'handoff.mjs'], 'baton');
+      const cliArgs = ['cancel', args.ticket_id, '-n', finalReason];
+      if (args.as) cliArgs.push('--as', args.as);
+      if (args.force_session) cliArgs.push('--force-session');
+      if (args.prune_worktree) cliArgs.push('--prune-worktree');
+
+      const res = execUnitCli(batonPath, cliArgs, { cwd, env: buildBatonEnv(args), timeout: 20000 });
+      if (res.exitCode === 0 && ctx.server) {
+        const existing = ctx.server.getTask(args.ticket_id);
+        ctx.server.setTask(args.ticket_id, {
+          status: 'cancelled',
+          metadata: {
+            ...(existing?.metadata || {}),
+            cancelledAt: new Date().toISOString(),
+            reason: finalReason,
+            cwd,
+          },
+          result: { stdout: res.stdout },
+        });
+      }
+      return {
+        content: [{ type: 'text', text: res.stdout }],
+        isError: res.exitCode !== 0,
+      };
+    },
+    { annotations: TOOL_ANNOTATIONS.WRITE_LOCAL }
+  );
+
+  // 4. gate_orphan_clean: 带有 Elicitation 确认的死代码与孤儿资产安全清理 (真实桥接 lab-orphan)
   server.registerTool(
     'gate_orphan_clean',
     '带有 MCP Elicitation 符号清单勾选门禁的死代码与孤儿资产安全清理 (防止误杀动态反射与线上代码)',

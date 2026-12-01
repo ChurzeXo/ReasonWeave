@@ -92,10 +92,10 @@ units/mcp-server/
 │   │   ├── protocol.mjs          # MCP 协议常量、请求解析与响应编码
 │   │   ├── server.mjs            # StdioServer 实现，支持 Tools / Tasks / Skills / Elicitation
 │   │   └── elicitation-helper.mjs# Elicitation 交互授权核验与闭环辅助
-│   └── bridges/                  # 各 Unit 的工程桥梁 (18 项工具)
+│   └── bridges/                  # 各 Unit 的工程桥梁 (21 项工具)
 │       ├── task-bridge.mjs       # Baton 工单生命周期 ↔ MCP Tools & Tasks 映射
 │       ├── skills-bridge.mjs     # units/skills ↔ Skills over MCP 动态下发
-│       ├── gate-bridge.mjs       # Elicitation 交互门禁 (accept / reject / orphan clean)
+│       ├── gate-bridge.mjs       # Elicitation 交互门禁 (accept / reject / cancel / orphan clean)
 │       ├── evidence-bridge.mjs   # E1 客观证据直传与局部切片检索
 │       └── backlog-bridge.mjs    # docs/backlogs/ 待办捕获与交互式批量拍板
 └── tests/

@@ -475,7 +475,7 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
       assert.equal(lines[0].id, 1);
       assert.equal(lines[0].result.serverInfo.name, 'reasonweave-mcp-server');
       assert.equal(lines[1].id, 2);
-      assert.equal(lines[1].result.tools.length, 18);
+      assert.equal(lines[1].result.tools.length, 21);
     } finally {
       child.stdin.end();
       child.kill();
@@ -668,11 +668,11 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
     }
   });
 
-  it('Test 17: tools/list 为全部 18 个工具暴露准确的 MCP ToolAnnotations (readOnlyHint/destructiveHint)', async () => {
+  it('Test 17: tools/list 为全部 21 个工具暴露准确的 MCP ToolAnnotations (readOnlyHint/destructiveHint)', async () => {
     const server = createReasonWeaveMcpServer({ version: '0.2.4' });
     const listResp = await server.handleMessage({ jsonrpc: '2.0', id: 201, method: 'tools/list' });
     const tools = listResp.result.tools;
-    assert.equal(tools.length, 18);
+    assert.equal(tools.length, 21);
 
     const byName = new Map(tools.map((t) => [t.name, t]));
     const expectedReadOnly = [
@@ -696,5 +696,87 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
     assert.equal(byName.get('gate_orphan_clean')?.annotations?.destructiveHint, true);
     assert.equal(byName.get('baton_new')?.annotations?.readOnlyHint, false);
     assert.equal(byName.get('baton_new')?.annotations?.destructiveHint, false);
+    assert.equal(byName.get('baton_cancel')?.annotations?.readOnlyHint, false);
+    assert.equal(byName.get('baton_archive')?.annotations?.readOnlyHint, false);
+    assert.equal(byName.get('gate_baton_cancel')?.annotations?.readOnlyHint, false);
+  });
+
+  it('Test 18: Gate & Task Bridge 联动 gate_baton_cancel 与 baton_archive 全流程可用', async () => {
+    const sandbox = createSandbox();
+    const sessionId = 'mcp-cancel-arch-0001';
+    try {
+      const server = createReasonWeaveMcpServer({ cwd: sandbox.dir });
+
+      const newResp = await server.handleMessage({
+        jsonrpc: '2.0',
+        id: 210,
+        method: 'tools/call',
+        params: {
+          name: 'baton_new',
+          arguments: {
+            cwd: sandbox.dir,
+            session_id: sessionId,
+            from_lane: 'arch',
+            to_lane: 'impl',
+            type: 'task',
+            title: '测试MCP作废与归档',
+          },
+        },
+      });
+      assert.equal(newResp.result.isError, false);
+      const match = newResp.result.content[0].text.match(/(?:Created Intra-Repo Baton|已创建仓内交接)\s+([A-Za-z0-9_.-]+)/);
+      assert.ok(match, `应提取到工单 ID: ${newResp.result.content[0].text}`);
+      const ticketId = match[1];
+
+      // 1. gate_baton_cancel 未确认 -> 触发 ELICITATION_REQUIRED
+      const gateBlocked = await server.handleMessage({
+        jsonrpc: '2.0',
+        id: 211,
+        method: 'tools/call',
+        params: {
+          name: 'gate_baton_cancel',
+          arguments: { cwd: sandbox.dir, session_id: sessionId, ticket_id: ticketId, reason: '需求已取消' },
+        },
+      });
+      const gateBody = JSON.parse(gateBlocked.result.content[0].text);
+      assert.equal(gateBody.status, 'ELICITATION_REQUIRED');
+
+      // 2. 确认后作废 -> 转为 cancelled 且同步 MCP Task 状态
+      const cancelOk = await server.handleMessage({
+        jsonrpc: '2.0',
+        id: 212,
+        method: 'tools/call',
+        params: {
+          name: 'gate_baton_cancel',
+          arguments: {
+            cwd: sandbox.dir,
+            session_id: sessionId,
+            ticket_id: ticketId,
+            reason: '需求已取消',
+            as: 'arch',
+            confirmed: true,
+          },
+        },
+      });
+      assert.equal(cancelOk.result.isError, false, cancelOk.result.content[0].text);
+      assert.match(cancelOk.result.content[0].text, /cancelled/);
+      assert.equal(server.getTask(ticketId)?.status, 'cancelled');
+
+      // 3. baton_archive 物理归档
+      const archOk = await server.handleMessage({
+        jsonrpc: '2.0',
+        id: 213,
+        method: 'tools/call',
+        params: {
+          name: 'baton_archive',
+          arguments: { cwd: sandbox.dir, session_id: sessionId, ticket_id: ticketId, reason: '定期收纳', as: 'arch' },
+        },
+      });
+      assert.equal(archOk.result.isError, false, archOk.result.content[0].text);
+      assert.match(archOk.result.content[0].text, /archived/);
+      assert.equal(fs.existsSync(path.join(sandbox.dir, '.handoffs', 'handoffs', `${ticketId}.md`)), false);
+    } finally {
+      sandbox.cleanup();
+    }
   });
 });

@@ -228,6 +228,7 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
         deliver: { type: 'boolean', description: '一步完成登记并交付 (直接翻转为 delivered)' },
         as: { type: 'string', description: '声明回执身份 (如 impl, audit)' },
         force_session: { type: 'boolean', description: '显式豁免跨会话限制 (--force-session)' },
+        force_ticket: { type: 'boolean', description: '显式豁免同会话跨工单粘性锁 (--force-ticket)' },
       },
     },
     async (args, ctx) => {
@@ -243,6 +244,7 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
       if (args.deliver) cliArgs.push('--deliver');
       if (args.as) cliArgs.push('--as', args.as);
       if (args.force_session) cliArgs.push('--force-session');
+      if (args.force_ticket) cliArgs.push('--force-ticket');
 
       const res = runBatonCli(cliArgs, { cwd, env: buildBatonEnv(args) });
       if (args.deliver && res.exitCode === 0 && ctx.server) {
@@ -283,6 +285,7 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
         auto_nonce: { type: 'boolean', description: '同工作区审计授权下自动绑定最新 Audit Nonce (--auto-nonce)' },
         as: { type: 'string', description: '声明交付角色' },
         force_session: { type: 'boolean', description: '显式豁免跨会话限制 (--force-session)' },
+        force_ticket: { type: 'boolean', description: '显式豁免同会话跨工单粘性锁 (--force-ticket)' },
       },
     },
     async (args, ctx) => {
@@ -295,6 +298,7 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
       if (args.auto_nonce) cliArgs.push('--auto-nonce');
       if (args.as) cliArgs.push('--as', args.as);
       if (args.force_session) cliArgs.push('--force-session');
+      if (args.force_ticket) cliArgs.push('--force-ticket');
 
       const res = runBatonCli(cliArgs, { cwd, env: buildBatonEnv(args) });
 
@@ -405,7 +409,89 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
     { annotations: TOOL_ANNOTATIONS.WRITE_LOCAL }
   );
 
-  // 9. baton_check
+  // 9. baton_cancel
+  server.registerTool(
+    'baton_cancel',
+    '作废不再推进或已被取代的工单至 cancelled 终态，同时清理监听与粘性锁 (Baton Cancel)',
+    {
+      type: 'object',
+      required: ['ticket_id', 'reason'],
+      properties: {
+        cwd: CWD_PROP,
+        session_id: SESSION_PROP,
+        ticket_id: { type: 'string', description: '工单编号' },
+        reason: { type: 'string', description: '作废/废弃理由（如需求取消、拆分替代）' },
+        as: { type: 'string', description: '声明发起方身份' },
+        force_session: { type: 'boolean', description: '显式豁免跨会话限制 (--force-session)' },
+        prune_worktree: { type: 'boolean', description: '若关联 worktree，是否一并清理隔离工作树' },
+      },
+    },
+    async (args, ctx) => {
+      const cwd = resolveBridgeCwd(args, bridgeOptions);
+      const cliArgs = ['cancel', args.ticket_id, '-n', args.reason];
+      if (args.as) cliArgs.push('--as', args.as);
+      if (args.force_session) cliArgs.push('--force-session');
+      if (args.prune_worktree) cliArgs.push('--prune-worktree');
+
+      const res = runBatonCli(cliArgs, { cwd, env: buildBatonEnv(args) });
+      if (res.exitCode === 0 && ctx.server) {
+        const existing = ctx.server.getTask(args.ticket_id);
+        ctx.server.setTask(args.ticket_id, {
+          status: 'cancelled',
+          metadata: {
+            ...(existing?.metadata || {}),
+            cancelledAt: new Date().toISOString(),
+            reason: args.reason,
+            cwd,
+          },
+          result: { stdout: res.stdout },
+        });
+      }
+      return {
+        content: [{ type: 'text', text: res.stdout }],
+        isError: res.exitCode !== 0,
+      };
+    },
+    { annotations: TOOL_ANNOTATIONS.WRITE_LOCAL }
+  );
+
+  // 10. baton_archive
+  server.registerTool(
+    'baton_archive',
+    '将终态工单（closed / cancelled）连同回执迁入 archive/YYYY-MM/ 冷归档目录 (Baton Archive)',
+    {
+      type: 'object',
+      properties: {
+        cwd: CWD_PROP,
+        session_id: SESSION_PROP,
+        ticket_id: { type: 'string', description: '指定归档的单个工单编号（与 older_than 二选一）' },
+        older_than: { type: 'string', description: '批量归档阈值，如 7d / 30d / 24h' },
+        status: { type: 'string', description: '批量归档筛选的终态集合，默认 closed,cancelled' },
+        reason: { type: 'string', description: '归档备注说明' },
+        dry_run: { type: 'boolean', description: '仅模拟演练不迁移文件' },
+        as: { type: 'string', description: '声明发起方身份' },
+      },
+    },
+    async (args) => {
+      const cwd = resolveBridgeCwd(args, bridgeOptions);
+      const cliArgs = ['archive'];
+      if (args.ticket_id) cliArgs.push(args.ticket_id);
+      if (args.older_than !== undefined && args.older_than !== '') cliArgs.push('--older-than', String(args.older_than));
+      if (args.status) cliArgs.push('--status', args.status);
+      if (args.reason) cliArgs.push('-n', args.reason);
+      if (args.dry_run) cliArgs.push('--dry-run');
+      if (args.as) cliArgs.push('--as', args.as);
+
+      const res = runBatonCli(cliArgs, { cwd, env: buildBatonEnv(args) });
+      return {
+        content: [{ type: 'text', text: res.stdout }],
+        isError: res.exitCode !== 0,
+      };
+    },
+    { annotations: TOOL_ANNOTATIONS.WRITE_LOCAL }
+  );
+
+  // 11. baton_check
   server.registerTool(
     'baton_check',
     '体检工单不变量与状态机强一致性，支持自动修复数据漂移 (Baton Check)',
