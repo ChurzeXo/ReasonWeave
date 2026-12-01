@@ -51,6 +51,11 @@ function isReviewerLane(lane) {
   return Boolean(lane && REVIEWER_LANES.has(String(lane).toLowerCase().trim()));
 }
 
+const TERMINAL_STATUSES = new Set(['closed', 'cancelled', 'archived']);
+function isTerminalStatus(status) {
+  return TERMINAL_STATUSES.has(String(status || '').toLowerCase().trim());
+}
+
 // ── 审计日志流水追溯（支持精准回退驳回方归属 · ADR-0008）──────────────────────────
 const journalEventsMap = (() => {
   const map = new Map();
@@ -476,7 +481,7 @@ function getReceiptMtime(id) {
 const SEVEN_DAYS_MS = 7 * 24 * 3600 * 1000;
 
 function isTicketActive(r) {
-  if (r.status === 'closed') return false;
+  if (isTerminalStatus(r.status)) return false;
   let lastAct = 0;
   if (r.created) {
     const t = new Date(r.created).getTime();
@@ -595,17 +600,17 @@ for (const r of rows) {
   if (isReceivedIdle(r)) {
     warnings.push(`[空转告警] 交接 ${r.id} 处于 received 状态超过 10 分钟且未 deliver（发起方监听无法唤醒，请尽快运行 baton deliver ${r.id} 确认交付）`);
   }
-  if (r.to_lane === 'audit' && !r.audit_nonce && r.status !== 'closed') {
+  if (r.to_lane === 'audit' && !r.audit_nonce && !isTerminalStatus(r.status)) {
     warnings.push(isZh
       ? `工单 ${r.id}（to_lane=audit）缺少 Audit Nonce，可运行 baton nonce ${r.id} --reissue 补发`
       : `Ticket ${r.id} (to_lane=audit) missing Audit Nonce, run baton nonce ${r.id} --reissue`);
   }
 }
 
-const open = rows.filter(r => r.status !== 'closed');
+const open = rows.filter(r => !isTerminalStatus(r.status));
 const byStatus = {};
 for (const r of open) (byStatus[r.status] = byStatus[r.status] || []).push(r);
-const receiptButStale = open.filter(r => r.hasReceipt && r.status !== 'received' && r.status !== 'delivered' && r.status !== 'closed' && !r.rejected_at);
+const receiptButStale = open.filter(r => r.hasReceipt && r.status !== 'received' && r.status !== 'delivered' && !isTerminalStatus(r.status) && !r.rejected_at);
 
 // ── 下一步导航 ──
 // 状态名中文化 + 每项给出「谁该做什么」，消除「看到状态名却不知下一步」的记忆负担。
@@ -615,11 +620,11 @@ const receiptButStale = open.filter(r => r.hasReceipt && r.status !== 'received'
 
 const STATUS_LABEL = isZh
   ? (MODE === 'intra-repo'
-      ? { draft: '待执行', forwarded: '待执行', received: '已写回执', delivered: '已交付（待验收）', closed: '已闭环' }
-      : { draft: '待转递', forwarded: '已转递', received: '已写回执', delivered: '已交付（待验收）', closed: '已闭环' })
+      ? { draft: '待执行', forwarded: '待执行', received: '已写回执', delivered: '已交付（待验收）', closed: '已闭环', cancelled: '已作废', archived: '已归档' }
+      : { draft: '待转递', forwarded: '已转递', received: '已写回执', delivered: '已交付（待验收）', closed: '已闭环', cancelled: '已作废', archived: '已归档' })
   : (MODE === 'intra-repo'
-      ? { draft: 'Pending Execution', forwarded: 'Pending Execution', received: 'Receipt Drafted', delivered: 'Delivered (Pending Acceptance)', closed: 'Closed' }
-      : { draft: 'Draft', forwarded: 'Forwarded', received: 'Receipt Drafted', delivered: 'Delivered (Pending Acceptance)', closed: 'Closed' });
+      ? { draft: 'Pending Execution', forwarded: 'Pending Execution', received: 'Receipt Drafted', delivered: 'Delivered (Pending Acceptance)', closed: 'Closed', cancelled: 'Cancelled', archived: 'Archived' }
+      : { draft: 'Draft', forwarded: 'Forwarded', received: 'Receipt Drafted', delivered: 'Delivered (Pending Acceptance)', closed: 'Closed', cancelled: 'Cancelled', archived: 'Archived' });
 
 // 只引导固定命令（/inbox、/sync），不带 <ID> 的 /handoff 子命令——带 ID 命令用户记不住。
 function nextStep(r) {
@@ -645,8 +650,8 @@ function nextStep(r) {
         ? `已交付（等发起方【${fromLane}】实测验收：baton show ${r.id} 验证后 close 或 reject）`
         : `Delivered (awaiting initiator [${fromLane}] verification: baton show ${r.id} then close/reject)`;
     }
-    if (r.status === 'closed') {
-      return isZh ? `lane=${lane} · 已闭环` : `lane=${lane} · Closed`;
+    if (r.status === 'closed' || r.status === 'cancelled' || r.status === 'archived') {
+      return isZh ? `lane=${lane} · ${STATUS_LABEL[r.status] || r.status}` : `lane=${lane} · ${STATUS_LABEL[r.status] || r.status}`;
     }
     if (r.rejected_at && (r.status === 'forwarded' || r.status === 'draft')) {
       return isZh
@@ -686,7 +691,7 @@ function nextStep(r) {
 // 「是否落到我手上」的可靠判据只有两条：① target === 当前工作区；② 用户直接给了文档
 // 或它出现在本命令的输出里。**不要用 draft/forwarded 判断该不该开工。**
 function isPendingFor(_target, status) {
-  if (status === 'closed' || status === 'received' || status === 'delivered') return false;
+  if (isTerminalStatus(status) || status === 'received' || status === 'delivered') return false;
   if (status === 'draft' || status === 'forwarded') return true;
   return false;
 }
@@ -773,7 +778,7 @@ if (FOR) {
     }
     return r.target === FOR;
   };
-  const mineAll = rows.filter(r => laneMatch(r) && r.status !== 'closed');
+  const mineAll = rows.filter(r => laneMatch(r) && !isTerminalStatus(r.status));
   const mine = ACTIVE_ONLY ? mineAll.filter(isTicketActive) : mineAll;
   if (JSON_MODE) {
     if (JSON_V2) {
@@ -783,10 +788,12 @@ if (FOR) {
         path: r.file,
       }));
       const closedForTarget = rows.filter(r => laneMatch(r) && r.status === 'closed').length;
+      const cancelledForTarget = rows.filter(r => laneMatch(r) && r.status === 'cancelled').length;
       const counts = {
         pending: pending.length,
         received: mine.filter(r => r.status === 'received').length,
         closed: closedForTarget,
+        cancelled: cancelledForTarget,
         draft: mine.filter(r => r.status === 'draft').length,
       };
       console.log(JSON.stringify({ target: FOR, pending, counts }, null, 2));
@@ -810,14 +817,14 @@ if (FOR) {
   const rejectedByMe = (MODE === 'intra-repo')
     ? rows.filter(r => {
         const eff = getEffectiveRejection(r);
-        return eff.is_rejected && eff.rejected_by === FOR && r.status !== 'closed' && (r.status === 'forwarded' || r.status === 'draft');
+        return eff.is_rejected && eff.rejected_by === FOR && !isTerminalStatus(r.status) && (r.status === 'forwarded' || r.status === 'draft');
       })
     : [];
   const rejectedToMe = (MODE === 'intra-repo')
     ? rows.filter(r => {
         const eff = getEffectiveRejection(r);
         const targetFrom = r.from_lane || 'impl';
-        return eff.is_rejected && eff.rejected_by !== FOR && targetFrom === FOR && r.status !== 'closed' && (r.status === 'forwarded' || r.status === 'draft');
+        return eff.is_rejected && eff.rejected_by !== FOR && targetFrom === FOR && !isTerminalStatus(r.status) && (r.status === 'forwarded' || r.status === 'draft');
       })
     : [];
   const sessionTagZh = ONLY_CURRENT ? ` · 本会话过滤 (${currentSessionId.slice(0, 8)})` : '';

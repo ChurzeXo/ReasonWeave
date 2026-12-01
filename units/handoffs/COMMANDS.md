@@ -7,12 +7,14 @@
 
 ## 1. Lifecycle Overview
 
-The Baton lifecycle strictly advances through 5 deterministic states:
+The Baton lifecycle strictly advances through deterministic states (including explicit `cancelled` and `archived` terminal states):
 
 ```
 [draft] ──(baton forward)──> [forwarded] ──(baton receipt)──> [received] ──(baton deliver)──> [delivered] ──(baton accept)──> [closed]
-                                 │                                                                  │
-                                 └──(0-token wait)──────────────────────────────────────────────────┴──(baton reject)──> [forwarded]
+   │                              │                                                                  │                            │
+   └──(baton cancel)──────────────┴──(0-token wait)──────────────────────────────────────────────────┴──(baton reject)──> [forwarded]
+                                  │                                                                                               │
+                                  └──(baton cancel)──> [cancelled] ──(baton archive)─────────────────────────────────────────> [archived]
 ```
 *(Tip: `baton receipt <id> --deliver` advances directly from `forwarded` to `delivered` in a single step).*
 
@@ -148,6 +150,19 @@ baton accept <id> -n "<acceptance summary>" [--legacy-exempt]
 Reject the receipt or audit findings due to failed tests or unmet criteria, returning the ticket to `forwarded` for remediation. Executable by the ticket initiator or by the auditor (`to_lane=audit`).
 ```bash
 baton reject <id> -n "<rejection reason>" [--by <lane>]
+```
+
+### `baton cancel`
+Explicitly cancel an obsolete, superseded, or abandoned ticket before completion (`draft`/`forwarded`/`received`/`delivered` → `cancelled`). Cleans watch/debt registries and releases session affinity locks.
+```bash
+baton cancel <id> -n "<cancellation reason>" [--as <lane>] [--prune-worktree]
+```
+
+### `baton archive`
+Move terminal tickets (`closed` or `cancelled`) along with their receipts into `.handoffs/archive/YYYY-MM/` to keep the active board clean while preserving read-only inspection via `baton show <id>`.
+```bash
+baton archive <id...> [-n "<note>"] [--dry-run]
+baton archive --older-than 7d [--status closed,cancelled] [--dry-run]
 ```
 
 ### `baton nonce`

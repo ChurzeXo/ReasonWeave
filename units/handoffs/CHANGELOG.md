@@ -6,6 +6,15 @@
 
 ---
 
+> **v2.0.2 草案 / 未发版（2026-12-01 · 工单作废 `cancel` / 物理归档 `archive` 生命周期 + 接收方终态自动解绑 · 未动 STUB_BODY，消费方无需重刷接入桩）**：
+> 1. **新增显式终态 `cancelled` 与 `archived`（`TERMINAL_STATUSES = {'closed', 'cancelled', 'archived'}`）**：
+>    - 新增 `baton cancel <id> -n "<作废理由>" [--as <lane>] [--prune-worktree]`（仅发起方 `from_lane` 在 `ROLE_ACTION_MATRIX.initiator` 权限内可触发）：记录 `## 作废记录（Cancelled）`、`cancelled_at`/`cancelled_by`/`cancel_reason` 与状态流水，清理 `.watch/<id>.json`、`unwatched-debt` 与会话粘性锁，并即时唤醒正在 `baton wait` 监听的进程退出（Exit 0）；误作废可通过 `baton reopen <id> -n "<理由>"` 恢复；
+>    - 新增 `baton archive [<id...>] [--older-than <dur>] [--status closed,cancelled] [-n "<说明>"] [--dry-run]`：将终态工单及回执原地迁入 `.handoffs/archive/<YYYY-MM>/{handoffs,receipts}/`，保留 `baton show <id>` 只读回查能力；
+>    - `handoff-status.mjs`、`cmdCheckCross`/`cmdCheckIntra`、`cmdForward`/`cmdReceipt`/`cmdDeliver`/`cmdAccept`/`cmdReject`/`cmdDrift` 全面对齐三终态隔离。
+> 2. **接收方陈旧粘性锁终态自动释放（Terminal Auto-Unbind in `assertTicketAffinity` / `bindSessionTicket`）**：
+>    - 解决 `cmdAccept` 仅清空发起方会话锁、导致同一接收方会话在上一单已 `closed`/`cancelled`/`archived` 后承接下一单仍误触 `CROSS_TICKET_CONTAMINATION_BLOCKED` 的不对称僵局；
+>    - 保留活跃工单（`draft`/`forwarded`/`received`/`delivered`）防串单硬拦截，并在报错提示中给出 `baton cancel` 指引。
+
 > **v2.0.0 里程碑（2026-12-01 · 全仓 Lockstep 版本统一 + 接入桩 `stub:sha256` 内容指纹解耦 · 动 STUB_BODY ⇒ 各载体须重跑 baton install）**：① 收口 `handoffs` 至全仓统一版本基线 `v2.0.0`（SSOT 为根目录 `package.json`，通过 `bin/version.mjs` 解析，`VERSION.md` 同步对齐 `v2.0.0`）；② 移除 `STUB_BODY` 首行的动态 `v${BATON_VERSION}` 字符串，升级 `baton doctor` / `baton link --check` 与 `baton link` 为基于 `inspectStubDrift` 的 `stub:sha256` 内容指纹校验，兼顾遗留无标记 `契约 vX.Y.Z` 兼容；从此后续纯外围模块发版不再引发消费方接入桩无谓漂移告警。
 
 > **v2.50.0 里程碑（2026-12-01 · 接入桩升级为 MCP 双桥优先策略 · 动 STUB_BODY ⇒ 各载体须重跑 baton install）**：实测显示将 MCP 标为“可选”且在工作流步骤只写 CLI 命令时，消费方 Agent 仍会惯性走 CLI；本版本在中英文接入桩的守卫条目、入站工作流（查待办/读工单/交付/退回/自检）与出站工作流（建单/会话恢复）中显式将已挂载 `reasonweave` MCP 工具设为**第一优先路径**（显式传 `cwd` 与 `session_id`），CLI 仅保留作为无 MCP 兜底及宿主后台长监听通道（`baton forward <id> --wait`）。
