@@ -41,7 +41,7 @@ function extractTicketId(str) {
   if (m0) return m0[1];
   const m1 = str.match(/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:-\d{2})?)/i);
   if (m1) return m1[1];
-  const m2 = str.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/i);
+  const m2 = str.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/i);
   if (m2) return m2[1];
   return null;
 }
@@ -195,8 +195,9 @@ describe('Baton ADR-0019: 声明式 Role-Action 权能矩阵与会话-工单互�
     });
     assert.equal(r2Deliver.status, 0);
 
-    // 5. 校验回执中固化了驳回与整改记录
-    const rPath = path.join(tmpDir, '.handoffs', 'receipts', `${id}-resp.md`);
+    // 5. 校验回执已演进至 -R2-resp.md 并固化了驳回与整改记录
+    const evolvedId = `${id.replace(/-R\d+$/i, '')}-R2`;
+    const rPath = path.join(tmpDir, '.handoffs', 'receipts', `${evolvedId}-resp.md`);
     const rContent = fs.readFileSync(rPath, 'utf8');
     assert.match(rContent, /第2轮整改完成/);
     assert.match(rContent, /单测有边缘用例未覆盖/);

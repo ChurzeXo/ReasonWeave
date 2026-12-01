@@ -219,7 +219,7 @@ if (FOR && MODE === 'intra-repo') {
 const _TARGET_ALT = [...VALID_TARGETS].map(t => t.toUpperCase()).join('|');
 const ID_RE = MODE === 'intra-repo'
   ? /^(?!README)(?!.*-resp$)([A-Za-z0-9_-]+)$/i
-  : new RegExp(`^(${_TARGET_ALT})-\\d{8}-(?:(?:\\d{2}-(?:bug|feature|breaking|question))|(?:\\d{4,6}(?:-\\d{2})?))$`);
+  : new RegExp(`^(?:(?:${_TARGET_ALT})-\\d{8}-(?:(?:\\d{2}-(?:bug|feature|breaking|question))|(?:\\d{4,6}(?:-\\d{2})?))|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:-\\d{2})?)(?:-R\\d+)?$`, 'i');
 
 function parseFM(content) {
   if (!content) return null;

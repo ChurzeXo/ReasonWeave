@@ -44,7 +44,7 @@ function extractTicketId(str) {
   if (m0) return m0[1];
   const m1 = str.match(/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:-\d{2})?)/i);
   if (m1) return m1[1];
-  const m2 = str.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/i);
+  const m2 = str.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/i);
   if (m2) return m2[1];
   const m3 = str.match(/(session-[A-Za-z0-9_-]+)/i);
   if (m3) return m3[1];

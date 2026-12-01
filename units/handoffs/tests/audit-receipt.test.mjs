@@ -42,11 +42,11 @@ function extractTicketId(str) {
   if (!str) return null;
   const m0 = str.match(/(?:Created Intra-Repo Baton|已创建仓内交接)\s+([A-Za-z0-9_-]+)/);
   if (m0) return m0[1];
-  const m1 = str.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/);
+  const m1 = str.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/);
   if (m1) return m1[1];
-  const m2 = str.match(/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:-\d{2})?)/i);
+  const m2 = str.match(/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:-\d{2})?(?:-R\d+)?)/i);
   if (m2) return m2[1];
-  const m3 = str.match(/(session-[A-Za-z0-9_-]+)/i);
+  const m3 = str.match(/(session-[A-Za-z0-9_-]+?(?:-R\d+)?)(?=[\s\]'")\r\n]|$)/i);
   if (m3) return m3[1];
   return null;
 }
@@ -118,7 +118,7 @@ describe('Agent Baton: Audit Receipt & Nonce Lifecycle Test Suite', () => {
   it('1. 派发 audit 工单自动生成 Audit Nonce，show 与 status --for audit 可见', () => {
     const res = runBaton(tmpDir, 'new audit task "审计 Redmi 12C 驱动" --from impl');
     assert.equal(res.status, 0, `new should succeed: ${res.stderr}\n${res.stdout}`);
-    const match = res.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/);
+    const match = res.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/);
     assert.ok(match, '应匹配到工单 ID');
     const id = match[1];
 
@@ -141,9 +141,9 @@ describe('Agent Baton: Audit Receipt & Nonce Lifecycle Test Suite', () => {
 
   it('2. to_lane=audit 提交回执强制核验 Nonce：缺 Nonce、伪造 Nonce 或跨工单 Nonce 均硬拒', () => {
     const res1 = runBaton(tmpDir, 'new audit task "任务 1" --from impl');
-    const id1 = res1.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/)[1];
+    const id1 = res1.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/)[1];
     const res2 = runBaton(tmpDir, 'new audit task "任务 2" --from impl');
-    const id2 = res2.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/)[1];
+    const id2 = res2.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/)[1];
 
     const nonce1 = runBaton(tmpDir, `show ${id1} --nonce`).stdout.trim();
     const nonce2 = runBaton(tmpDir, `show ${id2} --nonce`).stdout.trim();
@@ -170,7 +170,7 @@ describe('Agent Baton: Audit Receipt & Nonce Lifecycle Test Suite', () => {
 
   it('3. INCOMPLETE / NO-GO 审计回执状态一致性与防抢跑交付拦截', () => {
     const res = runBaton(tmpDir, 'new audit task "真机验收" --from impl');
-    const id = res.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/)[1];
+    const id = res.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/)[1];
     const nonce = runBaton(tmpDir, `show ${id} --nonce`).stdout.trim();
 
     // 提交受阻回执（INCOMPLETE / NO-GO，缺失真机条件）
@@ -216,7 +216,7 @@ describe('Agent Baton: Audit Receipt & Nonce Lifecycle Test Suite', () => {
 
   it('4. 审计方（to_lane=audit）可直接对 forwarded 工单执行 reject 打回整改并轮转 Nonce', () => {
     const res = runBaton(tmpDir, 'new audit task "待整改任务" --from impl');
-    const id = res.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/)[1];
+    const id = res.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/)[1];
     const initialNonce = runBaton(tmpDir, `show ${id} --nonce`).stdout.trim();
 
     // 先转递工单，使其确定处于 forwarded 状态
@@ -266,7 +266,7 @@ describe('Agent Baton: Audit Receipt & Nonce Lifecycle Test Suite', () => {
 
   it('5. baton check <id> 单工单定向校验与 --fix 历史漂移自愈', () => {
     const res = runBaton(tmpDir, 'new audit task "定向校验与修复" --from impl');
-    const id = res.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/)[1];
+    const id = res.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/)[1];
     const nonce = runBaton(tmpDir, `show ${id} --nonce`).stdout.trim();
 
     // 先写一份正常回执
@@ -305,7 +305,7 @@ describe('Agent Baton: Audit Receipt & Nonce Lifecycle Test Suite', () => {
 
   it('6. Double-Blind (物理双盲) Fail-Closed 门禁与思维链脱敏验证', () => {
     const res = runBaton(tmpDir, 'new audit task "双盲脱敏测试" --from impl');
-    const id = res.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/)[1];
+    const id = res.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/)[1];
     const ticketPath = path.join(tmpDir, '.handoffs', 'handoffs', `${id}.md`);
 
     // 1. 无验收判据时运行 forward --blind，必须 Fail-Closed 报错退出
@@ -369,7 +369,7 @@ status: draft
 
   it('7. 普通实现执行方（impl 等）越权 reject 必须被严格拦截', () => {
     const res = runBaton(tmpDir, 'new impl task "实现功能模块" --from audit');
-    const id = res.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/)[1];
+    const id = res.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/)[1];
 
     // 普通执行方（impl）尝试对发给自己的工单执行 reject
     const illegalReject = runBaton(tmpDir, `reject ${id} -n "我不做，打回" --by impl`, { HANDOFF_LANE: '' });
@@ -379,7 +379,7 @@ status: draft
 
   it('8. Audit Nonce 缺失诊断与受控重签 (baton nonce <id> 与 baton show <id> --nonce)', () => {
     const res = runBaton(tmpDir, 'new audit task "测试 Nonce 完整生命周期" --from impl');
-    const id = res.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/)[1];
+    const id = res.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/)[1];
     const ticketPath = path.join(tmpDir, '.handoffs', 'handoffs', `${id}.md`);
 
     // 人为模拟工单缺少 audit_nonce
@@ -409,7 +409,7 @@ status: draft
 
     // 针对非 audit 工单调用 baton nonce 必须拦截
     const implRes = runBaton(tmpDir, 'new impl task "普通任务" --from audit');
-    const implId = implRes.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/)[1];
+    const implId = implRes.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/)[1];
     const illegalNonce = runBaton(tmpDir, `nonce ${implId}`);
     assert.notEqual(illegalNonce.status, 0);
     assert.match(illegalNonce.stderr, /非审计工单/);
@@ -417,7 +417,7 @@ status: draft
 
   it('9. baton check --fix 自动补发缺失的 Audit Nonce', () => {
     const res = runBaton(tmpDir, 'new audit task "测试 check --fix 补发 Nonce" --from impl');
-    const id = res.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/)[1];
+    const id = res.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/)[1];
     const ticketPath = path.join(tmpDir, '.handoffs', 'handoffs', `${id}.md`);
 
     // 人为抹除 audit_nonce
@@ -437,7 +437,7 @@ status: draft
 
   it('10. [Phase 1] 审计防伪门禁解耦：受阻/NO-GO草稿回执豁免 Nonce 登记，但交付闸门严格拦截', () => {
     const res = runBaton(tmpDir, 'new audit task "测试受阻草稿回执豁免 Nonce" --from impl');
-    const id = res.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/)[1];
+    const id = res.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/)[1];
 
     // 登记未通过/受阻回执（不带 --audit-nonce 且未带 --deliver）
     const draftRes = runBaton(tmpDir, `receipt ${id} -n "## 状态 / 结论\\n- **结论**：INCOMPLETE / NO-GO\\n- **说明**：硬件环境缺失暂不交付" --evidence-note "环境缺失"`);
@@ -457,7 +457,7 @@ status: draft
 
   it('11. [Phase 1] 无条件安全下车通道：reject 与 reopen 永远豁免状态快照门禁', () => {
     const res = runBaton(tmpDir, 'new audit task "测试下车通道豁免" --from impl');
-    const id = res.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/)[1];
+    const id = res.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/)[1];
 
     // 显式开启 HANDOFF_STATUS_GATE=on，模拟未看 status 视图的全新冷启动环境
     const rejectRes = runBaton(tmpDir, `reject ${id} -n "发现重大缺陷立即打回" --by audit`, {
@@ -469,7 +469,7 @@ status: draft
 
   it('12. [Phase 1] 发起方（from_lane）可主动驳回/撤回已派发工单，严禁静默跳过', () => {
     const res = runBaton(tmpDir, 'new impl task "实现某模块" --from audit');
-    const id = res.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/)[1];
+    const id = res.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/)[1];
 
     // 发起方（audit）主动打回已转递给 impl 的工单
     const fromReject = runBaton(tmpDir, `reject ${id} -n "需求变更有重大调整，撤回重新规划" --by audit`);
@@ -484,7 +484,7 @@ status: draft
   it('13. [Phase 2] --as <lane> 显式身份：脱离 HANDOFF_LANE 环境变量完成回执、交付与闭环', () => {
     // 创建一个 from=audit, to=impl 的工单
     const res = runBaton(tmpDir, 'new impl task "实现数据解析器" --from audit');
-    const id = res.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/)[1];
+    const id = res.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/)[1];
 
     // 在完全清空 HANDOFF_LANE 环境变量的环境下，通过 --as impl 登记回执并交付
     const receiptRes = runBaton(tmpDir, `receipt ${id} -n "## 状态 / 结论\\n- **结论**：PASS\\n## 交付物\\n- 完成解析器实现" --as impl --deliver --evidence-paths "README.md"`, {
@@ -513,10 +513,10 @@ status: draft
   it('14. [Phase 2] 同会话多工单并发流转：同一对话内无缝处理不同角色的多个工单', () => {
     // 同一环境下创建两个不同方向的工单
     const resA = runBaton(tmpDir, 'new impl task "工单 A: 待 impl 处理" --from audit');
-    const idA = resA.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/)[1];
+    const idA = resA.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/)[1];
 
     const resB = runBaton(tmpDir, 'new audit task "工单 B: 待 audit 审计" --from impl');
-    const idB = resB.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/)[1];
+    const idB = resB.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/)[1];
     const nonceB = runBaton(tmpDir, `show ${idB} --nonce`).stdout.trim();
 
     // 在同一个没有任何环境变量切换的环境中：
@@ -542,7 +542,7 @@ status: draft
 
   it('15. [Phase 2] --as 越权防护依然生效：冒充或非指定角色操作严密拦截', () => {
     const res = runBaton(tmpDir, 'new impl task "测试越权拦截" --from audit');
-    const id = res.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/)[1];
+    const id = res.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/)[1];
 
     // 1. 尝试使用 --as audit（发起方）自填回执，必须被拦截
     const illegalReceipt = runBaton(tmpDir, `receipt ${id} -n "## 状态 / 结论\\n- **结论**：PASS" --as audit --evidence-paths "README.md"`, { HANDOFF_LANE: '' });
@@ -564,7 +564,7 @@ status: draft
 
   it('16. [Phase 3] 同跨仓数据模型归一化：统一使用 needs_change 并无缝兼容历史 needs_iggle_change', () => {
     const res = runBaton(tmpDir, 'new impl task "测试数据模型归一化" --from audit');
-    const id = res.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/)[1];
+    const id = res.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/)[1];
 
     // 登记一份正常交付回执
     const okDeliver = runBaton(tmpDir, `receipt ${id} -n "## 状态 / 结论\\n- **结论**：PASS" --as impl --deliver --evidence-paths "README.md"`, { HANDOFF_LANE: '' });
@@ -597,7 +597,7 @@ status: draft
   it('17. [Phase 4] 运行时确定性自愈与轻量韧性接入桩（v2.29.0）', () => {
     // 1. 验证错误自愈引导：报错中必须包含明确可复制的一键自愈命令
     const res = runBaton(tmpDir, 'new impl task "测试自愈命令与轻量桩" --from audit');
-    const id = res.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/)[1];
+    const id = res.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/)[1];
 
     // 1.1 内容门禁未过时的自愈引导
     const badContentReceipt = runBaton(tmpDir, `receipt ${id} -n "缺少锚节与证据" --as impl`, { HANDOFF_LANE: '' });
@@ -639,15 +639,16 @@ status: draft
   it('18. 连续多轮驳回历史无损继承与防冲刷（防模板空标题冲刷、精准小节定位追加）', () => {
     const tmpDir = createTestRepo();
     const res = runBaton(tmpDir, 'new impl task "测试多轮驳回历史保护" --from audit');
-    const id = res.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/)[1];
+    const id = res.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/)[1];
 
-    // 1. 第 1 轮驳回
+    const baseId = id.replace(/-R\d+$/, '');
+    // 1. 第 1 轮驳回（从 -R1 原地演进为 -R2）
     const rej1 = runBaton(tmpDir, `reject ${id} -n "第1轮驳回：缺少真机用例" --as audit`);
     assert.equal(rej1.status, 0);
 
-    const rPath = path.join(tmpDir, '.handoffs', 'receipts', `${id}-resp.md`);
-    assert.ok(fs.existsSync(rPath), '第1轮驳回应自动创建回执');
-    let rContent = fs.readFileSync(rPath, 'utf-8');
+    const rPath2 = path.join(tmpDir, '.handoffs', 'receipts', `${baseId}-R2-resp.md`);
+    assert.ok(fs.existsSync(rPath2), '第1轮驳回应自动创建 -R2 回执');
+    let rContent = fs.readFileSync(rPath2, 'utf-8');
     assert.match(rContent, /第1轮驳回：缺少真机用例/);
 
     // 2. 执行方收到驳回后进行整改，提交回执（模拟 Agent 模板自带空 ## 驳回记录 和后续章节）并交付
@@ -669,14 +670,16 @@ status: draft
     const receipt1 = runBaton(tmpDir, `receipt ${id} -n "${receiptBody1}" --evidence-paths "index.ts" --deliver --as impl`, { HANDOFF_LANE: '' });
     assert.equal(receipt1.status, 0, `第1次整改交付应当成功: ${receipt1.stderr}\n${receipt1.stdout}`);
 
-    rContent = fs.readFileSync(rPath, 'utf-8');
+    rContent = fs.readFileSync(rPath2, 'utf-8');
     assert.match(rContent, /第1轮驳回：缺少真机用例/, '模板带有空标题时历史第1轮记录不能被抹除');
 
-    // 3. 审计方进行第 2 轮驳回：验证第2轮记录精准追加在 ## 驳回记录 小节内，且在 ## 验收证据 之前
+    // 3. 审计方进行第 2 轮驳回（从 -R2 演进为 -R3）：验证第2轮记录精准追加在 ## 驳回记录 小节内，且在 ## 验收证据 之前
     const rej2 = runBaton(tmpDir, `reject ${id} -n "第2轮驳回：单元测试未覆盖边界" --as audit`);
     assert.equal(rej2.status, 0);
 
-    rContent = fs.readFileSync(rPath, 'utf-8');
+    const rPath3 = path.join(tmpDir, '.handoffs', 'receipts', `${baseId}-R3-resp.md`);
+    assert.ok(fs.existsSync(rPath3), '第2轮驳回应演进为 -R3 回执');
+    rContent = fs.readFileSync(rPath3, 'utf-8');
     assert.match(rContent, /第1轮驳回：缺少真机用例/, '第1轮驳回记录必须保留');
     assert.match(rContent, /第2轮驳回：单元测试未覆盖边界/, '第2轮驳回记录必须追加');
 
@@ -702,15 +705,17 @@ status: draft
     const receipt2 = runBaton(tmpDir, `receipt ${id} -n "${receiptBody2}" --evidence-paths "index.ts" --deliver --as impl`, { HANDOFF_LANE: '' });
     assert.equal(receipt2.status, 0);
 
-    rContent = fs.readFileSync(rPath, 'utf-8');
+    rContent = fs.readFileSync(rPath3, 'utf-8');
     assert.match(rContent, /第1轮驳回：缺少真机用例/, '第2次整改必须继承第1轮驳回');
     assert.match(rContent, /第2轮驳回：单元测试未覆盖边界/, '第2次整改必须继承第2轮驳回');
 
-    // 5. 审计方进行第 3 轮驳回
+    // 5. 审计方进行第 3 轮驳回（从 -R3 演进为 -R4）
     const rej3 = runBaton(tmpDir, `reject ${id} -n "第3轮驳回：发现性能退化" --as audit`);
     assert.equal(rej3.status, 0);
 
-    rContent = fs.readFileSync(rPath, 'utf-8');
+    const rPath4 = path.join(tmpDir, '.handoffs', 'receipts', `${baseId}-R4-resp.md`);
+    assert.ok(fs.existsSync(rPath4), '第3轮驳回应演进为 -R4 回执');
+    rContent = fs.readFileSync(rPath4, 'utf-8');
     assert.match(rContent, /第1轮驳回：缺少真机用例/);
     assert.match(rContent, /第2轮驳回：单元测试未覆盖边界/);
     assert.match(rContent, /第3轮驳回：发现性能退化/);
@@ -720,7 +725,7 @@ status: draft
     // 1. 创建工单
     const res = runBaton(tmpDir, 'new impl task "测试 Windows 平台换行符" --from lead', { HANDOFF_LANE: 'lead' });
     assert.equal(res.status, 0);
-    const m = res.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/);
+    const m = res.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/);
     assert.ok(m, '应匹配到工单 ID');
     const id = m[1];
     const ticketPath = path.join(tmpDir, '.handoffs', 'handoffs', `${id}.md`);
@@ -841,7 +846,7 @@ status: draft
   it('22. 后台监听守护防堆叠与平息熔断（Mac / Windows 防卡顿发烫安全防护）', () => {
     const tmpDir = createTestRepo();
     const res = runBaton(tmpDir, 'new impl task "测试后台节能与防堆叠" --from audit');
-    const id = res.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/)[1];
+    const id = res.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/)[1];
 
     // 1. 模拟旧的 watcher 僵死残留于 .watch/<id>.json
     const watchDir = path.join(tmpDir, '.handoffs', '.watch');
@@ -862,9 +867,9 @@ status: draft
 
     // 1. 测试并发创建与批量转递 / --async 选项
     const resA = runBaton(tmpDir, 'new audit task "审计工单A" --from arch');
-    const idA = resA.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/)[1];
+    const idA = resA.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/)[1];
     const resB = runBaton(tmpDir, 'new audit task "审计工单B" --from arch');
-    const idB = resB.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/)[1];
+    const idB = resB.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/)[1];
 
     // 工单初始 round 应当为 1
     const showInitA = runBaton(tmpDir, `show ${idA}`);
@@ -896,16 +901,17 @@ status: draft
     assert.equal(closeRes.status, 0, `close 未传 --as 应智能推导发起方身份成功闭环: ${closeRes.stderr}\n${closeRes.stdout}`);
     assert.ok(closeRes.stdout.includes('智能推导执行身份') || closeRes.stdout.includes('Auto Identity'), '应当输出智能推导提示');
 
-    // 6. 测试驳回后 round 自动自增标定与轮转
+    // 6. 测试驳回后 round 自动自增标定与轮转（-R1 原地演进为 -R2）
     const resReject = runBaton(tmpDir, `reject ${idB} -n "用例 TC-02 未阻断" --as audit`);
     assert.equal(resReject.status, 0);
+    const idB_R2 = idB.replace(/-R\d+$/, '-R2');
     const showRejectedB = runBaton(tmpDir, `show ${idB}`);
     assert.ok(showRejectedB.stdout.includes('- round: 2'), '驳回后工单 round 应当自动自增为 2');
 
     // 7. 测试 status --active 聚焦模式
     const statusActiveRes = runBaton(tmpDir, 'status --active');
     assert.equal(statusActiveRes.status, 0);
-    assert.ok(statusActiveRes.stdout.includes(idB), '活跃工单应当展示在 status --active 中');
+    assert.ok(statusActiveRes.stdout.includes(idB_R2), '活跃工单应当以最新轮次 ID 展示在 status --active 中');
   });
 
   it('24. [v2.31.0] WorkBuddy 红队双盲实战建议加固（结论硬锚点校验、128-bit 强随机 Nonce、多发起方身份歧义防御、status --active 抬头口径）', () => {
@@ -913,7 +919,7 @@ status: draft
 
     // 1. 验证 128-bit 强随机 Nonce (32 字符 hex)
     const resA = runBaton(tmpDir, 'new audit task "测试128位Nonce" --from arch');
-    const idA = resA.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/)[1];
+    const idA = resA.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/)[1];
     const showNonceRes = runBaton(tmpDir, `show ${idA} --nonce`);
     assert.equal(showNonceRes.status, 0);
     const nonce = showNonceRes.stdout.trim();
@@ -954,7 +960,7 @@ status: draft
 
     // 1. 创建 audit 工单，初始状态 round = 1
     const resA = runBaton(tmpDir, 'new audit task "测试工单轮次单一事实源与幂等性" --from impl');
-    const idA = resA.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/)[1];
+    const idA = resA.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/)[1];
     const initialNonce = runBaton(tmpDir, `show ${idA} --nonce`).stdout.trim();
 
     const showInit = runBaton(tmpDir, `show ${idA}`);
@@ -977,8 +983,9 @@ status: draft
     const fwd1 = runBaton(tmpDir, `forward ${idA} --no-wait`, { HANDOFF_LANE: 'impl' });
     assert.equal(fwd1.status, 0);
 
-    const hFilePath = path.join(tmpDir, '.handoffs', 'handoffs', `${idA}.md`);
-    const hContent1 = fs.readFileSync(hFilePath, 'utf8');
+    const idA_R2 = idA.replace(/-R\d+$/, '-R2');
+    const hFilePath2 = path.join(tmpDir, '.handoffs', 'handoffs', `${idA_R2}.md`);
+    const hContent1 = fs.readFileSync(hFilePath2, 'utf8');
     assert.match(hContent1, /round:\s*2/, 'forward 后 round 必须保持为 2，严禁虚增为 3');
     assert.match(hContent1, new RegExp(`audit_nonce:\\s*${nonceAfterRej1}`), 'forward 后 Nonce 必须保持驳回时签发的令牌，严禁覆盖');
     assert.match(hContent1, /rejected_by:\s*['"]?['"]?\n/, 'forward 必须清空 rejected_by');
@@ -988,7 +995,7 @@ status: draft
     const fwdRetry = runBaton(tmpDir, `forward ${idA} --no-wait`, { HANDOFF_LANE: 'impl' });
     assert.equal(fwdRetry.status, 0);
 
-    const hContentRetry = fs.readFileSync(hFilePath, 'utf8');
+    const hContentRetry = fs.readFileSync(hFilePath2, 'utf8');
     assert.match(hContentRetry, /round:\s*2/, '连续多次 forward 后 round 依然严格保持为 2（幂等性）');
     assert.match(hContentRetry, new RegExp(`audit_nonce:\\s*${nonceAfterRej1}`), '连续多次 forward 后 Nonce 依然保持不变（幂等性）');
 
@@ -997,7 +1004,7 @@ status: draft
     const receiptRes = runBaton(tmpDir, `receipt ${idA} -n "## 结论 (Verdict)\\n- **结论**：PASS\\n## 修复说明\\n- 修复完成" --audit-nonce "${nonceAfterRej1}" --evidence-paths "fix.ts" --deliver --as audit`, { HANDOFF_LANE: 'audit' });
     assert.equal(receiptRes.status, 0, `使用 reject 签发的 Nonce 交付必须成功: ${receiptRes.stderr}\n${receiptRes.stdout}`);
 
-    // 6. 模拟第 2 次驳回 (reject #2)
+    // 6. 模拟第 2 次驳回 (reject #2) -> 原地演进为 -R3
     const rej2 = runBaton(tmpDir, `reject ${idA} -n "第2轮驳回：发现性能回退" --as audit`, { HANDOFF_LANE: 'audit' });
     assert.equal(rej2.status, 0);
 
@@ -1010,7 +1017,9 @@ status: draft
     const fwd2 = runBaton(tmpDir, `forward ${idA} --no-wait`, { HANDOFF_LANE: 'impl' });
     assert.equal(fwd2.status, 0);
 
-    const hContent2 = fs.readFileSync(hFilePath, 'utf8');
+    const idA_R3 = idA.replace(/-R\d+$/, '-R3');
+    const hFilePath3 = path.join(tmpDir, '.handoffs', 'handoffs', `${idA_R3}.md`);
+    const hContent2 = fs.readFileSync(hFilePath3, 'utf8');
     assert.match(hContent2, /round:\s*3/, '第2次驳回后 forward 依然严格保持为 Round 3，严禁虚增');
     assert.match(hContent2, new RegExp(`audit_nonce:\\s*${nonceAfterRej2}`), '第2次驳回后 forward Nonce 保持 Round 3 令牌');
   });
@@ -1020,16 +1029,17 @@ status: draft
 
     // 1. 创建 audit 工单，from_lane: impl, to_lane: audit
     const resA = runBaton(tmpDir, 'new audit task "测试驳回后重新转递归属与流水" --from impl');
-    const idA = resA.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/)[1];
+    const idA = resA.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/)[1];
 
-    // 2. 审计方驳回工单
+    // 2. 审计方驳回工单（从 -R1 原地演进为 -R2）
     const rejRes = runBaton(tmpDir, `reject ${idA} -n "专项双盲用例未覆盖" --as audit`);
     assert.equal(rejRes.status, 0);
+    const idA_R2 = idA.replace(/-R\d+$/, '-R2');
 
     // 3. 验证 status --for audit：工单出现在我方已驳回中，不在待 audit 处理中
     const stAudit1 = runBaton(tmpDir, 'status --for audit');
     assert.equal(stAudit1.status, 0);
-    assert.ok(stAudit1.stdout.includes(idA), '工单应列出在 status --for audit 中');
+    assert.ok(stAudit1.stdout.includes(idA_R2), '工单应以最新轮次 ID 列出在 status --for audit 中');
     assert.ok(stAudit1.stdout.includes('我方已驳回退回') || stAudit1.stdout.includes('My rejections awaiting revision'), '应当归入我方已驳回退回');
     assert.ok(!stAudit1.stdout.includes(`待 audit 处理（1）`) && !stAudit1.stdout.includes(`Pending for audit (1)`), '绝对不可错分至待 audit 处理待办');
 
@@ -1041,7 +1051,7 @@ status: draft
     const journalPath = path.join(tmpDir, '.handoffs', 'logs', 'state-journal.jsonl');
     assert.ok(fs.existsSync(journalPath), 'state-journal.jsonl 必须存在');
     const journalLines = fs.readFileSync(journalPath, 'utf8').trim().split('\n').map(JSON.parse);
-    const forwardEvents = journalLines.filter(ev => ev.id === idA && ev.op === 'forward');
+    const forwardEvents = journalLines.filter(ev => ev.id === idA_R2 && ev.op === 'forward');
     assert.ok(forwardEvents.length >= 1, 'state-journal 必须记录 forward 事件流水');
     assert.equal(forwardEvents[forwardEvents.length - 1].to_status, 'forwarded');
 
@@ -1061,7 +1071,7 @@ status: draft
   it('27. [v2.32.0] 环境变量强绑定门禁（Fail-Closed：HANDOFF_LANE=arch 时严禁使用 --as audit 随意漂移）', () => {
     const tmpDir = createTestRepo();
     const resA = runBaton(tmpDir, 'new audit task "测试环境变量强绑定" --from arch', { HANDOFF_LANE: 'arch' });
-    const idA = resA.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/)[1];
+    const idA = resA.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/)[1];
 
     // 当环境绑定了 HANDOFF_LANE=arch 时，尝试伪装为 audit 必须被拦截
     const fakeRes = runBaton(tmpDir, `receipt ${idA} -n "## 结论 (Verdict)\\n- **结论**：PASS" --as audit --evidence-note "说明"`, { HANDOFF_LANE: 'arch' });
@@ -1110,7 +1120,7 @@ status: draft
 
     // 1. 创建 audit 工单，获取明文 Nonce
     const resA = runBaton(tmpDir, 'new audit task "测试私钥签章防伪" --from arch', { HANDOFF_LANE: 'arch' });
-    const idA = resA.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/)[1];
+    const idA = resA.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/)[1];
     const plainNonce = runBaton(tmpDir, `show ${idA} --nonce`, { HANDOFF_LANE: 'arch' }).stdout.trim();
 
     // 2. 非 audit 角色尝试调用 --auto-nonce 或提交回执：硬拦截
@@ -1146,32 +1156,33 @@ status: draft
   it('30. [v2.33.0] 结构化卡片提示词排版、Round 单行有标题与 baton lane CLI 自助管理', () => {
     const tmpDir = createTestRepo();
     const resA = runBaton(tmpDir, 'new audit task "测试提示词卡片化" --from arch', { HANDOFF_LANE: 'arch' });
-    const idA = resA.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/)[1];
+    const idA = resA.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/)[1];
 
     // 1. 验证 baton prompt 输出为通俗结构化卡片，去除口号式警示
     const promptRes = runBaton(tmpDir, `prompt ${idA}`, { HANDOFF_LANE: 'arch' });
     assert.equal(promptRes.status, 0);
-    const fmA = fs.readFileSync(path.join(tmpDir, '.handoffs', 'handoffs', `${idA}.md`), 'utf8');
-    const promptIdA = (fmA.match(/conversation_id:\s*([^\r\n]+)/) || [])[1] || idA;
+    const promptIdA = idA;
     assert.ok(promptRes.stdout.includes('请 [audit] 接单：') || promptRes.stdout.includes('请 [Audit] 接单：') || promptRes.stdout.includes('请 [审计方] 接单：') || promptRes.stdout.includes('Please [audit] take handoff:') || promptRes.stdout.includes('Please [Audit] take handoff:'), '提示词首行必须是请角色接单');
     assert.ok(promptRes.stdout.includes('[任务主题] 测试提示词卡片化') || promptRes.stdout.includes('[Task Topic] 测试提示词卡片化'), '提示词必须包含纯净任务主题行');
-    assert.ok(promptRes.stdout.includes(`[工单编号] [${promptIdA}]`) || promptRes.stdout.includes(`[Ticket ID] [${promptIdA}]`), '提示词必须包含工单编号');
+    assert.ok(promptRes.stdout.includes(`[工单编号] [${promptIdA}]`) || promptRes.stdout.includes(`[Ticket ID] [${promptIdA}]`), '提示词必须包含带 -R1 轮次后缀的工单编号');
     assert.ok(promptRes.stdout.includes('[工单路径]') || promptRes.stdout.includes('[Ticket Path]'), '提示词必须包含工单路径');
     assert.ok(!promptRes.stdout.includes('【身份警示：你是接收方'), '提示词中已剥离身份警示口号');
     assert.ok(promptRes.stdout.includes('[角色锚定] 本会话即为独立审计沙箱') || promptRes.stdout.includes('[Role Anchor] This session is an isolated audit sandbox'), 'to_lane=audit 时必须包含角色锚定防呆行');
 
     // 1.0b 验证非 audit 工单（如 impl）不注入角色锚定行
     const resNonAudit = runBaton(tmpDir, 'new impl task "测试非审计工单无锚定" --from arch', { HANDOFF_LANE: 'arch' });
-    const idNonAudit = resNonAudit.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/)[1];
+    const idNonAudit = resNonAudit.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/)[1];
     const promptNonAudit = runBaton(tmpDir, `prompt ${idNonAudit}`, { HANDOFF_LANE: 'arch' });
     assert.ok(!promptNonAudit.stdout.includes('[角色锚定]'), '非 audit 工单严禁注入角色锚定');
 
-    // 1.1 验证当 Round > 1 时，[任务轮次] 单独成行且有标题
+    // 1.1 验证当 Round > 1 时，轮次拼接在 [Ticket ID] 末尾（...-R2），不再单独输出 [Task Round] 行
     const hFile = path.join(tmpDir, '.handoffs', 'handoffs', `${idA}.md`);
     const hContent = fs.readFileSync(hFile, 'utf8').replace(/round:\s*1/, 'round: 2');
     fs.writeFileSync(hFile, hContent, 'utf8');
     const promptRound2 = runBaton(tmpDir, `prompt ${idA}`, { HANDOFF_LANE: 'arch' });
-    assert.ok(promptRound2.stdout.includes('[任务轮次] Round 2（第 2 轮复审）') || promptRound2.stdout.includes('[Task Round] Round 2 (Review Round 2)'), 'Round 2 必须作为独立标题行呈现');
+    const promptIdA_R2 = idA.replace(/-R\d+$/, '-R2');
+    assert.ok(promptRound2.stdout.includes(`[Ticket ID] [${promptIdA_R2}]`) || promptRound2.stdout.includes(`[工单编号] [${promptIdA_R2}]`), 'Round 2 必须直接拼接在 [Ticket ID] 末尾');
+    assert.ok(!promptRound2.stdout.includes('[Task Round]') && !promptRound2.stdout.includes('[任务轮次]'), '不再输出独立的 [Task Round] 行');
 
     // 2. 验证 baton lane 指令
     const sId = 'sess-test-' + Date.now();
@@ -1203,7 +1214,7 @@ status: draft
 
     // 1. 创建单份工单
     const resA = runBaton(tmpDir, 'new audit task "审计单单A" --from impl');
-    const idA = resA.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/)[1];
+    const idA = resA.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/)[1];
 
     // 2. 在 Agent 托管环境下裸调用 forward（未指定 --wait、--async、--no-wait），必须物理门禁拦截退出 1，且工单不得被脏写
     const bareFwd = runBaton(tmpDir, `forward ${idA}`, { BATON_AGENT_HOST: 'antigravity' });
@@ -1221,7 +1232,7 @@ status: draft
 
     // 4. 创建第二份工单，测试批量并发派发（ids.length > 1）：合法放行并记入借据
     const resB = runBaton(tmpDir, 'new audit task "审计单单B" --from impl');
-    const idB = resB.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/)[1];
+    const idB = resB.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/)[1];
 
     const batchRes = runBaton(tmpDir, `forward ${idA} ${idB} --async`, { BATON_AGENT_HOST: 'antigravity' });
     assert.equal(batchRes.status, 0, '多工单允许使用 --async 并发派发');
@@ -1236,7 +1247,7 @@ status: draft
 
     // 5. 在借据未平账时，若试图再次 forward 新工单，必须实施未清偿借据门禁拦截
     const resC = runBaton(tmpDir, 'new audit task "审计单单C" --from impl');
-    const idC = resC.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/)[1];
+    const idC = resC.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/)[1];
     const blockedByDebt = runBaton(tmpDir, `forward ${idC} --wait`, { BATON_AGENT_HOST: 'antigravity' });
     assert.notEqual(blockedByDebt.status, 0, '存在未清偿借据时必须拦截后续派发');
     assert.match(blockedByDebt.stderr + blockedByDebt.stdout, /未清偿监听借据拦截|Unwatched Debt Gate Blocked/);
@@ -1255,15 +1266,16 @@ status: draft
     assert.equal(passAfterDebtCleared.status, 0, '借据平账后派发顺利放行');
   });
 
-  it('32. [v2.35.0] 新版工单 ID 引擎 (<PROJECT>-YYYYMMDD-HHMM)、一单到底在多轮中 ID 恒定，与任务主题母题恒定 (sanitizeTaskTopic 强力剥离轮次噪音)', () => {
+  it('32. [v2.35.0/v2.47.0] 新版工单 ID 引擎 (<PROJECT>-YYYYMMDD-HHMM-R1)、同源家族原地演进 (-R1 -> -R2)，与任务主题母题恒定 (sanitizeTaskTopic 强力剥离轮次噪音)', () => {
     const tmpDir = createTestRepo();
 
-    // 1. 验证默认生成的工单 ID 格式为 <PROJECT>-YYYYMMDD-HHMM
+    // 1. 验证默认生成的工单 ID 格式为 <PROJECT>-YYYYMMDD-HHMM-R1
     const res = runBaton(tmpDir, 'new audit task "ADR-073专项C-多轨EventInbox幂等去重与防风暴双盲审计" --from impl');
     assert.equal(res.status, 0);
-    const m = res.stdout.match(/Created Intra-Repo Baton (TEST-PROJECT-\d{8}-\d{4}(?:-\d{2})?)/);
-    assert.ok(m, '新建工单应默认生成形如 TEST-PROJECT-YYYYMMDD-HHMM 的格式');
+    const m = res.stdout.match(/Created Intra-Repo Baton (TEST-PROJECT-\d{8}-\d{4}(?:-\d{2})?-R1)/);
+    assert.ok(m, '新建工单应默认生成形如 TEST-PROJECT-YYYYMMDD-HHMM-R1 的格式');
     const id = m[1];
+    const baseId = id.replace(/-R\d+$/, '');
 
     // 2. 模拟工单标题被意外追加轮次噪音 (如 · Round 2、[Round 2])
     const ticketFile = path.join(tmpDir, '.handoffs', 'handoffs', `${id}.md`);
@@ -1282,9 +1294,10 @@ status: draft
     const fwdRes = runBaton(tmpDir, `forward ${id} --no-wait`, { BATON_AGENT_HOST: 'antigravity' });
     assert.equal(fwdRes.status, 0);
 
-    // 5. 审计方驳回打回整改 (进入 Round 2)
+    // 5. 审计方驳回打回整改 (原地从 -R1 演进进入 -R2)
     const rejectRes = runBaton(tmpDir, `reject ${id} -n "验收未通过，需修复幂等锁逻辑" --as audit`, { BATON_LANG: 'zh' });
     assert.equal(rejectRes.status, 0);
+    const idR2 = `${baseId}-R2`;
 
     // 6. 验证驳回裁决提示词（简洁单行：审计完成，裁决 NO-GO；严禁接收方输出多行出站交接卡片）
     assert.match(rejectRes.stdout, /审计完成，裁决 NO-GO（工单已退回实现方进入 Round 2）/);
@@ -1294,28 +1307,32 @@ status: draft
     assert.doesNotMatch(rejectRes.stdout, /\[驳回角色\]/);
     assert.doesNotMatch(rejectRes.stdout, /\[驳回理由\]/);
 
-    // 验证发起方 A 重新出站转递时计算并呈现完整的 Round 2 交接卡片
+    // 验证发起方 A 重新出站转递时呈现 [Ticket ID] [...-R2] 且无独立 [Task Round] 行
     const fwdRound2 = runBaton(tmpDir, `forward ${id} --no-wait`, { BATON_AGENT_HOST: 'antigravity', BATON_LANG: 'zh' });
     assert.equal(fwdRound2.status, 0);
     const promptRound2 = runBaton(tmpDir, `prompt ${id}`, { BATON_LANG: 'zh' });
-    assert.match(promptRound2.stdout, /\[Task Round\] Round 2 \(Review Round 2\)/);
+    assert.ok(promptRound2.stdout.includes(`[Ticket ID] [${idR2}]`), 'Round 2 必须在 [Ticket ID] 末尾携带 -R2 后缀');
+    assert.ok(!promptRound2.stdout.includes('[Task Round]'), '不再输出独立 [Task Round] 行');
     assert.match(promptRound2.stdout, /\[Task Topic\] ADR-073专项C-多轨EventInbox幂等去重与防风暴双盲审计/);
 
-    // 验证驳回理由精准写入工单与回执
-    const ticketBody = fs.readFileSync(path.join(tmpDir, '.handoffs', 'handoffs', `${id}.md`), 'utf8');
+    // 验证驳回理由精准写入演进后的 -R2 工单（且原 -R1 文件已被原子替换）
+    const ticketFileR2 = path.join(tmpDir, '.handoffs', 'handoffs', `${idR2}.md`);
+    assert.ok(!fs.existsSync(ticketFile), '原地演进后旧的 -R1 物理文件不得残留重复');
+    assert.ok(fs.existsSync(ticketFileR2), '演进后的 -R2 物理文件必须存在');
+    const ticketBody = fs.readFileSync(ticketFileR2, 'utf8');
     assert.match(ticketBody, /## 驳回记录/);
     assert.match(ticketBody, /验收未通过，需修复幂等锁逻辑/);
 
-    // 7. 一单到底验证：工单文件、工单 ID 在 Round 2 保持唯一恒定
+    // 7. 同源家族演进验证：通过旧 ID (-R1) 或基底 ID 均可反向查找最新 Round 2 工单
     const showRound2 = runBaton(tmpDir, `show ${id}`);
     assert.equal(showRound2.status, 0);
     assert.match(showRound2.stdout, /round:\s*2/);
-    assert.match(showRound2.stdout, new RegExp(`^#\\s*${id}`, 'm'));
+    assert.match(showRound2.stdout, new RegExp(`^#\\s*${idR2}`, 'm'));
 
     // 8. 验证 --legacy-id / BATON_LEGACY_ID=1 回退支持
     const legacyRes = runBaton(tmpDir, 'new audit task "老格式兼容测试" --from impl --legacy-id');
     assert.equal(legacyRes.status, 0);
-    assert.match(legacyRes.stdout, /Created Intra-Repo Baton audit-\d{8}-\d{2}-task/, '应成功生成老格式 ID');
+    assert.match(legacyRes.stdout, /Created Intra-Repo Baton audit-\d{8}-\d{2}-task-R1/, '应成功生成老格式 -R1 ID');
   });
 
   it('33. [v2.35.0] 会话亲和性机制 (Session Affinity · conversation_id 固化、出站提示词锚定、状态看板打标与 --current 亲和性过滤)', () => {
@@ -1337,12 +1354,12 @@ status: draft
     const showA = runBaton(tmpDir, `show ${idA}`, { BATON_SESSION_ID: sessionA });
     assert.match(showA.stdout, new RegExp(`conversation_id:\\s*${sessionA}`));
 
-    // 3. 验证 prompt 提示词中 [Ticket ID] 锚定 conversation_id（消除冗余独立行）
+    // 3. 验证 prompt 提示词中 [Ticket ID] 锚定 conversation_id-R1
     const promptZh = runBaton(tmpDir, `prompt ${idA}`, { BATON_SESSION_ID: sessionA, BATON_LANG: 'zh' });
-    assert.match(promptZh.stdout, new RegExp(`\\[(?:工单编号|Ticket ID)\\] \\[${sessionA}\\]`), '提示词中 [Ticket ID] 必须使用 conversation_id');
+    assert.match(promptZh.stdout, new RegExp(`\\[(?:工单编号|Ticket ID)\\] \\[${sessionA}-R1\\]`), '提示词中 [Ticket ID] 必须使用 conversation_id-R1');
 
     const promptEn = runBaton(tmpDir, `prompt ${idA}`, { BATON_SESSION_ID: sessionA, BATON_LANG: 'en' });
-    assert.match(promptEn.stdout, new RegExp(`\\[Ticket ID\\] \\[${sessionA}\\]`), '英文提示词中 [Ticket ID] 必须使用 conversation_id');
+    assert.match(promptEn.stdout, new RegExp(`\\[Ticket ID\\] \\[${sessionA}-R1\\]`), '英文提示词中 [Ticket ID] 必须使用 conversation_id-R1');
 
     // 4. 会话 B 发起工单 B
     const resB = runBaton(tmpDir, 'new audit task "会话B的独立任务" --from impl', { BATON_SESSION_ID: sessionB });
@@ -1400,7 +1417,7 @@ status: draft
   it('34. [v2.35.1] 跨会话监听多实例安全共存与孤儿精准抑制（Session Affinity & Multi-Window Concurrent Listening）', async () => {
     const tmpDir = createTestRepo();
     const res = runBaton(tmpDir, 'new impl task "测试多窗口并发监听协同" --from audit');
-    const id = res.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/)[1];
+    const id = res.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/)[1];
 
     // 1. 模拟窗口 A (会话 session-A) 正在运行监听
     const sessionA = 'session-window-A-11112222';
@@ -1476,7 +1493,7 @@ status: draft
 
     // 1. 发起方 A 创建工单并转递
     const newRes = runBaton(tmpDir, 'new audit task "测试回执提示词极简化与角色防漂移" --from impl');
-    const id = newRes.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/)[1];
+    const id = newRes.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/)[1];
     runBaton(tmpDir, `forward ${id} --no-wait`, { BATON_AGENT_HOST: 'antigravity' });
 
     // 2. 接收方 B (audit) 裁决驳回 (NO-GO)
@@ -1489,11 +1506,13 @@ status: draft
     assert.doesNotMatch(rejectRes.stdout, /可复制裁决提示词/);
     assert.doesNotMatch(rejectRes.stdout, /```/);
 
-    // 3. 发起方 A 重新出站转递，计算并输出 Round 2 完整交接卡片
+    // 3. 发起方 A 重新出站转递，计算并输出 Round 2 完整交接卡片（轮次拼接于 [Ticket ID] 末尾 -R2）
+    const idR2 = id.replace(/-R\d+$/, '-R2');
     const fwdRes = runBaton(tmpDir, `forward ${id} --no-wait`, { BATON_AGENT_HOST: 'antigravity', BATON_LANG: 'zh' });
     assert.equal(fwdRes.status, 0);
     const promptRes = runBaton(tmpDir, `prompt ${id}`, { BATON_LANG: 'zh' });
-    assert.match(promptRes.stdout, /\[Task Round\] Round 2 \(Review Round 2\)/);
+    assert.ok(promptRes.stdout.includes(`[Ticket ID] [${idR2}]`), 'Round 2 交接卡片必须将 -R2 拼接至 [Ticket ID]');
+    assert.ok(!promptRes.stdout.includes('[Task Round]'), '不应再输出单独的 [Task Round] 行');
     assert.match(promptRes.stdout, /Please \[(?:audit|Audit)\] take handoff:/);
 
     // 4. 接收方 B (audit) 重新复审通过并交付 (GO)
@@ -1508,7 +1527,7 @@ status: draft
 
     // 5. 跨角色防漂移验证：若工单发起方为 arch（架构设计方），驳回时必须动态退回“架构设计方”，严禁写死“实现方”
     const newArchRes = runBaton(tmpDir, 'new audit task "测试非impl角色防漂移" --from arch');
-    const archId = newArchRes.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?)))/)[1];
+    const archId = newArchRes.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/)[1];
     runBaton(tmpDir, `forward ${archId} --no-wait`, { BATON_AGENT_HOST: 'antigravity' });
     const rejectArchRes = runBaton(tmpDir, `reject ${archId} -n "架构规格不符，驳回重构" --as audit`, { BATON_LANG: 'zh' });
     assert.equal(rejectArchRes.status, 0);
@@ -1521,23 +1540,24 @@ status: draft
     const testSession = '4e34646a-74c7-4f1e-b56f-81f49698e9d0';
     const externalSession = 'session-gamma-external-9999';
 
-    // 1. 在 AI 会话环境中新建工单：工单物理 ID 即为会话 ID，彻底消除双 ID 分裂
+    // 1. 在 AI 会话环境中新建工单：工单物理 ID 为 <conversation_id>-R1，conversation_id 保持纯粹会话 ID
+    const expectedR1 = `${testSession}-R1`;
     const newRes = runBaton(tmpDir, 'new audit task "统一会话ID与工单ID" --from impl', { BATON_SESSION_ID: testSession });
     assert.equal(newRes.status, 0, `新建工单失败: ${newRes.stderr}\n${newRes.stdout}`);
     const id = extractTicketId(newRes.stdout);
-    assert.equal(id, testSession, '工单物理 ID 必须与会话 ID 100% 相同');
+    assert.equal(id, expectedR1, '工单物理 ID 必须为 <会话 ID>-R1');
 
     // 物理文件与 Frontmatter 验证
-    const ticketFile = path.join(tmpDir, '.handoffs', 'handoffs', `${testSession}.md`);
-    assert.ok(fs.existsSync(ticketFile), `物理工单文件必须为 ${testSession}.md`);
+    const ticketFile = path.join(tmpDir, '.handoffs', 'handoffs', `${expectedR1}.md`);
+    assert.ok(fs.existsSync(ticketFile), `物理工单文件必须为 ${expectedR1}.md`);
     const content = fs.readFileSync(ticketFile, 'utf8');
-    assert.match(content, new RegExp(`handoff_id:\\s*${testSession}`), 'handoff_id 必须为会话 ID');
-    assert.match(content, new RegExp(`conversation_id:\\s*${testSession}`), 'conversation_id 必须为会话 ID');
+    assert.match(content, new RegExp(`handoff_id:\\s*${expectedR1}`), 'handoff_id 必须为 <会话 ID>-R1');
+    assert.match(content, new RegExp(`conversation_id:\\s*${testSession}(?:\\r?\\n|$)`), 'conversation_id 必须为纯粹会话 ID');
 
-    // 出站提示词验证：[Ticket ID] 与 [Ticket Path] 严格指向同唯一会话 ID
+    // 出站提示词验证：[Ticket ID] 与 [Ticket Path] 严格指向 <会话 ID>-R1
     const promptRes = runBaton(tmpDir, `prompt ${id}`, { BATON_SESSION_ID: testSession, BATON_LANG: 'zh' });
-    assert.match(promptRes.stdout, new RegExp(`\\[(?:工单编号|Ticket ID)\\] \\[${testSession}\\]`));
-    assert.match(promptRes.stdout, new RegExp(`\\[(?:工单路径|Ticket Path)\\] .*?\\.handoffs/handoffs/${testSession}\\.md`));
+    assert.match(promptRes.stdout, new RegExp(`\\[(?:工单编号|Ticket ID)\\] \\[${expectedR1}\\]`));
+    assert.match(promptRes.stdout, new RegExp(`\\[(?:工单路径|Ticket Path)\\] .*?\\.handoffs/handoffs/${expectedR1}\\.md`));
 
     // 2. 跨会话硬门禁 (Anti-Cross-Session Hard Gate)：
     // 异源外部会话 (externalSession) 尝试推进 (forward) 工单，必须被物理阻断
@@ -1555,8 +1575,8 @@ status: draft
       HANDOFF_LANE: ''
     });
     assert.equal(deliverRes.status, 0, `接收方交付应该成功: ${deliverRes.stderr}`);
-    const receiptFile = path.join(tmpDir, '.handoffs', 'receipts', `${testSession}-resp.md`);
-    assert.ok(fs.existsSync(receiptFile), `物理回执文件必须为 ${testSession}-resp.md`);
+    const receiptFile = path.join(tmpDir, '.handoffs', 'receipts', `${expectedR1}-resp.md`);
+    assert.ok(fs.existsSync(receiptFile), `物理回执文件必须为 ${expectedR1}-resp.md`);
 
     // 4. 异源外部会话 (externalSession) 尝试验收闭环 (accept)，必须被物理阻断
     const fakeAccept = runBaton(tmpDir, `accept ${id} --as impl -n "外部闭环"`, { BATON_SESSION_ID: externalSession });
@@ -1582,7 +1602,8 @@ status: draft
     const cbSession = '0cab7cf6-1111-2222-3333-444455556666';
     const otherCbSession = '99998888-7777-6666-5555-444433332222';
 
-    // 1. 注入 CODEBUDDY_SESSION_ID（不显式传 BATON_ID_FORMAT），验证自动识别为 session 模式且 handoff_id == 文件名 == 会话 ID
+    // 1. 注入 CODEBUDDY_SESSION_ID（不显式传 BATON_ID_FORMAT），验证自动识别为 session 模式且 handoff_id == 文件名 == <会话 ID>-R1
+    const expectedCbR1 = `${cbSession}-R1`;
     const newRes = runBaton(tmpDir, 'new audit task "WorkBuddy 会话合一验证" --from impl', {
       CODEBUDDY_SESSION_ID: cbSession,
       CLAUDE_SESSION_ID: cbSession,
@@ -1591,12 +1612,12 @@ status: draft
     });
     assert.equal(newRes.status, 0, `CODEBUDDY_SESSION_ID 建单失败: ${newRes.stderr}\n${newRes.stdout}`);
     const id = extractTicketId(newRes.stdout);
-    assert.equal(id, cbSession, '工单物理 ID 必须与 CODEBUDDY_SESSION_ID 100% 相同');
-    const ticketFile = path.join(tmpDir, '.handoffs', 'handoffs', `${cbSession}.md`);
-    assert.ok(fs.existsSync(ticketFile), `物理工单文件必须为 ${cbSession}.md`);
+    assert.equal(id, expectedCbR1, '工单物理 ID 必须为 <CODEBUDDY_SESSION_ID>-R1');
+    const ticketFile = path.join(tmpDir, '.handoffs', 'handoffs', `${expectedCbR1}.md`);
+    assert.ok(fs.existsSync(ticketFile), `物理工单文件必须为 ${expectedCbR1}.md`);
     const content = fs.readFileSync(ticketFile, 'utf8');
-    assert.match(content, new RegExp(`handoff_id:\\s*${cbSession}`));
-    assert.match(content, new RegExp(`conversation_id:\\s*${cbSession}`));
+    assert.match(content, new RegExp(`handoff_id:\\s*${expectedCbR1}`));
+    assert.match(content, new RegExp(`conversation_id:\\s*${cbSession}(?:\\r?\\n|$)`));
 
     // 2. 跨会话 forward 必须被 CROSS_SESSION_MUTATION_BLOCKED 拦截
     const crossForward = runBaton(tmpDir, `forward ${id} --no-wait`, {
@@ -1633,7 +1654,7 @@ status: draft
       BATON_ID_FORMAT: undefined
     });
     assert.equal(baggageNew.status, 0, `BAGGAGE 兜底建单失败: ${baggageNew.stderr}`);
-    assert.equal(extractTicketId(baggageNew.stdout), baggageSession);
+    assert.equal(extractTicketId(baggageNew.stdout), `${baggageSession}-R1`);
 
     // 3.1 WorkBuddy 沙箱专属变量 CODEBUDDY_SANDBOX_BROKER_SESSION_ID 必须被收录并合法识别
     const sandboxSession = 'sandbox-cb-55667788';
@@ -1642,7 +1663,7 @@ status: draft
       BATON_ID_FORMAT: undefined
     });
     assert.equal(sandboxNew.status, 0, `CODEBUDDY_SANDBOX_BROKER_SESSION_ID 建单失败: ${sandboxNew.stderr}`);
-    assert.equal(extractTicketId(sandboxNew.stdout), sandboxSession, '工单 ID 必须识别沙箱 broker 会话 ID');
+    assert.equal(extractTicketId(sandboxNew.stdout), `${sandboxSession}-R1`, '工单 ID 必须识别沙箱 broker 会话 ID 并追加 -R1');
 
     // 4. Fail-closed 检测：存在未识别的 *_SESSION_ID 时，禁止静默退化为 timestamp / ppid 绕过 T6
     const unknownNew = runBaton(tmpDir, 'new audit task "未识别会话阻断" --from impl', {
@@ -1782,7 +1803,7 @@ status: draft
     // 1. 创建审计工单并填充带有思维链与自辩内容的正文
     const res = runBaton(tmpDir, 'new audit task "多维双盲审计分诊验证" --from impl');
     assert.equal(res.status, 0);
-    const id = res.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation|review))|(?:\d{4,6}(?:-\d{2})?)))/)[1];
+    const id = res.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation|review))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/)[1];
     const ticketFile = path.join(tmpDir, '.handoffs', 'handoffs', `${id}.md`);
 
     const rawTicket = [
@@ -1838,7 +1859,7 @@ status: draft
 
     // 5. 校验无判据工单无法开启双盲 (Fail-Closed)
     const res2 = runBaton(tmpDir, 'new audit task "缺少判据工单" --from impl');
-    const id2 = res2.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation|review))|(?:\d{4,6}(?:-\d{2})?)))/)[1];
+    const id2 = res2.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation|review))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/)[1];
     const ticketFile2 = path.join(tmpDir, '.handoffs', 'handoffs', `${id2}.md`);
     fs.writeFileSync(ticketFile2, [
       '---',
@@ -1865,7 +1886,7 @@ status: draft
     // 1. 发起方权威推导：建单不传 --from、无环境变量、无会话锁，自动自愈推导 from_lane 为 impl
     const res1 = runBaton(tmpDir, 'new audit task "验证角色自推导与锚定"', { HANDOFF_LANE: '' });
     assert.equal(res1.status, 0);
-    const id1 = res1.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation|review))|(?:\d{4,6}(?:-\d{2})?)))/)[1];
+    const id1 = res1.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation|review))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/)[1];
     const ticketFile1 = path.join(tmpDir, '.handoffs', 'handoffs', `${id1}.md`);
     const content1 = fs.readFileSync(ticketFile1, 'utf8');
     assert.match(content1, /from_lane:\s*impl/, '建单时未传 --from 必须自动推导为 impl，严禁为空字符串');
@@ -1909,18 +1930,19 @@ status: draft
     // 4. 非 audit 角色（如 arch 驳回 impl）执行 baton reject 时，元数据必须正确对齐，严禁角色倒错或写死 audit
     const res2 = runBaton(tmpDir, 'new impl task "架构治理任务" --as arch');
     assert.equal(res2.status, 0);
-    const id2 = res2.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation|review))|(?:\d{4,6}(?:-\d{2})?)))/)[1];
+    const id2 = res2.stdout.match(/([A-Za-z0-9_-]+-\d{8}-(?:(?:\d{2}-(?:task|bug|feature|question|continuation|review))|(?:\d{4,6}(?:-\d{2})?))(?:-R\d+)?)/)[1];
     const ticketFile2 = path.join(tmpDir, '.handoffs', 'handoffs', `${id2}.md`);
     assert.match(fs.readFileSync(ticketFile2, 'utf8'), /from_lane:\s*arch/, '显式 --as arch 建单必须记录 from_lane: arch');
 
     // 转递工单
     runBaton(tmpDir, `forward ${id2} --no-wait --as arch`);
 
-    // arch 发现不合规主动驳回退回
+    // arch 发现不合规主动驳回退回（从 -R1 原地演进为 -R2）
     const rejectRes = runBaton(tmpDir, `reject ${id2} -n "设计规格不满足需求" --as arch`);
     assert.equal(rejectRes.status, 0, `arch 驳回应成功: ${rejectRes.stderr}`);
-    const receiptFile2 = path.join(tmpDir, '.handoffs', 'receipts', `${id2}-resp.md`);
-    assert.ok(fs.existsSync(receiptFile2), '驳回必须生成回执留痕');
+    const id2R2 = id2.replace(/-R\d+$/, '-R2');
+    const receiptFile2 = path.join(tmpDir, '.handoffs', 'receipts', `${id2R2}-resp.md`);
+    assert.ok(fs.existsSync(receiptFile2), '驳回必须生成演进后的 -R2 回执留痕');
     const receiptContent2 = fs.readFileSync(receiptFile2, 'utf8');
     assert.match(receiptContent2, /from_lane:\s*arch/, '驳回回执中的 from_lane 必须为真实驳回者 arch');
     assert.match(receiptContent2, /to_lane:\s*impl/, '驳回回执中的 to_lane 必须为被退回的目标方 impl');
@@ -1930,5 +1952,84 @@ status: draft
     assert.equal(statusRes.status, 0);
     assert.match(statusRes.stdout, /lane=impl/, '看板回显退回目标时必须为真实 lane，严禁为空白');
     assert.ok(!statusRes.stdout.includes('lane= '), '看板严禁出现 lane= 空白');
+  });
+
+  it('43. [v2.47.0] 工单轮次后缀全生命周期演化 (-R1 -> -R2 -> -R3)、反向查寻、会话粘性锁延续与 forward --wait 无断链跟踪', async () => {
+    const tmpDir = createTestRepo();
+    const convUuid = 'd33d8c72-b6da-4bdc-9416-430213b59c60';
+    const r1Id = `${convUuid}-R1`;
+    const r2Id = `${convUuid}-R2`;
+    const r3Id = `${convUuid}-R3`;
+
+    // 1. 新建工单自动携带 -R1 后缀，而 frontmatter conversation_id 维持纯 UUID
+    const newRes = runBaton(tmpDir, 'new audit task "验证v2.47.0轮次后缀全生命周期演进" --from impl', {
+      BATON_SESSION_ID: convUuid,
+      BATON_ID_FORMAT: undefined,
+    });
+    assert.equal(newRes.status, 0, `建单失败: ${newRes.stderr}`);
+    assert.equal(extractTicketId(newRes.stdout), r1Id, '初始工单 ID 必须为 <UUID>-R1');
+
+    const hDir = path.join(tmpDir, '.handoffs', 'handoffs');
+    const rDir = path.join(tmpDir, '.handoffs', 'receipts');
+    assert.ok(fs.existsSync(path.join(hDir, `${r1Id}.md`)), '必须生成 -R1 物理工单文件');
+
+    // 2. 启动后台 forward --wait (模拟发起方监听 R1)，同时执行 reject 使其原地演进为 R2
+    // 验证 cmdWait 不会因 R1.md 被重命名为 R2.md 而报 ENOENT 断链，并准确识别 reject 事件唤醒
+    const spawnEnv = { ...process.env, BATON_SESSION_ID: convUuid, BATON_AGENT_HOST: 'antigravity', BATON_LANG: 'zh' };
+    delete spawnEnv.ANTIGRAVITY_CONVERSATION_ID;
+    delete spawnEnv.CODEBUDDY_SESSION_ID;
+    delete spawnEnv.HANDOFF_LANE;
+    const forwardChild = spawn('node', [HANDOFF_BIN, 'forward', r1Id, '--wait', '--timeout', '15', '--settle', '150ms'], {
+      cwd: tmpDir,
+      env: spawnEnv,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let waitStdout = '';
+    let waitStderr = '';
+    forwardChild.stdout.on('data', d => { waitStdout += d.toString(); });
+    forwardChild.stderr.on('data', d => { waitStderr += d.toString(); });
+
+    await new Promise(r => setTimeout(r, 800));
+    const rejRes1 = runBaton(tmpDir, `reject ${convUuid} -n "第1轮缺陷：需要补齐边界校验" --as audit`, {
+      BATON_SESSION_ID: 'audit-reviewer-session-1',
+    });
+    assert.equal(rejRes1.status, 0, `用无后缀 UUID 反向定位并驳回应当成功: ${rejRes1.stderr}`);
+
+    const waitExitCode = await new Promise((resolve, reject) => {
+      const t = setTimeout(() => { forwardChild.kill('SIGKILL'); reject(new Error('cmdWait timeout on -R1 -> -R2 evolution')); }, 12000);
+      forwardChild.on('close', code => { clearTimeout(t); resolve(code); });
+    });
+    assert.equal(waitExitCode, 0, `forward --wait 在工单演进为 R2 后应以 0 唤醒: ${waitStderr}\n${waitStdout}`);
+    assert.ok(!waitStdout.includes('物理文件已消失') && !waitStderr.includes('ENOENT'), '严禁在 -R1 -> -R2 原子重命名时触发断链错误');
+
+    // 3. 物理演进验证：R1 文件已迁至 R2，且历史粘性锁仍绑定同一同源工单家族
+    assert.ok(!fs.existsSync(path.join(hDir, `${r1Id}.md`)), '旧 -R1 工单文件应已被原子迁移');
+    assert.ok(fs.existsSync(path.join(hDir, `${r2Id}.md`)), '新 -R2 工单文件必须就位');
+    assert.ok(fs.existsSync(path.join(rDir, `${r2Id}-resp.md`)), '新 -R2 回执文件必须就位');
+
+    // 4. 用过时后缀 r1Id 反向查找与操作：receipt (同会话执行方) & prompt (发起方)
+    const promptR2 = runBaton(tmpDir, `prompt ${r1Id}`, { BATON_SESSION_ID: convUuid, BATON_LANG: 'en' });
+    assert.equal(promptR2.status, 0, `用旧 ID prompt 应透明追踪至 R2: ${promptR2.stderr}`);
+    assert.ok(promptR2.stdout.includes(`[Ticket ID] [${r2Id}]`), 'prompt 输出的 Ticket ID 必须同步为 -R2');
+    assert.ok(!promptR2.stdout.includes('[Task Round]'), 'prompt 输出不得再出现独立 [Task Round] 行');
+
+    // 执行方在同一会话中连续操作第 2 次 reject (从 R2 -> R3)，验证 session-ticket affinity 跨越 -R2 -> -R3 不报错
+    const deliverR2 = runBaton(tmpDir, `receipt ${r1Id} -n "## 状态 / 结论\\n- **结论**：PASS\\n## 修复说明\\n- 已补齐边界校验" --deliver --auto-nonce --as audit --evidence-note "复核通过"`, {
+      BATON_SESSION_ID: 'audit-reviewer-session-1',
+    });
+    assert.equal(deliverR2.status, 0, `同源会话跨越 -R2 交付不应被粘性锁误拦: ${deliverR2.stderr}`);
+
+    const rejRes2 = runBaton(tmpDir, `reject ${r2Id} -n "第2轮复核：补充性能回归证据" --as audit`, {
+      BATON_SESSION_ID: 'audit-reviewer-session-1',
+    });
+    assert.equal(rejRes2.status, 0, `同源会话跨越 -R2 -> -R3 驳回应当成功: ${rejRes2.stderr}`);
+    assert.ok(fs.existsSync(path.join(hDir, `${r3Id}.md`)), '第2轮驳回后必须演进至 -R3.md');
+    assert.ok(!fs.existsSync(path.join(hDir, `${r2Id}.md`)), '演进至 -R3 后旧 -R2.md 应已被迁移');
+
+    // 反向查寻：传入裸 UUID 或 -R1 均可命中最高演进轮次 R3
+    const showLatest = runBaton(tmpDir, `show ${convUuid}`, { BATON_SESSION_ID: convUuid });
+    assert.equal(showLatest.status, 0);
+    assert.match(showLatest.stdout, new RegExp(`^#\\s*${r3Id}`, 'm'));
+    assert.match(showLatest.stdout, /round:\s*3/);
   });
 });

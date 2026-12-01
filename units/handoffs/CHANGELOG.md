@@ -6,6 +6,12 @@
 
 ---
 
+> **v2.47.0 里程碑（2026-12-01 · 工单 ID 原生拼接轮次 `-R1 .. -RN`、原地演进防断链、出站卡片纯化移除独立 `[Task Round]` 行 · 动 STUB_BODY ⇒ 各载体须重跑 baton install）**：
+> 1. **工单 ID 原生拼接 `-R1` 与原地演进**：`baton new` 默认统一生成 `<base_id>-R1`；`baton reject` 递增轮次及 `forward --round <N>` 时通过 `evolveTicketRoundId` 原地原子重命名工单、回执、`.watch` 注册表与 `.sessions` 粘性锁至 `<base_id>-R<N>`；
+> 2. **防断链解析与粘性锁同源兼容**：`resolveTicketId` 自动反查最新轮次；`assertTicketAffinity` 基于 `stripRoundSuffix` 实施同源粘性锁定；`cmdWait` 自动追踪演进后的新轮次文件；
+> 3. **出站卡片纯化**：移除独立的 `[Task Round] Round X` 行，将轮次统一合并入 `[Ticket ID] [<id>-R<round>]`；
+> 4. **修订最高宪法 T5 与全载体刷新**：同步修订 `constitution.md` T5 条款及全载体接入桩至 `v2.47.0`。
+
 > **v2.46.0 里程碑（2026-12-01 · 可配置审查角色权能 `reviewer_lanes` · 解除 `from: impl -> to: arch` NO-GO 死锁 · 动 STUB_BODY ⇒ 各载体须重跑 baton install）**：动因——消费仓反馈当工单流向为 `from_lane: impl` $\to$ `to_lane: arch` 且架构复核给出 `NO-GO` 时，由于硬编码仅允许 `to_lane === 'audit'` 驳回，导致 `arch` 无法退回整改：
 > 1. **可配置审查角色列表（`reviewer_lanes`）**：支持在 `.handoff-hub.json` 配置 `reviewer_lanes` 或环境变量 `BATON_REVIEWER_LANES`（默认 `['audit', 'arch', 'sec', 'redteam', 'reviewer']`）；当接收方属于审查角色且非发起方时，赋予 `reject` 驳回权，同时严禁执行 `accept`/`close`/`forward`/`reopen`；
 > 2. **全链路对称适配**：同步升级 `ROLE_ACTION_MATRIX`、`cmdReject`、`cmdShow` 权能横幅及 `handoff-status.mjs` 驳回归属推算；

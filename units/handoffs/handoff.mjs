@@ -760,7 +760,28 @@ function nextSeqFor(prefix, ymd) {
   return String(max + 1).padStart(2, '0');
 }
 
-// 项目代号 + 时间戳 工单 ID 生成器（v2.35.0 · 彻底消除角色倒错与跨天序号混淆）
+// 轮次后缀辅助函数（v2.47.0 · 默认从 -R1 起步，随 Round 递增原地演进物理 ID）
+function stripRoundSuffix(id) {
+  return String(id || '').trim().replace(/\.md$/, '').replace(/-resp$/, '').replace(/-R\d+$/i, '');
+}
+function extractRoundSuffix(id) {
+  const m = String(id || '').match(/-R(\d+)$/i);
+  return m ? Number(m[1]) : 0;
+}
+function hasTicketWithBaseId(baseId) {
+  if (!baseId) return false;
+  if (fs.existsSync(path.join(H_DIR, `${baseId}.md`))) return true;
+  try {
+    const baseLower = baseId.toLowerCase();
+    for (const f of fs.readdirSync(H_DIR)) {
+      if (!f.endsWith('.md')) continue;
+      if (stripRoundSuffix(f).toLowerCase() === baseLower) return true;
+    }
+  } catch {}
+  return false;
+}
+
+// 项目代号 + 时间戳 工单 ID 生成器（v2.35.0 / v2.47.0 追加 -R1）
 function generateTimestampId(prefix) {
   const d = new Date();
   const yyyy = String(d.getFullYear());
@@ -770,54 +791,137 @@ function generateTimestampId(prefix) {
   const min = String(d.getMinutes()).padStart(2, '0');
   const ymdhm = `${yyyy}${mm}${dd}-${hh}${min}`;
   const baseId = `${prefix}-${ymdhm}`;
-  const baseFile = path.join(H_DIR, `${baseId}.md`);
-  if (!fs.existsSync(baseFile)) {
-    return baseId;
+  if (!hasTicketWithBaseId(baseId)) {
+    return `${baseId}-R1`;
   }
-  // 同一分钟内并发创建则自增追加后缀 -01, -02...
+  // 同一分钟内并发创建则自增追加后缀 -01-R1, -02-R1...
   let seq = 1;
-  while (fs.existsSync(path.join(H_DIR, `${baseId}-${String(seq).padStart(2, '0')}.md`))) {
+  while (hasTicketWithBaseId(`${baseId}-${String(seq).padStart(2, '0')}`)) {
     seq++;
   }
-  return `${baseId}-${String(seq).padStart(2, '0')}`;
+  return `${baseId}-${String(seq).padStart(2, '0')}-R1`;
 }
 
-// 全局唯一会话 ID 引擎（v2.36.0 强制）：工单 ID 必须为会话 ID，彻底消除物理 ID 与会话 ID 分裂
+// 全局唯一会话 ID 引擎（v2.36.0 / v2.47.0 强制：基础 ID 为会话 ID，拼接轮次 -R1 起步）
 function generateConversationIdTicket() {
   const sess = getSessionId();
   const hasRealSession = sess && sess !== 'global' && !sess.startsWith('ppid-');
   const baseId = hasRealSession ? sess : crypto.randomUUID();
-  let candidate = baseId;
-  const baseFile = path.join(H_DIR, `${candidate}.md`);
-  if (!fs.existsSync(baseFile)) {
-    return candidate;
+  if (!hasTicketWithBaseId(baseId)) {
+    return `${baseId}-R1`;
   }
   // 同一会话若已存在历史工单，追加序号后缀保持唯一
   let seq = 1;
-  while (fs.existsSync(path.join(H_DIR, `${baseId}-${String(seq).padStart(2, '0')}.md`))) {
+  while (hasTicketWithBaseId(`${baseId}-${String(seq).padStart(2, '0')}`)) {
     seq++;
   }
-  return `${baseId}-${String(seq).padStart(2, '0')}`;
+  return `${baseId}-${String(seq).padStart(2, '0')}-R1`;
 }
 
-// 智能工单 ID 解析器（支持直接工单 ID 或通过 conversation_id / 前缀双向反查）
+// 工单轮次原地演进重命名引擎（v2.47.0 · <baseId>-R1 -> <baseId>-R2 ...）
+function evolveTicketRoundId(curId, nextRound) {
+  const baseId = stripRoundSuffix(curId);
+  const targetRound = Number(nextRound) || 1;
+  const newId = `${baseId}-R${targetRound}`;
+  if (!baseId || newId === curId) {
+    return { oldId: curId, newId: curId, evolved: false };
+  }
+
+  // 1. 重命名工单文件 handoffs/<curId>.md -> handoffs/<newId>.md
+  const oldHFile = path.join(H_DIR, `${curId}.md`);
+  const newHFile = path.join(H_DIR, `${newId}.md`);
+  if (fs.existsSync(oldHFile)) {
+    if (!fs.existsSync(newHFile)) {
+      try {
+        fs.renameSync(oldHFile, newHFile);
+      } catch {
+        const content = safeReadFileWithRetry(oldHFile, 'utf8');
+        writeAtomic(newHFile, content);
+        try { fs.unlinkSync(oldHFile); } catch {}
+      }
+    } else {
+      try { fs.unlinkSync(oldHFile); } catch {}
+    }
+  }
+
+  // 2. 重命名回执文件及备份 receipts/<curId>-resp.md -> receipts/<newId>-resp.md
+  const oldRFile = path.join(R_DIR, `${curId}-resp.md`);
+  const newRFile = path.join(R_DIR, `${newId}-resp.md`);
+  if (fs.existsSync(oldRFile) && !fs.existsSync(newRFile)) {
+    try {
+      const rRaw = safeReadFileWithRetry(oldRFile, 'utf8');
+      const rFm = readFM(rRaw) || {};
+      writeFM(newRFile, { ...rFm, handoff_id: newId }, stripFM(rRaw));
+      try { fs.unlinkSync(oldRFile); } catch {}
+    } catch {}
+  }
+  const oldBak = path.join(R_DIR, `${curId}-resp.bak.md`);
+  const newBak = path.join(R_DIR, `${newId}-resp.bak.md`);
+  if (fs.existsSync(oldBak) && !fs.existsSync(newBak)) {
+    try { fs.renameSync(oldBak, newBak); } catch {}
+  }
+
+  // 3. 迁移 .watch/<curId>.json -> .watch/<newId>.json
+  const watchDir = path.join(ROOT, '.watch');
+  const oldWatch = path.join(watchDir, `${curId}.json`);
+  const newWatch = path.join(watchDir, `${newId}.json`);
+  if (fs.existsSync(oldWatch) && !fs.existsSync(newWatch)) {
+    try { fs.renameSync(oldWatch, newWatch); } catch {}
+  }
+
+  // 4. 同步迁移会话粘性锁 .handoffs/.sessions/*.json 中绑定的工单 ID
+  try {
+    if (fs.existsSync(SESSIONS_DIR)) {
+      const baseLower = baseId.toLowerCase();
+      for (const sf of fs.readdirSync(SESSIONS_DIR)) {
+        if (!sf.endsWith('.json')) continue;
+        const sp = path.join(SESSIONS_DIR, sf);
+        try {
+          const sdata = JSON.parse(fs.readFileSync(sp, 'utf8'));
+          if (sdata && sdata.bound_ticket && stripRoundSuffix(sdata.bound_ticket).toLowerCase() === baseLower) {
+            sdata.bound_ticket = newId;
+            sdata.bound_round = targetRound;
+            writeAtomic(sp, JSON.stringify(sdata, null, 2));
+          }
+        } catch {}
+      }
+    }
+  } catch {}
+
+  return { oldId: curId, newId, evolved: true };
+}
+
+// 智能工单 ID 解析器（支持直接工单 ID、同源基础 ID/旧轮次号向最新轮次演进解析，或通过 conversation_id 反查）
 function resolveTicketId(id) {
   if (!id) return id;
   const clean = String(id).trim().replace(/\.md$/, '').replace(/-resp$/, '');
   const direct = path.join(H_DIR, `${clean}.md`);
   if (fs.existsSync(direct)) return clean;
-  // 支持通过 conversation_id 或 UUID 前缀反查工单 ID（支持大小写不敏感与跨平台路径）
+  // 支持通过文件名大小写不敏感、同源基础 ID (-R<N>) 或 conversation_id 双向反查工单 ID
   if (fs.existsSync(H_DIR)) {
     try {
       const files = fs.readdirSync(H_DIR).filter(f => f.endsWith('.md') && f.toUpperCase() !== 'README.MD');
       const cleanLower = clean.toLowerCase();
-      // 1. 优先查文件名（大小写不敏感匹配）
+      // 1. 优先精确查文件名（大小写不敏感匹配）
       for (const f of files) {
         if (f.toLowerCase().replace(/\.md$/, '') === cleanLower) {
           return f.replace(/\.md$/, '');
         }
       }
-      // 2. 查 frontmatter 中的 conversation_id / handoff_id
+      // 2. 同源基础 ID 匹配（如传入裸 UUID 或旧 -R1，自动解析为当前已演进的最新轮次 -R7）
+      const baseLower = stripRoundSuffix(clean).toLowerCase();
+      const roundMatches = [];
+      for (const f of files) {
+        const fid = f.replace(/\.md$/, '');
+        if (stripRoundSuffix(fid).toLowerCase() === baseLower) {
+          roundMatches.push({ id: fid, round: extractRoundSuffix(fid) });
+        }
+      }
+      if (roundMatches.length > 0) {
+        roundMatches.sort((a, b) => a.round - b.round || a.id.localeCompare(b.id));
+        return roundMatches[roundMatches.length - 1].id;
+      }
+      // 3. 查 frontmatter 中的 conversation_id
       const matches = [];
       for (const f of files) {
         try {
@@ -825,15 +929,16 @@ function resolveTicketId(id) {
           const fm = readFM(raw);
           if (fm && fm.conversation_id) {
             const convLower = String(fm.conversation_id).toLowerCase();
-            if (convLower === cleanLower || convLower.startsWith(cleanLower)) {
-              matches.push(fm.handoff_id || f.replace(/\.md$/, ''));
+            if (convLower === cleanLower || convLower === baseLower || convLower.startsWith(cleanLower)) {
+              const fid = fm.handoff_id || f.replace(/\.md$/, '');
+              matches.push({ id: fid, round: extractRoundSuffix(fid) });
             }
           }
         } catch {}
       }
       if (matches.length > 0) {
-        matches.sort();
-        return matches[matches.length - 1];
+        matches.sort((a, b) => a.round - b.round || a.id.localeCompare(b.id));
+        return matches[matches.length - 1].id;
       }
     } catch {}
   }
@@ -1273,10 +1378,10 @@ function assertTicketAffinity(ticketId, op, args = []) {
     return;
   }
 
-  const normBound = String(boundTicket).toLowerCase().trim();
-  const normTarget = String(ticketId).toLowerCase().trim();
+  const normBoundBase = stripRoundSuffix(boundTicket).toLowerCase();
+  const normTargetBase = stripRoundSuffix(ticketId).toLowerCase();
 
-  if (normBound !== normTarget) {
+  if (normBoundBase !== normTargetBase) {
     const isZh = detectLang() === 'zh';
     if (isZh) {
       console.error(`\n❌ 跨工单污染拦截 (CROSS_TICKET_CONTAMINATION_BLOCKED):`);
@@ -1305,10 +1410,11 @@ function bindSessionTicket(ticketId, round = 1, force = false) {
   const sessData = getSessionData();
   const normTarget = String(ticketId).trim();
   const r = Number(round) || 1;
-  if (force || !sessData.bound_ticket || String(sessData.bound_ticket).toLowerCase() === normTarget.toLowerCase()) {
+  const isSameFamily = sessData.bound_ticket && stripRoundSuffix(sessData.bound_ticket).toLowerCase() === stripRoundSuffix(normTarget).toLowerCase();
+  if (force || !sessData.bound_ticket || isSameFamily) {
     setSessionData({
       bound_ticket: normTarget,
-      bound_round: (force && String(sessData.bound_ticket).toLowerCase() !== normTarget.toLowerCase())
+      bound_round: (force && !isSameFamily)
         ? r
         : Math.max(Number(sessData.bound_round) || 1, r)
     });
@@ -1775,7 +1881,7 @@ function cmdNew(args) {
   if (idFormat === 'legacy' || args.includes('--legacy-id') || process.env.BATON_LEGACY_ID === '1') {
     const ymd = todayYMD();
     const seq = nextSeqFor(t.toUpperCase(), ymd);
-    id = `${t.toUpperCase()}-${ymd}-${seq}-${ty}`;
+    id = `${t.toUpperCase()}-${ymd}-${seq}-${ty}-R1`;
   } else if (idFormat === 'timestamp' || args.includes('--timestamp-id')) {
     id = generateTimestampId(t.toUpperCase());
   } else {
@@ -1877,7 +1983,7 @@ function cmdNewIntra(args) {
   if (idFormat === 'legacy' || args.includes('--legacy-id') || process.env.BATON_LEGACY_ID === '1') {
     const ymd = todayYMD();
     const seq = nextSeqFor(l, ymd);
-    id = `${l}-${ymd}-${seq}-${ty}`;
+    id = `${l}-${ymd}-${seq}-${ty}-R1`;
   } else if (idFormat === 'timestamp' || args.includes('--timestamp-id')) {
     const projectCode = String(HUB_CONFIG.project || path.basename(path.resolve(ROOT, '..')) || 'BATON').toUpperCase();
     id = generateTimestampId(projectCode);
@@ -2362,7 +2468,9 @@ function cmdReject(args) {
 
     const rejectTime = new Date().toISOString();
     const curCount = Number(hFm?.reject_count || 0) + 1;
+    const nextId = `${stripRoundSuffix(id)}-R${nextRound}`;
     const updateReject = {
+      handoff_id: nextId,
       status: 'forwarded',
       delivered_at: '',
       accepted_at: '',
@@ -2374,48 +2482,53 @@ function cmdReject(args) {
       needs_change: true
     };
     if (MODE === 'intra-repo' && String(hFm?.to_lane || '').toLowerCase() === 'audit') {
-      updateReject.audit_nonce = generateAuditNonce(id);
+      updateReject.audit_nonce = generateAuditNonce(nextId);
       const isZh = detectLang() === 'zh';
       console.log(isZh
-        ? `ℹ️ 工单已进入 Round ${nextRound}，已轮转全新 Audit Nonce: ${updateReject.audit_nonce}`
-        : `ℹ️ Ticket entered Round ${nextRound}, rotated new Audit Nonce: ${updateReject.audit_nonce}`);
+        ? `ℹ️ 工单已进入 Round ${nextRound}（ID 演进为 ${nextId}），已轮转全新 Audit Nonce: ${updateReject.audit_nonce}`
+        : `ℹ️ Ticket entered Round ${nextRound} (ID evolved to ${nextId}), rotated new Audit Nonce: ${updateReject.audit_nonce}`);
     }
-    // 关键原子写入：将驳回记录与 Frontmatter 一次性原子写入工单文件，杜绝中间非完整态被监听器捕获
+    // 关键原子写入与原地演进：先迁移附属文件并写入新轮次工单，保证监听方无撕裂窗口
+    const newFile = path.join(H_DIR, `${nextId}.md`);
     const parsedTicketFM = readFM(updatedTicket) || {};
     const mergedTicketFM = { ...parsedTicketFM, ...updateReject };
-    writeFM(file, mergedTicketFM, stripFM(updatedTicket));
-    logStateJournal(id, 'reject', {
+    writeFM(newFile, mergedTicketFM, stripFM(updatedTicket));
+    const evo = evolveTicketRoundId(id, nextRound);
+    const activeId = evo.newId || nextId;
+    logStateJournal(activeId, 'reject', {
       from_status: st,
       to_status: 'forwarded',
       rejected_at: rejectTime,
       note,
       reject_count: curCount,
       rejected_by: cur,
+      evolved_from: evo.evolved ? id : undefined,
+      evolved_to: evo.evolved ? activeId : undefined,
       audit_nonce: updateReject.audit_nonce
     });
-    console.log(`✅ 已驳回退回: ${id} → forwarded（驳回理由已写入工单与回执）`);
+    console.log(`✅ 已驳回退回: ${activeId} → forwarded（${evo.evolved ? `已由 ${id} 演进为 ${activeId}，` : ''}驳回理由已写入工单与回执）`);
     if (MODE === 'intra-repo') {
       const isZh = detectLang() === 'zh';
       const rejectorRole = resolveLaneRole(cur) || (isZh ? '驳回方' : 'Rejector');
       const targetLane = (isAuditor || !isFromLane) ? (hFm?.from_lane || 'impl') : (hFm?.to_lane || 'impl');
       const targetRole = resolveLaneRole(targetLane) || (isZh ? '实现方' : 'Implementer');
-      const rDisplay = path.join(H_DIR, `../receipts/${id}-resp.md`);
+      const rDisplay = path.join(H_DIR, `../receipts/${activeId}-resp.md`);
       const rCleanDisplay = rDisplay.startsWith(os.homedir()) ? '~' + rDisplay.slice(os.homedir().length) : rDisplay;
       const cleanNote = (note || '').split('\n')[0].trim().slice(0, 40);
       const noteSuffix = cleanNote ? ` · ${cleanNote}` : '';
       let verdictLine;
       if (cur === 'audit') {
         verdictLine = isZh
-          ? `请 [${targetLane}] 按驳回记录修订并重新交付 [${id}]：${rCleanDisplay}（Round ${nextRound} · NO-GO${noteSuffix}）\n（审计完成，裁决 NO-GO（工单已退回${targetRole}进入 Round ${nextRound}））`
-          : `Please [${targetLane}] revise per rejection record and re-deliver [${id}]: ${rCleanDisplay} (Round ${nextRound} · NO-GO${noteSuffix})\n(Audit complete, verdict NO-GO (Ticket returned to ${targetRole} entering Round ${nextRound}))`;
+          ? `请 [${targetLane}] 按驳回记录修订并重新交付 [${activeId}]：${rCleanDisplay}（Round ${nextRound} · NO-GO${noteSuffix}）\n（审计完成，裁决 NO-GO（工单已退回${targetRole}进入 Round ${nextRound}））`
+          : `Please [${targetLane}] revise per rejection record and re-deliver [${activeId}]: ${rCleanDisplay} (Round ${nextRound} · NO-GO${noteSuffix})\n(Audit complete, verdict NO-GO (Ticket returned to ${targetRole} entering Round ${nextRound}))`;
       } else if (isFromLane) {
         verdictLine = isZh
-          ? `请 [${targetLane}] 按驳回记录修订并重新交付 [${id}]：${rCleanDisplay}（Round ${nextRound} · NO-GO${noteSuffix}）\n（${rejectorRole}验收未通过，裁决 NO-GO（工单已退回${targetRole}进入 Round ${nextRound}））`
-          : `Please [${targetLane}] revise per rejection record and re-deliver [${id}]: ${rCleanDisplay} (Round ${nextRound} · NO-GO${noteSuffix})\n(${rejectorRole} verification failed, verdict NO-GO (Ticket returned to ${targetRole} entering Round ${nextRound}))`;
+          ? `请 [${targetLane}] 按驳回记录修订并重新交付 [${activeId}]：${rCleanDisplay}（Round ${nextRound} · NO-GO${noteSuffix}）\n（${rejectorRole}验收未通过，裁决 NO-GO（工单已退回${targetRole}进入 Round ${nextRound}））`
+          : `Please [${targetLane}] revise per rejection record and re-deliver [${activeId}]: ${rCleanDisplay} (Round ${nextRound} · NO-GO${noteSuffix})\n(${rejectorRole} verification failed, verdict NO-GO (Ticket returned to ${targetRole} entering Round ${nextRound}))`;
       } else {
         verdictLine = isZh
-          ? `请 [${targetLane}] 按驳回记录修订并重新交付 [${id}]：${rCleanDisplay}（Round ${nextRound} · NO-GO${noteSuffix}）\n（${rejectorRole}驳回退回，裁决 NO-GO（工单已退回${targetRole}进入 Round ${nextRound}））`
-          : `Please [${targetLane}] revise per rejection record and re-deliver [${id}]: ${rCleanDisplay} (Round ${nextRound} · NO-GO${noteSuffix})\n(${rejectorRole} rejected, verdict NO-GO (Ticket returned to ${targetRole} entering Round ${nextRound}))`;
+          ? `请 [${targetLane}] 按驳回记录修订并重新交付 [${activeId}]：${rCleanDisplay}（Round ${nextRound} · NO-GO${noteSuffix}）\n（${rejectorRole}驳回退回，裁决 NO-GO（工单已退回${targetRole}进入 Round ${nextRound}））`
+          : `Please [${targetLane}] revise per rejection record and re-deliver [${activeId}]: ${rCleanDisplay} (Round ${nextRound} · NO-GO${noteSuffix})\n(${rejectorRole} rejected, verdict NO-GO (Ticket returned to ${targetRole} entering Round ${nextRound}))`;
       }
       if (isZh) {
         console.log(`\nℹ️ 裁决收尾（接收方回复末尾仅单行纯文本，无需标题与代码块）:`);
@@ -3328,8 +3441,9 @@ async function cmdForward(args) {
     }
   }
 
-  for (const id of ids) {
-    const file = path.join(H_DIR, `${id}.md`);
+  for (let idx = 0; idx < ids.length; idx++) {
+    let id = ids[idx];
+    let file = path.join(H_DIR, `${id}.md`);
     if (!fs.existsSync(file)) {
       console.error('找不到交接: ' + file);
       process.exit(1);
@@ -3396,6 +3510,17 @@ async function cmdForward(args) {
             : `⚠️ [Double-Blind Notice] Dispatched to audit without --blind: ticket will not be sanitized.`);
         }
         setFM(file, forwardUpdates);
+      }
+      // 若显式传入 --round 且使轮次与当前文件后缀不一致，同步演进物理 ID (-R<N>)
+      const finalRound = forwardUpdates.round || fm.round || 1;
+      if (roundFlag && Number(roundFlag) > 0 && extractRoundSuffix(id) !== finalRound) {
+        const evo = evolveTicketRoundId(id, finalRound);
+        if (evo.evolved) {
+          id = evo.newId;
+          ids[idx] = id;
+          file = path.join(H_DIR, `${id}.md`);
+          setFM(file, { handoff_id: id, round: finalRound });
+        }
       }
       logStateJournal(id, 'forward', {
         from_status: fm.status,
@@ -3612,8 +3737,8 @@ function cmdShow(args) {
 const STATUSES = new Set(['draft', 'forwarded', 'received', 'delivered', 'closed']);
 // 由 TARGETS 派生（单源），避免 README/COMMANDS/正则多处枚举漂移
 const TARGET_ALT = [...TARGETS].map(t => t.toUpperCase()).join('|');
-const H_RE = new RegExp(`^(${TARGET_ALT})-\\d{8}-(?:(?:\\d{2}-(?:bug|feature|breaking|question))|(?:\\d{4,6}(?:-\\d{2})?))\\.md$`);
-const R_RE = new RegExp(`^(${TARGET_ALT})-\\d{8}-(?:(?:\\d{2}-(?:bug|feature|breaking|question))|(?:\\d{4,6}(?:-\\d{2})?))-resp\\.md$`);
+const H_RE = new RegExp(`^(?:(?:${TARGET_ALT})-\\d{8}-(?:(?:\\d{2}-(?:bug|feature|breaking|question))|(?:\\d{4,6}(?:-\\d{2})?))|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:-\\d{2})?)(?:-R\\d+)?\\.md$`, 'i');
+const R_RE = new RegExp(`^(?:(?:${TARGET_ALT})-\\d{8}-(?:(?:\\d{2}-(?:bug|feature|breaking|question))|(?:\\d{4,6}(?:-\\d{2})?))|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:-\\d{2})?)(?:-R\\d+)?-resp\\.md$`, 'i');
 /** 转递提示词（v2.8.3 一行式 · 2026-09-10 与回执方向「请收」一行式对称）。
  *
  * 演进史：~24 行（内联步骤）→ 3 行指针版（v2.8）→ 散文 Path 定向版（2026-09-10）→ 一行式（v2.8.3）。
@@ -3659,7 +3784,7 @@ const STUB_BODY_ZH = `### Agent Baton (Handoff) 接入桩（轻量韧性版 · �
 
 **核心守卫与身份（强制）**
 - **物理工作区边界**：会话严格绑定当前宿主工作区，严禁跨仓 cd 操作外部代码；跨仓请输出交接提示词引导人类在目标仓 Agent 会话中派发。
-- **一单到底与互斥粘性锁（强制 · v2.44.0）**：工单物理 ID 即为会话 ID（全局唯一统一），严禁物理 ID 与会话 ID 分裂。同一接单会话严格绑定单一工单（一单到底），严禁跨工单越界写操作（CROSS_TICKET_CONTAMINATION_BLOCKED）；所有轮次（Round 1..N）在原单同一 ID 下流转闭环，严禁轮次变异；任务主题全生命周期保持一致。
+- **一单到底与互斥粘性锁（强制 · v2.47.0）**：工单基础 ID 即为会话 ID（全局唯一统一），物理 ID 与文件名默认以 \`-R1\` 起步并随轮次原地演进（\`<conversation_id>-R<round>\`）。同一接单会话严格绑定同源工单家族（一单到底），严禁跨工单越界写操作（CROSS_TICKET_CONTAMINATION_BLOCKED）；任务主题全生命周期保持一致。
 - **严禁跨会话处理工单（最高宪法级隔离）**：工单全程严格绑定发起会话；严禁跨会话处理/推进/闭环外部工单（\`forward\`/\`accept\`/\`reopen\` 仅限原发起会话执行；接收方接单必须显式带工单编号，严禁从全局待办中盲目抢单）。
 - **命令形态与显式身份**：一律 \`baton <op>\` 或 \`handoff <op>\`。全面支持 \`--as <lane>\` 显式声明身份，同一会话无缝切换多工单。
 - **会话身份锁与凭证防伪**：支持 \`baton lane <lane>\` 锁定会话身份；环境绑定优先级 \`HANDOFF_LANE\` > \`baton lane\` > \`--as <lane>\`；审计交付必须持有 \`audit.token\` 密码学签章，禁止发起方跨角色自我闭环。
@@ -3692,8 +3817,7 @@ const STUB_BODY_ZH = `### Agent Baton (Handoff) 接入桩（轻量韧性版 · �
    Please [<to_lane>] take handoff:
    [Initiator] [<from_lane>]
    [Task Topic] <Title>
-   [Task Round] Round <round> (Review Round <round>)
-   [Ticket ID] [<conversation_id>]
+   [Ticket ID] [<conversation_id>-R<round>]
    [Ticket Path] <Path>
    [Assignee Instruction] baton lane <to_lane> (or pass --as <to_lane>)
    \`\`\`
@@ -3706,7 +3830,7 @@ const STUB_BODY_EN = `### Agent Baton (Handoff) Guard Stub (Resilient & Slim · 
 
 **Core Guards & Identity (Mandatory)**
 - **Workspace Boundary**: Agent session is strictly pinned to active workspace. Never cross boundaries via cd to mutate external code; output a Baton Pass Prompt for cross-repo tasks.
-- **Single Ticket Lifecycle & Affinity Lock (Mandatory · v2.44.0)**: Ticket physical ID is conversation ID (unified), immutable across all rounds (Round 1..N); agent session strictly locked to single ticket per context (anti-cross-ticket contamination); task topic remains constant.
+- **Single Ticket Lifecycle & Affinity Lock (Mandatory · v2.47.0)**: Ticket base ID is conversation ID, starting at \`-R1\` and evolving in-place with rounds (\`<conversation_id>-R<round>\`); agent session strictly locked to the ticket family per context (anti-cross-ticket contamination); task topic remains constant.
 - **Anti-Cross-Session Hard Gate (Constitutional Isolation)**: Tickets strictly bind to initiator conversation; cross-session mutation/closure (\`forward\`/\`accept\`/\`reopen\`) is prohibited. Receivers take tickets with explicit IDs.
 - **CLI Form & Explicit Identity**: Always use \`baton <op>\` or \`handoff <op>\`. Full support for \`--as <lane>\` explicit identity override, enabling multi-ticket processing within the same session.
 - **Session Lane Lock & Cryptographic Signatures**: Lock identity via \`baton lane <lane>\`; precedence is \`HANDOFF_LANE\` > \`baton lane\` > \`--as <lane>\`; audit delivery requires \`audit.token\` signatures.
@@ -3739,8 +3863,7 @@ const STUB_BODY_EN = `### Agent Baton (Handoff) Guard Stub (Resilient & Slim · 
    Please [<to_lane>] take handoff:
    [Initiator] [<from_lane>]
    [Task Topic] <Title>
-   [Task Round] Round <round> (Review Round <round>)
-   [Ticket ID] [<conversation_id>]
+   [Ticket ID] [<conversation_id>-R<round>]
    [Ticket Path] <Path>
    [Assignee Instruction] baton lane <to_lane> (or pass --as <to_lane>)
    \`\`\`
@@ -4460,18 +4583,16 @@ function cmdPrompt(args) {
     const fromRole = fromLane || 'initiator';
     const cleanTitle = sanitizeTaskTopic(title);
     const round = Number(fm.round || 1);
-    const roundLine = round > 1 ? `[Task Round] Round ${round} (Review Round ${round})\n` : '';
     const profileLine = fm.tool_profile === 'readonly' ? `[Tool Profile] tool_profile=readonly (Read-only: Prohibited from modifying production code)\n` : '';
-    const convId = fm.conversation_id || getSessionId();
-    const promptId = convId || id;
+    const promptId = `${stripRoundSuffix(id)}-R${round}`;
     const initiatorLine = `[Initiator] [${fromRole}]\n`;
     const isAuditLane = (toLane === 'audit');
     const roleAnchor = isAuditLane ? `[Role Anchor] This session is an isolated audit sandbox. Act directly as the audit verifier to execute and verify tests (do not trigger dispatch/forwarding logic).\n` : '';
     const instructionLine = `\n[Assignee Instruction] baton lane ${toLane} (or pass --as ${toLane})`;
 
     const promptCardText = (ws === 'worktree')
-      ? `Please [${toRole}] take handoff in isolated worktree:\n${initiatorLine}${roleAnchor}[Task Topic] ${cleanTitle}\n${roundLine}${profileLine}[Worktree] ${path.join('.worktrees', id)}\n[Ticket ID] [${promptId}]\n[Ticket Path] ${display}${instructionLine}`.trimEnd()
-      : `Please [${toRole}] take handoff:\n${initiatorLine}${roleAnchor}[Task Topic] ${cleanTitle}\n${roundLine}${profileLine}[Ticket ID] [${promptId}]\n[Ticket Path] ${display}${instructionLine}`.trimEnd();
+      ? `Please [${toRole}] take handoff in isolated worktree:\n${initiatorLine}${roleAnchor}[Task Topic] ${cleanTitle}\n${profileLine}[Worktree] ${path.join('.worktrees', id)}\n[Ticket ID] [${promptId}]\n[Ticket Path] ${display}${instructionLine}`.trimEnd()
+      : `Please [${toRole}] take handoff:\n${initiatorLine}${roleAnchor}[Task Topic] ${cleanTitle}\n${profileLine}[Ticket ID] [${promptId}]\n[Ticket Path] ${display}${instructionLine}`.trimEnd();
 
     const chosenPromptText = promptCardText;
     writeLatestPrompt(chosenPromptText, cleanTitle, id);
@@ -4572,13 +4693,11 @@ function cmdPrompt(args) {
   const targetLabel = pTarget || 'dependency';
   const cleanTitle = sanitizeTaskTopic(title);
   const round = Number(readFM(content)?.round || 1);
-  const roundLine = round > 1 ? `[Task Round] Round ${round} (Review Round ${round})\n` : '';
-  const convId = readFM(content)?.conversation_id || getSessionId();
-  const promptId = convId || id;
+  const promptId = `${stripRoundSuffix(id)}-R${round}`;
   const crossIsAudit = (String(readFM(content)?.to_lane || '').toLowerCase() === 'audit');
   const crossRoleAnchor = crossIsAudit ? `[Role Anchor] This session is an isolated audit sandbox. Act directly as the audit verifier to execute and verify tests (do not trigger dispatch/forwarding logic).\n` : '';
 
-  const promptCardText = `Please [${targetLabel}] take handoff:\n${crossRoleAnchor}[Task Topic] ${cleanTitle}\n${roundLine}[Ticket ID] [${promptId}]\n[Ticket Path] ${display}`.trimEnd();
+  const promptCardText = `Please [${targetLabel}] take handoff:\n${crossRoleAnchor}[Task Topic] ${cleanTitle}\n[Ticket ID] [${promptId}]\n[Ticket Path] ${display}`.trimEnd();
   const chosenPromptText = promptCardText;
   writeLatestPrompt(chosenPromptText, cleanTitle, id);
   const clipOk = copyToClipboard(chosenPromptText);
@@ -5767,9 +5886,9 @@ async function cmdWait(args) {
       ) {
         return;
       }
-      // 必须是 .md 结尾并且包含某个工单 ID（小写对齐）
+      // 必须是 .md 结尾并且包含某个工单基 ID（兼容 -R<N> 轮次演进后的新文件名）
       if (baseName.endsWith('.md')) {
-        isRelevant = ids.some(id => baseName.includes(id.toLowerCase()));
+        isRelevant = ids.some(id => baseName.includes(stripRoundSuffix(id).toLowerCase()));
       }
     } else {
       // 在 macOS (Darwin FSEvents) 上 filename 为 null 时，做一次极轻量的快速 mtime 检查，若目标文件没有任何变动则直接丢弃
@@ -6009,11 +6128,22 @@ async function cmdWait(args) {
       }
 
       for (const [id, t] of ticketMap.entries()) {
-        // 若工单原文件被物理删除（例如分支切换或误删），则退出监听避免无限空耗电量
+        // 若原文件不存在，优先检查是否已因驳回/轮次递增原地演进为同源新轮次文件 (<baseId>-R<N>.md)
         if (!fs.existsSync(t.hFile)) {
-          console.warn(`\n⚠️ [工单文件缺失] 工单文件已不存在: ${t.hFile}，停止监听退出。`);
-          cleanupAll();
-          process.exit(1);
+          const evolvedId = resolveTicketId(stripRoundSuffix(t.id));
+          const evolvedHFile = path.join(H_DIR, `${evolvedId}.md`);
+          if (evolvedId && evolvedId !== t.id && fs.existsSync(evolvedHFile)) {
+            t.id = evolvedId;
+            t.hFile = evolvedHFile;
+            t.rFile = path.join(R_DIR, `${evolvedId}-resp.md`);
+            t.lastHMtime = 0;
+            t.lastRMtime = 0;
+          } else {
+            // 若工单原文件被物理删除（例如分支切换或误删），则退出监听避免无限空耗电量
+            console.warn(`\n⚠️ [工单文件缺失] 工单文件已不存在: ${t.hFile}，停止监听退出。`);
+            cleanupAll();
+            process.exit(1);
+          }
         }
 
         // 1. 检查 hFile 的 mtime 是否变动（mtime 守卫 + 安全读取）
@@ -6044,7 +6174,7 @@ async function cmdWait(args) {
           try {
             const rRaw = fs.readFileSync(t.rFile, 'utf8');
             const rFm = readFM(rRaw);
-            if (rFm && (rFm.handoff_id === id || rFm.id === id || !rFm.handoff_id)) {
+            if (rFm && (rFm.handoff_id === t.id || rFm.id === t.id || stripRoundSuffix(rFm.handoff_id) === stripRoundSuffix(t.id) || !rFm.handoff_id)) {
               t.lastRMtime = rMtime; // 仅在安全读取成功后提交 mtime
               const hasValidRDelivered = isDeliveryValid(rFm.delivered_at, t.hFm.rejected_at);
               const hasValidHDelivered = isDeliveryValid(t.hFm.delivered_at, t.hFm.rejected_at);
