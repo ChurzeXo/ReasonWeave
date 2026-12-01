@@ -254,7 +254,7 @@ ln -sf ~/dev-templates/hooks/pre-commit-miniprogram .git/hooks/pre-commit
 - **紧急豁免机制**：生产紧急 Hotfix 支持通过 `SKIP_WIRING_GATE=1 git commit -m "..."` 临时跳过。
 
 ### 场景 F：在 AI 客户端安装与重载 ReasonWeave MCP 2.0（ADR-0021）
-完成全局安装（`npm install -g reasonweave` 或源码仓 `npm link`）后，只需**全局单实例挂载一次 `reasonweave` MCP Server**——所有 18 个工具均原生支持显式传入 `cwd` 与 `session_id`，可在同一客户端中无缝跨仓操作全部消费方仓库：
+完成全局安装（`npm install -g reasonweave` 或源码仓 `npm link`）后，只需**全局单实例挂载一次 `reasonweave` MCP Server**——所有 21 个工具均原生支持显式传入 `cwd` 与 `session_id`，可在同一客户端中无缝跨仓操作全部消费方仓库：
 
 ```bash
 # 1. Claude Code CLI 一键用户级注册

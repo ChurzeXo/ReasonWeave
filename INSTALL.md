@@ -241,7 +241,9 @@ baton receipt <id> -n "<正文>" --deliver --as <lane> --evidence-paths "真实�
 baton deliver <id> --as <lane> # 终态交付（唤醒发起方独立验收，校验结论硬锚点与 HMAC 凭据）
 baton reject <id> -n "<理由>" --as <lane>                # 受阻 / NO-GO 安全下车（轮次唯一自增点）
 baton accept <id> -n "<结论>" --as <lane>                # 发起方独立实测后闭环
-baton reopen <id> -n "<理由>"  # 误闭环重开
+baton reopen <id> -n "<理由>"  # 误闭环/误作废重开
+baton cancel <id> -n "<理由>"  # 主动废弃未闭环工单（转为 cancelled 终态并解绑监听/会话锁）
+baton archive [<id>|--older-than 7d] [--dry-run]          # 归档终态工单及回执至 archive/YYYY-MM/
 baton nonce <id> [--reissue]   # 查看 / 重签 Audit Nonce
 baton check [id] [--fix]       # 全库或单工单合规体检
 baton throttle <id> -- <cmd>   # 静默管道跑长任务
