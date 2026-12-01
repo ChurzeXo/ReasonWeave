@@ -150,6 +150,12 @@ baton-audit-runner run <ID> [--auto-receipt] # 在无上下文隔离进程中自
 adr-init <目标目录> <档位: light|standard|frozen> "<项目名>"
 ```
 
+### 6. `rw-mcp` — MCP 2.0 智能体工程协议服务器 (v0.2.1)
+```bash
+rw-mcp inspect [--cwd <项目路径>]   # 检视已挂载的 18 项 MCP 工具、Tasks 与 Skills 能力
+rw-mcp start [--cwd <项目路径>]     # 启动 stdio MCP 2.0 服务端（等价 lab mcp start）
+```
+
 ---
 
 ## 🧩 模块清单 (Units)
@@ -165,12 +171,13 @@ adr-init <目标目录> <档位: light|standard|frozen> "<项目名>"
 | **handoffs** | [`units/handoffs/`](units/handoffs/) | 跨仓 / 同仓任务交割中枢（Agent Baton v2.47.0），声明式 Role-Action 权能矩阵与会话-工单互斥粘性锁 (ADR-0019)、Windows 文件锁指数退避自愈与跨平台路径归一化、动态角色权能锚定 Banner、统一会话ID、防跨会话硬门禁、会话身份锁、防角色漂移物理白名单、确定性 FSM 授权、跨客户端角色锚定与状态机归属确定性、宿主后台任务契约与自主续办协议、自主双盲审计分诊协议、避免角色漂移、纯化入站单行裁决提示词、Rule 8 分级 SDD 验收与负向测试先行证明、`--profile readonly` 生产源码写保护物理硬门禁、密码学审计凭据签章、出站防注入提示词、无条件下车、五态状态机与事件唤醒 |
 | **worktree** | [`units/worktree/`](units/worktree/) | 基于 Git Worktree 的物理目录隔离调度引擎，为多 Agent 并发分配独立沙盒并智能共享依赖缓存 |
 | **skills** | [`units/skills/`](units/skills/) | 微观工程原子技能库与分发引擎（v0.1.0，ADR-0015），官方沉淀 TDD、系统化调试、先验后报、需求澄清 4 大原子技能，带 Iron Law 与借口阻断表，提供 `task-brief` 与 `review-package` 零污染切片流水线 |
+| **mcp-server** | [`units/mcp-server/`](units/mcp-server/) | MCP 2.0 智能体工程协议服务器（v0.2.1，ADR-0021 Dual-Bridge 架构：Task Bridge / Skills over MCP / Elicitation 交互门禁 / Evidence 切片 / Backlog 拍板） |
 | **specs** | [`specs/`](specs/) | Spec Kit 活文档模板全集（`specs/templates/` 01-research 到 05-evidence），赋能 RePPIT 5 步规约驱动开发闭环 (ADR-0012) |
 | **playbook** | [`units/playbook/`](units/playbook/) | Agent Engineering Framework (AEF) 完整方法论手册与模板库（含第 20/21 章战法手册） |
 
 > **代码图谱辅助支持**：代码探索索引见 [`docs/codegraph-readiness-check.md`](docs/codegraph-readiness-check.md)；变更审查与爆炸半径分析见 [`docs/code-review-graph-guide.md`](docs/code-review-graph-guide.md)。
 > **向后兼容保证**：根目录下保留了指向各 Unit 的软链接（`adr`、`preflight`、`handoffs`、`orphan`、`spec-guard`、`skills` 等），无论通过 `$(lab path <unit>)` 还是旧绝对路径均可无缝兼容。
-> **版本以各 Unit 的 `VERSION.md` 为准**；`lab list` 可随时列出全部 10 个单元。
+> **版本以各 Unit 的 `VERSION.md` 为准**；`lab list` 可随时列出全部 11 个单元。
 
 ---
 
@@ -233,6 +240,27 @@ ln -sf ~/dev-templates/hooks/pre-commit-miniprogram .git/hooks/pre-commit
 - **统一模板库**：位于 `$HOME/dev-templates/hooks/`，各技术栈最佳实践与参考实现见 [`$(lab path orphan)/templates/wiring/README.md`](units/orphan/templates/wiring/README.md)。
 - **路径映射创建时机与职责（`orphan v1.3.0`）**：`AGENTS.md`（`<= 12` 行）/ `GEMINI.md`（`<= 6` 行）反假接线本地路径映射**仅在有真实业务代码的下游消费方仓创建**，一般由**消费方 Agent** 探测本仓真实路径后写入（模板见 `$(lab path orphan)/templates/wiring/project-agents-gemini-templates.md`）；全局安装/升级 `lab-agent-toolkit` 或 0 代码空目录不创建该映射。
 - **紧急豁免机制**：生产紧急 Hotfix 支持通过 `SKIP_WIRING_GATE=1 git commit -m "..."` 临时跳过。
+
+### 场景 F：在 AI 客户端挂载 ReasonWeave MCP 2.0 协议服务器（可选 · ADR-0021）
+完成全局安装（`npm install -g reasonweave` 或源码仓 `npm link`）后，可将 `rw-mcp` 作为 `stdio` MCP Server 注册到 Claude Code、Cursor、Antigravity、WorkBuddy 等客户端：
+
+```bash
+# Claude Code CLI 一键用户级注册
+claude mcp add reasonweave -s user -- rw-mcp start
+```
+
+或写入项目 `.mcp.json` / 客户端 `mcpServers` 配置：
+```json
+{
+  "mcpServers": {
+    "reasonweave": {
+      "command": "rw-mcp",
+      "args": ["start", "--cwd", "/path/to/your-project"]
+    }
+  }
+}
+```
+> 若未全局安装，将 `"command"` 改为 `"node"`、`"args"` 改为 `["/path/to/lab/units/mcp-server/mcp-server.mjs", "start", "--cwd", "/path/to/your-project"]`；完整客户端适配说明与工具清单见 [units/mcp-server/README.md](units/mcp-server/README.md)。
 
 ---
 

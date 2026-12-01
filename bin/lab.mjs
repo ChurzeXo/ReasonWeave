@@ -73,6 +73,7 @@ function listUnits() {
     { name: 'worktree', desc: '基于 Git Worktree 的物理目录隔离调度引擎' },
     { name: 'orphan', desc: '全局死代码与孤儿资产清道夫公共单元 (Core + Adapters)' },
     { name: 'skills', desc: '微观工程原子技能库与上下文零污染切片引擎' },
+    { name: 'mcp-server', desc: 'ReasonWeave MCP 2.0 智能体工程协议服务器 (Dual-Bridge)' },
     { name: 'playbook', desc: 'Agent Engineering Framework (AEF) 完整方法论' },
   ];
   for (const u of units) {
@@ -88,6 +89,8 @@ function getPath(unitName) {
   }
   const aliases = {
     'drift-gate': 'spec-guard',
+    'mcp': 'mcp-server',
+    'rw-mcp': 'mcp-server',
   };
   const resolved = aliases[unitName] || unitName;
   const target = path.join(UNITS_DIR, resolved);

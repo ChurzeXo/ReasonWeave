@@ -20,6 +20,7 @@ units/               独立工程单元（各模块自治上下文）
   ├── worktree/      基于 Git Worktree 的物理目录隔离调度引擎
   ├── orphan/        全局死代码与孤儿资产清道夫公共单元 (Core + Adapters)
   ├── skills/        微观工程原子技能库与上下文零污染切片引擎 (TDD/Debug/Verification/Brainstorming)
+  ├── mcp-server/    ReasonWeave MCP 2.0 智能体工程协议服务器 (Dual-Bridge / Task Bridge / Elicitation)
   └── playbook/      Agent Engineering Framework 方法论全集
 specs/               Spec Kit 规划与实施产物
 docs/                辅助文档与待办 (docs/backlogs/)
@@ -69,6 +70,7 @@ docs/                辅助文档与待办 (docs/backlogs/)
 - `group/contracts/npm-packaging.md` — NPM 打包与发布契约
 - `docs/codegraph-readiness-check.md` — 代码探索语义索引就绪检查
 - `docs/code-review-graph-guide.md` — 变更审查与爆炸半径分析指南
+- `$(lab path mcp-server)/README.md` — MCP 2.0 客户端挂载配置与 Dual-Bridge 接入规范（`AGENTS.md` 与接入桩遵循轻量化原则，不内联客户端 JSON 配置）
 
 ## Agent Guidelines
 - 读取上下文顺序：**本文件 → `constitution.md` → 目标 Unit 的 `AGENTS.md` 与 `README.md`**。

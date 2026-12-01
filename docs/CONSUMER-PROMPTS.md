@@ -17,6 +17,7 @@
 9. [场景八：消费方基于 ReasonWeave v1.3.2 新架构全面排查、整改与优化（Vibe Security 穿透防线 + 依赖瘦身 + SDD/RePPIT 落地）](#场景八消费方基于-reasonweave-v132-新架构全面排查整改与优化vibe-security-穿透防线--依赖瘦身--sddreppit-落地)
 10. [场景九：极简触发自主多维双盲审计（Zero-Cognitive Double-Blind Audit · v2.40.0）](#场景九极简触发自主多维双盲审计zero-cognitive-double-blind-audit--v2400)
 11. [场景十：消费方接入 AEF 2.0 研发纪律、三态裁决与标准作业程序 (SOP)](#场景十消费方接入-aef-20-研发纪律三态裁决与标准作业程序-sop)
+12. [场景十一：为消费方项目接入 ReasonWeave MCP 2.0 服务（可选 · ADR-0021）](#场景十一为消费方项目接入-reasonweave-mcp-20-服务可选--adr-0021)
 
 ---
 
@@ -35,7 +36,7 @@ lab doctor
 cd ~/Documents/lab && npm link
 ```
 
-挂载后系统全局拥有 `reasonweave`（别名 `lab`, `rw`）、`baton` / `agent-baton` / `handoff`、`baton-worktree`、`baton-audit-runner`、`lab-orphan`、`spec-guard` / `drift-gate`、`lab-skills` / `skills`、`adr-init`。
+挂载后系统全局拥有 `reasonweave`（别名 `lab`, `rw`）、`baton` / `agent-baton` / `handoff`、`baton-worktree`、`baton-audit-runner`、`lab-orphan`、`spec-guard` / `drift-gate`、`lab-skills` / `skills`、`rw-mcp` / `reasonweave-mcp`、`adr-init`。
 **为什么更新后必须重跑**：新增 CLI 的 bin shim 只在 npm install/link 时生成；老软链不会凭空多出新命令。
 
 本项目另需执行一次接入桩刷新（幂等）并验证：
@@ -542,6 +543,27 @@ baton install && baton link --check && lab doctor && baton check
    lab-orphan check-diff --staged
    ```
 4. **输出确认报告**：汇报接入桩版本、体检自愈结果以及已遵照 AEF 2.0 三态裁决（GO/NO-GO/BLOCKED）就绪。
+```
+
+---
+
+### 场景十一：为消费方项目接入 ReasonWeave MCP 2.0 服务（可选 · ADR-0021）
+
+> 📋 **适用场景**：需要让 Claude Code、Cursor、Antigravity 或 WorkBuddy 通过 MCP 2.0（Task Bridge / Skills over MCP / Elicitation / Evidence / Backlog）与本项目协作。  
+> 📋 **使用方式**：复制以下内容发送给消费方项目的 AI Agent 会话：
+
+```markdown
+请为本项目配置 ReasonWeave MCP 2.0 协议服务器（Dual-Bridge 架构 · ADR-0021）。
+
+### 执行步骤：
+1. **检查 `rw-mcp` 可用性与工具清单**：
+   - 运行 `rw-mcp --version` 与 `rw-mcp inspect --cwd .`（若提示找不到命令，请提示人类先执行 `npm install -g reasonweave` 或在 lab 仓执行 `npm link`，或使用 `$(lab path mcp-server)/mcp-server.mjs` 绝对路径）。
+2. **阅读权威安装规范（不复制正文）**：
+   - 查看 `$(lab path mcp-server)/README.md` §2 确认客户端适配方式。
+3. **生成/检查项目级 MCP 配置**：
+   - 按宿主客户端类型写入标准 stdio 配置（如 `.mcp.json` 或 `.cursor/mcp.json`），设置 `"command": "rw-mcp"`, `"args": ["start", "--cwd", "<本项目根目录>"]`（若未全局安装则用 `node` 启动 `mcp-server.mjs`）。
+4. **验证与回报**：
+   - 运行 `rw-mcp inspect --cwd .` 确认 18 项工具、Tasks、Skills over MCP 与 Elicitation 就绪，汇报配置路径与校验输出。
 ```
 
 

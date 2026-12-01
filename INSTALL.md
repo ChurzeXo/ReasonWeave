@@ -118,6 +118,27 @@ Baton 引擎与 Lab 工具链对 Windows (10/11) 提供了原生跨平台兼容�
 4. **桌面系统通知**：
    - 在 Windows 上，工单交付（Yellow Interrupt）与系统阻断（Red Interrupt）会自动调用 Windows 原生托盘气泡通知 (NotifyIcon / Toast)，无需安装第三方通知插件。
 
+### 2.5 配置 AI 客户端 MCP 2.0 服务（可选 · ADR-0021）
+
+完成全局安装（`npm install -g reasonweave` 或源码仓 `npm link`）后，可通过标准 `stdio` 将 `rw-mcp` 挂载到 Claude Code、Cursor、Antigravity、WorkBuddy 等支持 MCP 的客户端：
+
+- **Claude Code CLI**：
+  ```bash
+  claude mcp add reasonweave -s user -- rw-mcp start
+  ```
+- **通用 `.mcp.json` / `.cursor/mcp.json` / 客户端 `mcpServers` 配置**：
+  ```json
+  {
+    "mcpServers": {
+      "reasonweave": {
+        "command": "rw-mcp",
+        "args": ["start", "--cwd", "/path/to/your-project"]
+      }
+    }
+  }
+  ```
+> **无全局安装时**：将 `"command"` 改为 `"node"`，`"args"` 改为 `["/path/to/lab/units/mcp-server/mcp-server.mjs", "start", "--cwd", "/path/to/your-project"]`。更多客户端说明详见 `$(lab path mcp-server)/README.md`。
+
 ---
 
 ## 3. 验证安装 (Health Check)
@@ -127,6 +148,7 @@ lab doctor        # Node / Git / OpenGrep 环境体检
 baton doctor      # 引擎版本 + shim 指向 + 各载体接入桩版本一致性（等价于 baton link --check）
 baton --help      # 确认交接引擎可用
 baton check       # 交接 / 回执合规自检（exit 0 = 合规）
+rw-mcp inspect    # 检视 18 项 MCP 工具、Tasks、Skills over MCP 与 Elicitation 能力清单
 ```
 
 `baton doctor` 期望输出：`✅ [桩版本一致] ... 桩版本 == 引擎版本 (v2.47.0)`。
@@ -150,7 +172,7 @@ lab sync-consumers /path/to/parent_dir
 
 ### 4.1 为什么必须做两件事（手动逐仓升级原理）
 
-1. **重跑 `npm link`**：本轮新增了 `agent-baton`、`lab-orphan`、`spec-guard`、`drift-gate`、`baton-worktree`、`baton-audit-runner` 等 bin。全局 bin shim 只在 `npm link` 时生成，旧的软链不会凭空多出新命令。
+1. **重跑 `npm link`**：本轮新增了 `agent-baton`、`lab-orphan`、`spec-guard`、`drift-gate`、`baton-worktree`、`baton-audit-runner`、`lab-skills`、`rw-mcp`、`reasonweave-mcp` 等 bin。全局 bin shim 只在 `npm link` / `npm install -g` 时生成，旧的软链不会凭空多出新命令。
 2. **重跑 `baton install`**：接入桩正文已演进至最新版本（契约 v2.47.0）。旧桩留在 `AGENTS.md` / `CLAUDE.md` / `GEMINI.md` / `README.md` 及全局载体里，`baton link --check` 会判「桩版本漂移」并 **exit 1**，Agent 也会继续按过期工作流行动。
 
 > 对比 v2.22.0 那次「下游零文件改动」：那轮没动桩正文；**这轮动了，所以逐仓重刷是硬要求**。
@@ -194,10 +216,11 @@ baton check               # 本仓交接 / 回执合规自检
 
 ```bash
 lab --version                   # 打印当前 Toolkit 引擎版本
-lab list                        # 列出全部 9 个工程单元
+lab list                        # 列出全部 11 个工程单元
 lab path [unit]                 # 动态解析 Unit / lab 根绝对路径
 lab doctor                      # 防御性环境体检（包含 Node/Git/OpenGrep 候选目录嗅探与各 Unit CLI 完备性）
 lab sync-consumers [dir]        # 一键批量同步与体检所有下游消费仓（自动 link、刷桩与体检）
+lab mcp <start|inspect>         # 启动或检视 MCP 2.0 协议服务器（等价 rw-mcp）
 lab orphan <cmd>                # 死代码与孤儿资产清道夫（等价 lab-orphan）
 lab spec-guard <cmd>            # 规约守卫（等价 spec-guard / drift-gate）
 lab migrate [dir] --dry-run     # 预览硬编码路径迁移（不带 --dry-run 即真写）
@@ -241,6 +264,8 @@ spec-guard verify-evidence [ADR-ID]    # 校验实测数据机器签名与凭据
 spec-guard check-wiring [ADR-ID]       # 探测决策在生产代码中的真实接线（拦截孤儿决策）
 spec-guard audit-adr ADR-060 [--out report.md]
 spec-guard mutate --file <file> --cmd "<test-command>"
+rw-mcp inspect [--cwd <path>]           # 检视 18 项 MCP 2.0 工具、Tasks 与 Skills 清单
+rw-mcp start [--cwd <path>]             # 启动 stdio MCP 2.0 服务端
 adr-init <项目目录> <light|standard|frozen> "<项目名>"
 ```
 
