@@ -1,5 +1,9 @@
 # Backlog System Changelog
 
+## v2.0.0 (2026-12-01)
+
+- **全仓 Lockstep 版本收口**：随 ReasonWeave 2.0 统一版本号策略，`VERSION.md` 同步对齐至根目录 `package.json`（`v2.0.0`）。
+
 ## v1.2.0 (2026-11-06)
 
 - **《Agent 自主治理与隐患嗅探规范》（Autonomous Governance Spec）发布**：新增 `AUTONOMOUS-GOVERNANCE.md`，将 AI Agent 从被动工具人升级为具备系统免疫感知的架构协作者。
