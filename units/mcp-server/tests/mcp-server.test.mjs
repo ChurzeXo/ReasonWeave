@@ -113,9 +113,25 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
     const resp = await server.handleMessage(initReq);
     assert.equal(resp.jsonrpc, '2.0');
     assert.equal(resp.id, 1);
-    assert.equal(resp.result.capabilities.tasks.list, true);
-    assert.equal(resp.result.capabilities.skills.list, true);
-    assert.equal(resp.result.capabilities.elicitation.form, true);
+    assert.equal(resp.result.protocolVersion, '2024-11-05');
+    // MCP ServerTasksCapabilitySchema 要求 list/cancel 为对象 {} 而非布尔值 true
+    assert.deepEqual(resp.result.capabilities.tasks.list, {});
+    assert.deepEqual(resp.result.capabilities.tasks.cancel, {});
+    assert.equal(resp.result.capabilities.experimental.skills.list, true);
+    assert.equal(resp.result.capabilities.experimental.elicitation.form, true);
+
+    // 协商 2025-11-25 协议版本并兼容 resources/list、prompts/list 探测
+    const initNewer = await server.handleMessage({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'initialize',
+      params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'codex', version: '1.0' } },
+    });
+    assert.equal(initNewer.result.protocolVersion, '2025-11-25');
+    const resList = await server.handleMessage({ jsonrpc: '2.0', id: 3, method: 'resources/list' });
+    assert.deepEqual(resList.result, { resources: [] });
+    const promptList = await server.handleMessage({ jsonrpc: '2.0', id: 4, method: 'prompts/list' });
+    assert.deepEqual(promptList.result, { prompts: [] });
   });
 
   it('Task Bridge: 在沙箱中通过 tools/call 执行 baton_status 并返回正常内容', async () => {

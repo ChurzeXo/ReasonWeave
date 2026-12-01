@@ -142,13 +142,18 @@ export class McpServer {
       switch (method) {
         case 'initialize': {
           this.initialized = true;
+          const supportedVersions = ['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25'];
+          const clientVer = typeof params?.protocolVersion === 'string' ? params.protocolVersion : '';
+          const negotiatedVersion = supportedVersions.includes(clientVer) ? clientVer : MCP_PROTOCOL_VERSION;
           const result = {
-            protocolVersion: MCP_PROTOCOL_VERSION,
+            protocolVersion: negotiatedVersion,
             capabilities: {
               tools: { listChanged: false },
-              tasks: { list: true, cancel: true },
-              skills: { list: true },
-              elicitation: { form: true },
+              tasks: { list: {}, cancel: {} },
+              experimental: {
+                skills: { list: true },
+                elicitation: { form: true },
+              },
             },
             serverInfo: {
               name: this.name,
@@ -165,6 +170,18 @@ export class McpServer {
 
         case 'ping': {
           return createResponse(id, {});
+        }
+
+        case 'resources/list': {
+          return createResponse(id, { resources: [] });
+        }
+
+        case 'resources/templates/list': {
+          return createResponse(id, { resourceTemplates: [] });
+        }
+
+        case 'prompts/list': {
+          return createResponse(id, { prompts: [] });
         }
 
         case 'tools/list': {

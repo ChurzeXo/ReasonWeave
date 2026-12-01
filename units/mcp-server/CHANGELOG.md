@@ -2,6 +2,13 @@
 
 All notable changes to this unit will be documented in this file.
 
+## [0.2.2] - 2026-12-01
+
+### Fixed
+- 修复 `initialize` 返回的 `capabilities.tasks` 将 `list`/`cancel` 写成布尔值 `true` 导致 `@modelcontextprotocol/sdk` Zod `ServerTasksCapabilitySchema` 校验失败（`Invalid input`）的问题，修正为标准空对象 `{ list: {}, cancel: {} }`；
+- 将扩展能力 `skills` / `elicitation` 移至标准 `capabilities.experimental` 下，避免严格客户端拒收非标准顶层 capability 键；
+- 新增 `protocolVersion` 协商（支持 `2024-11-05` / `2025-03-26` / `2025-06-18` / `2025-11-25`）及空实现 `resources/list`、`resources/templates/list`、`prompts/list`，消除 Codex (`rmcp`) 启动探测 `-32601` 警告。
+
 ## [0.2.1] - 2026-12-01
 
 ### Fixed
