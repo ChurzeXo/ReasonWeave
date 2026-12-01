@@ -6,7 +6,7 @@
 
 ---
 
-> **v2.0.2 草案 / 未发版（2026-12-01 · 工单作废 `cancel` / 物理归档 `archive` 生命周期 + 接收方终态自动解绑 · 未动 STUB_BODY，消费方无需重刷接入桩）**：
+> **v2.1.0 里程碑（2026-12-01 · 工单作废 `cancel` / 物理归档 `archive` 生命周期 + 接收方终态自动解绑 · 未动 STUB_BODY，消费方无需重刷接入桩）**：
 > 1. **新增显式终态 `cancelled` 与 `archived`（`TERMINAL_STATUSES = {'closed', 'cancelled', 'archived'}`）**：
 >    - 新增 `baton cancel <id> -n "<作废理由>" [--as <lane>] [--prune-worktree]`（仅发起方 `from_lane` 在 `ROLE_ACTION_MATRIX.initiator` 权限内可触发）：记录 `## 作废记录（Cancelled）`、`cancelled_at`/`cancelled_by`/`cancel_reason` 与状态流水，清理 `.watch/<id>.json`、`unwatched-debt` 与会话粘性锁，并即时唤醒正在 `baton wait` 监听的进程退出（Exit 0）；误作废可通过 `baton reopen <id> -n "<理由>"` 恢复；
 >    - 新增 `baton archive [<id...>] [--older-than <dur>] [--status closed,cancelled] [-n "<说明>"] [--dry-run]`：将终态工单及回执原地迁入 `.handoffs/archive/<YYYY-MM>/{handoffs,receipts}/`，保留 `baton show <id>` 只读回查能力；
