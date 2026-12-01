@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readToolkitVersion } from '../../../bin/version.mjs';
 import { Solver } from '../core/solver.mjs';
 import { SolverProtocol } from '../core/protocol-s1-s3.mjs';
 import { DiffChecker } from '../core/diff-checker.mjs';
@@ -17,17 +18,7 @@ import { WebAdapter } from '../adapters/web/index.mjs';
 import { OrphanDepsSolver } from '../core/orphan-deps.mjs';
 
 const SCRIPT_ROOT = path.dirname(fileURLToPath(import.meta.url));
-const ORPHAN_VERSION = (() => {
-  try {
-    const vFile = path.resolve(SCRIPT_ROOT, '..', 'VERSION.md');
-    if (fs.existsSync(vFile)) {
-      const line = fs.readFileSync(vFile, 'utf8').trim().split('\n')[0];
-      const match = line.match(/v?(\d+\.\d+\.\d+)/);
-      if (match) return match[1];
-    }
-  } catch {}
-  return '1.4.1';
-})();
+const ORPHAN_VERSION = readToolkitVersion(path.resolve(SCRIPT_ROOT, '..'));
 
 const args = process.argv.slice(2);
 const command = args[0] || 'help';
