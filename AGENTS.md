@@ -89,6 +89,21 @@ docs/                辅助文档与待办 (docs/backlogs/)
   3. **动架构决策 / 研发纪律 / 门禁防线** $\to$ 必立项 ADR，提炼核心不可违背铁律注入 `AGENTS.md` / `CLAUDE.md` 的 `## Agent Guidelines`，并在 `units/playbook/docs/` 沉淀对应方法论；
   4. **纯内部实现重构（外部契约、版本号与 CLI 未变）** $\to$ 仅更新 Unit 内部 `CHANGELOG.md` 与测试用例，**严禁**随意篡改全局安装与使用文档制造无意义噪音。
 
+## Windows 平台适配与跨平台开发规范（Windows Compatibility & Shim Protocol）
+1. **CLI Shim 兼容与安装免权限**：
+   - 必须同时兼容 `npm install -g reasonweave` / `npm link` 生成的相对变量 shim（`.cmd` 中的 `%dp0%` / `%~dp0`、`.ps1` / POSIX shell shim 中的 `$basedir` / `$PSScriptRoot`）与 `baton link` 生成的脚本，严禁假定 shim 文本必然包含字面绝对路径；
+   - 解析相对 shim 目标路径时，必须调用 `fs.realpathSync` 穿透 `npm link` 在 Windows 下生成的 directory junction / symlink；
+   - `baton doctor` / `baton link --check` 必须复用 `inspectShimStatus` / `resolvesToEngine` 验真实际内容与 `PATH` 命中顺序，严禁仅凭 `fs.existsSync(pCmd)` 输出假绿灯；
+   - 禁止依赖 Windows 管理员权限、Developer Mode 符号链接或 POSIX `chmod`（参见 `scripts/postinstall.mjs` 的 `win32` 跳过守卫）。
+2. **路径、大小写与换行符归一化**：
+   - Windows 下盘符、`PATH` 条目与 `USERPROFILE`/`HOME` 存在大小写与末尾斜杠差异，路径集合与前缀判定须经规范化且大小写不敏感比对（禁止用原始 `String.includes` / `startsWith`）；
+   - 工单 frontmatter 解析、正则锚点与文档指纹校验（`inspectStubDrift`）必须原生兼容 `CRLF (\r\n)` 与 `LF (\n)`。
+3. **NTFS 文件锁与进程容错**：
+   - 受杀毒软件与编辑器排他锁影响，Windows 下读写/重命名状态文件可能触发瞬时 `EBUSY` / `EPERM`，核心 I/O 须使用指数退避重试（`safeReadFileWithRetry` / `writeAtomic`）；
+   - 严禁在核心源码或默认测试中硬编码 `/bin/sh`、`which`、`ln -sf` 等 POSIX 专用命令，须通过 Node 原生 API 或按 `process.platform === 'win32'` 分派（如 `where` / `PATHEXT`）。
+4. **跨平台单测门禁**：
+   - 凡涉及 CLI 探针、`PATH` 解析、文件系统或脚本生成逻辑的改动，须在 `node:test` 中补齐跨平台模拟用例（`.cmd` / `.ps1` / `%dp0%` / `$basedir` / 大小写差异 / 失效 shim 负向断言），避免仅在 macOS/Linux 绿灯而掩盖 Windows 回归。
+
 ## Release 发布与发布说明规范（Release Protocol · 强制）
 
 1. **发版前提与原子提交顺序**：

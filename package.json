@@ -1,6 +1,6 @@
 {
   "name": "reasonweave",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "Agent Engineering Framework (AEF) & Disciplines Toolkit for multi-agent software engineering",
   "type": "module",
   "main": "bin/lab.mjs",
@@ -78,6 +78,7 @@
     "units/handoffs/VERSION.md",
     "units/handoffs/handoff-status.mjs",
     "units/handoffs/handoff.mjs",
+    "units/handoffs/shim-resolver.mjs",
     "units/worktree/",
     "units/orphan/",
     "units/spec-guard/"

@@ -38,6 +38,10 @@
 - **接入桩按需刷新**：仅当改动 `STUB_BODY` 导致 `stub:sha256` 变化时才执行 `baton install` 刷新载体并提示消费方升级桩。
 - **发布硬门禁与 Release Notes 规范**：`main` 干净工作树 $\to$ 全量 `npm test` + `npm pack --dry-run` + `baton link --check` 实测全绿 $\to$ `git tag -a vX.Y.Z` + `git push origin main --tags` + `npm publish --access public` $\to$ `lab sync-consumers`；Release Notes 须包含「摘要与迁移影响（桩/MCP 重载）」、「按 Unit 归类的实际变更」、「E1 实测证据」与「注意事项」。
 
+### 7. Windows 平台适配红线（权威细则见 `AGENTS.md §Windows 平台适配与跨平台开发规范`）
+- **Shim 与免权限兼容**：同时兼容 `npm install -g` / `npm link` 的相对变量 shim（`%dp0%` / `%~dp0` / `$basedir`）与 `baton link` 的 `.cmd` / `.ps1`；`resolvesToEngine` 须展开相对变量并经 `fs.realpathSync` 穿透 junction，`baton doctor` 严禁仅凭 `existsSync` 报假绿灯；禁止依赖管理员符号链接或 POSIX `chmod`。
+- **路径 / 换行 / NTFS 文件锁**：`PATH` 与路径比对须大小写不敏感与分隔符归一化；解析器兼顾 `CRLF` / `LF`；文件读写走指数退避重试防 `EBUSY`/`EPERM`；相关改动须补齐 Windows 模拟单测。
+
 <!-- handoff-stub:v2.1 begin -->
 <!-- generated — do not edit -->
 <!-- stub:sha256:e9175642 -->

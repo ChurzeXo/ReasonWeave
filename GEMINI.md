@@ -6,6 +6,7 @@
 1. **Lockstep 版本统一**：根目录 `package.json` 为全仓唯一版本事实源（经 `bin/version.mjs` 分发到全部 CLI），`units/*/VERSION.md` 必须与之同步一致（`tests/cli-contract.test.mjs` 常驻校验）。
 2. **Release 发布流水线与写法**：详见 `AGENTS.md` `## Release 发布与发布说明规范（Release Protocol）`——必须按「`main` 干净工作树 → 按 Unit 原子提交过 Pre-Commit → `npm test` + `npm pack --dry-run` + `baton link --check` 全绿 → `git tag` + `git push origin main --tags` + `npm publish --access public` → `lab sync-consumers`」执行，并在 Release Notes 中显式说明是否变动 `stub:sha256`、MCP 客户端是否需要 Refresh/Restart 及实测验证范围。
 3. **接入桩轻量维护**：下方 Baton 接入桩由 `baton install` 自动生成并按 `stub:sha256` 校验，严禁手工编辑。
+4. **Windows 跨平台适配红线**：涉及 CLI Shim（须兼容 npm `%dp0%`/`$basedir` 相对路径与 junction 穿透，严禁 `doctor` 仅凭文件存在报假绿灯）、路径大小写/`PATH` 比对、CRLF 换行或 NTFS 文件锁重试的改动，必须遵循 [`AGENTS.md §Windows 平台适配与跨平台开发规范`](AGENTS.md) 与 [`INSTALL.md §2.4`](INSTALL.md)，并补齐 Windows 模拟单测。
 
 <!-- handoff-stub:v2.1 begin -->
 <!-- generated — do not edit -->
