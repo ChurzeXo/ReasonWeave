@@ -1,5 +1,12 @@
 # Changelog — units/orphan
 
+## [Unreleased] - 2026-12-02
+
+### Added
+- **完整支持 `pyproject.toml` 与子目录清单发现**：`OrphanDepsSolver` 新增递归清单发现（覆盖子目录如 `mcp-server/pyproject.toml`），原生解析 PEP 621（`[project.dependencies]` / `[project.optional-dependencies]`）、Poetry（`[tool.poetry.dependencies]` / `dev-dependencies` / `group.<g>.dependencies`）与 uv（`[dependency-groups]`），兼容 CRLF 换行。
+- **跨平台 Python AST 导入解析与诚实降级**：优先调用本地 Python（Windows `py -3` / `python`，macOS/Linux `python3` / `python`）通过标准库 `ast` 精准提取括号多行、`import ... as ...` 别名及 `importlib.import_module` 导入；缺失 Python 时降级为增强多行正则，并在报告中显式标注 `engine.python` 与 `engine.fallback`。
+- **结构化 `--json` 覆盖率报告与防假绿 `--strict` 门禁**：`lab orphan check-deps` 输出 `scanned / skipped / unsupported` 覆盖详情与 `version` 元数据；`--strict` 模式在存在孤儿依赖、未支持清单或 0 清单覆盖时一律以 Exit 1 阻断。
+
 ## [v2.0.0] - 2026-12-01
 
 ### Changed

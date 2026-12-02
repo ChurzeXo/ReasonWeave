@@ -31,13 +31,18 @@ lab-orphan CLI — 全局死代码与孤儿资产清道夫 (units/orphan v${ORPH
   lab orphan test-solver                运行 S1-S3 求解器自检协议 (注入假死检出/在用保护/逐字节一致)
   lab orphan scan [选项]                全量扫描当前 HEAD，探测死代码与孤儿资产
   lab orphan check-diff [选项]          增量提交门禁校验 (检测本次改动是否引入新孤儿)
-  lab orphan check-deps [--strict]      扫描依赖清单 (requirements.txt / package.json) 探测未导入孤儿包
+  lab orphan check-deps [选项]          扫描依赖清单 (pyproject.toml / requirements.txt / package.json) 探测未导入孤儿包
   lab orphan scan-secrets [--strict]    扫描零调用假凭证与硬编码高熵 Token (支持 --strict 阻断退出)
   lab orphan clean [选项]               受控安全清理 (支持 dry-run 演练)
   lab orphan help                       显示本帮助信息
 
-check-deps / scan-secrets 选项:
-  --strict                       门禁阻断模式：检出孤儿依赖或可疑凭证时以 exit 1 非零状态码退出
+check-deps 选项:
+  --json                         输出含 version / engine / scanned / skipped / unsupported 的 JSON 覆盖率报告
+  --include-optional             将 optional-dependencies / dev-dependencies / dependency-groups 纳入孤儿检查
+  --strict                       门禁阻断模式：检出孤儿依赖、存在未支持清单或 0 清单覆盖时以 exit 1 退出
+
+scan-secrets 选项:
+  --strict                       门禁阻断模式：检出可疑凭证时以 exit 1 非零状态码退出
 
 scan 选项:
   --out <file>                   指定候选结果写入路径 (默认: stdout 打印概要)
@@ -201,19 +206,43 @@ async function runClean() {
 
 async function runCheckDeps() {
   const isStrict = args.includes('--strict') || args.includes('--fail-on-orphans');
+  const isJson = args.includes('--json');
+  const includeOptional = args.includes('--include-optional');
   const solver = new OrphanDepsSolver({ repoDir: process.cwd() });
-  const results = await solver.scan();
-  if (results.length === 0) {
-    console.log('✅ 未发现受支持的依赖清单文件 (requirements.txt / package.json)。');
+  const report = await solver.scanDetailed({ includeOptional });
+
+  const strictReasons = [];
+  if (report.summary.total_orphans > 0) {
+    strictReasons.push(`存在 ${report.summary.total_orphans} 个未导入孤儿依赖`);
+  }
+  if (report.unsupported.length > 0) {
+    strictReasons.push(`存在 ${report.unsupported.length} 个未支持格式的依赖清单 (${report.unsupported.map(u => u.manifest).join(', ')})`);
+  }
+  if (report.scanned.length === 0) {
+    strictReasons.push('未扫描到任何受支持的依赖清单 (0 清单覆盖)');
+  }
+
+  if (isJson) {
+    console.log(JSON.stringify(report, null, 2));
+    if (isStrict && strictReasons.length > 0) {
+      process.exit(1);
+    }
     return;
   }
 
-  let totalOrphans = 0;
-  for (const r of results) {
-    console.log(`\n📦 [依赖清单] ${r.manifest} (${r.type})`);
+  console.log(`\n🔎 依赖扫描引擎: python=${report.engine.python} (fallback=${report.engine.fallback}${report.engine.python_bin ? `, bin=${report.engine.python_bin}` : ''})`);
+
+  if (report.scanned.length === 0) {
+    console.log('⚠️  未发现受支持的依赖清单文件 (pyproject.toml / requirements.txt / package.json)。');
+  }
+
+  for (const r of report.scanned) {
+    console.log(`\n📦 [依赖清单] ${r.manifest} (${r.type} · ${r.format})`);
     console.log(`   - 声明总数: ${r.total_declared}，在用导入: ${r.active_imported}，孤儿依赖: ${r.orphans.length}`);
+    if (r.optional_declared && r.optional_declared.length > 0 && !includeOptional) {
+      console.log(`   - 可选/开发依赖: ${r.optional_declared.length} 项（未计入阻断，加 --include-optional 纳入）`);
+    }
     if (r.orphans.length > 0) {
-      totalOrphans += r.orphans.length;
       console.log(`   ⚠️  未导入的孤儿第三方包 (0 import 引用):`);
       for (const p of r.orphans) {
         console.log(`      - ${p}`);
@@ -223,12 +252,27 @@ async function runCheckDeps() {
     }
   }
 
-  if (totalOrphans > 0) {
-    console.log(`\n💡 提示: 请先清理上述未导入的 ${totalOrphans} 个孤儿依赖，可物理消除虚假 CVE 报警风暴 (ADR-0011)。`);
-    if (isStrict) {
-      console.error(`\n❌ [Gate Block] --strict 门禁生效：存在 ${totalOrphans} 个未导入孤儿依赖，阻断退出。`);
-      process.exit(1);
+  if (report.skipped.length > 0) {
+    console.log(`\n⏭️  [已跳过锁文件] (${report.skipped.length}):`);
+    for (const s of report.skipped) {
+      console.log(`   - ${s.manifest} (${s.reason})`);
     }
+  }
+
+  if (report.unsupported.length > 0) {
+    console.log(`\n⚠️  [未支持清单格式] (${report.unsupported.length}):`);
+    for (const u of report.unsupported) {
+      console.log(`   - ${u.manifest} (${u.reason})`);
+    }
+  }
+
+  if (report.summary.total_orphans > 0) {
+    console.log(`\n💡 提示: 请先清理上述未导入的 ${report.summary.total_orphans} 个孤儿依赖，可物理消除虚假 CVE 报警风暴 (ADR-0011)。`);
+  }
+
+  if (isStrict && strictReasons.length > 0) {
+    console.error(`\n❌ [Gate Block] --strict 门禁生效：${strictReasons.join('；')}，阻断退出。`);
+    process.exit(1);
   }
 }
 

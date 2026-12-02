@@ -77,12 +77,17 @@ lab orphan check-diff --base origin/main
 lab orphan clean [--candidates candidates.json] --dry-run
 lab orphan clean --force
 
-# 5. 依赖清单与在用导入对账（消除未导入孤儿包导致的虚假 CVE 报警风暴，支持 --strict 阻断）
-lab orphan check-deps [--strict]
+# 5. 依赖清单与在用导入对账（支持 root 及子目录 pyproject.toml / requirements.txt / package.json，消除虚假 CVE 报警风暴）
+lab orphan check-deps [--json] [--include-optional] [--strict]
 
 # 6. 零调用垃圾假凭证与高熵 Token 扫描（支持 --strict 门禁退出码）
 lab orphan scan-secrets [--strict]
 ```
+
+> **`check-deps` 跨平台与覆盖率说明（macOS / Linux / Windows）**：
+> - 自动递归发现仓根及子目录清单（如 `mcp-server/pyproject.toml`），支持 PEP 621（`[project.dependencies]` / `[project.optional-dependencies]`）、Poetry（`[tool.poetry.*]`）与 uv（`[dependency-groups]`）。
+> - Python 导入优先使用本机 `python3` / `python` / Windows `py -3` 标准库 `ast` 解析多行/别名/动态导入；若环境无 Python，自动诚实降级为增强多行正则并在 `--json` 中标注 `engine.fallback: true`。
+> - `--json` 输出 `scanned` / `skipped`（如 `uv.lock`）/ `unsupported`（如 `Cargo.toml`）；在 `--strict` 下，存在孤儿依赖、未支持清单或 **0 清单覆盖** 均以 Exit 1 阻断（杜绝未扫描假绿灯）。
 
 ---
 
