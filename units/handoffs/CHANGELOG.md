@@ -6,6 +6,22 @@
 
 ---
 
+## [2.3.2] - 2026-12-02 · 完善受阻回执监听语义、`--json`/`--after-current`、轮次迁移溯源隔离、Codex 边界提示与 Windows 跨平台加固（未动 STUB_BODY，消费方无需重刷接入桩）
+
+- **Codex 环境识别与 Tier-2 边界澄清**：新增 `isCodexEnvironment()`（识别 `CODEX_THREAD_ID` / `CODEX_SANDBOX` / `CODEX_CI` / `CODEX_MANAGED_BY_NPM` / `CODEX_MANAGED_BY_BUN` / `CODEX_INTERNAL_ORIGINATOR_OVERRIDE` / `CODEX_SESSION_ID`），纳入 `isAgentEnvironment()`、`getHostCapability()` 与 `KNOWN_SESSION_ENV_KEYS`；在 Codex / Tier-2 非反应式宿主下，`cmdWait` 与 `printWaitWakeupSummary` 明确输出「文件事件已检测；Codex 会话可能需人工唤起」，严禁再输出「唤醒宿主发起方」或「将 Exit 0 唤醒主会话」。
+- **受阻回执提示、机器可读输出与增量续等**：
+  - 修正 `printWaitWakeupSummary` 对 `NO-GO` / `REJECTED` 与受阻回执（`INCOMPLETE` / `BLOCKED` / `received + needs_change=true`）的分类与措辞，并在负向/受阻分支补齐 Tier-2 宿主续办提示；修正 `cmdWait` 平息阶段的「回执平息缓冲 / 工单未正式交付」文案；对启动前即已存在受阻回执的立即退出补充显式说明与 `--after-current` 指引。
+  - 新增 `baton wait --json` 结构化结果输出（`outcome`: `delivered` / `closed` / `blocked` / `needs_change` / `rejected` / `terminated` / `mixed` / `timeout` / `error`，附 `all_delivered` / `has_blocked` / `has_needs_change` / `host_capability` / `tickets`），在保留既有退出码的同时提供机器可判字段。
+  - 新增 `baton wait --after-current`（别名 `--next-change`）：在保留既有受阻/未通过回执（不删除、不覆盖）的前提下安全等待当前轮次后续状态/回执更新。
+- **轮次迁移溯源与初始快照隔离加固**：
+  - `evolveTicketRoundId` 迁移旧回执时写入 `receipt_origin: 'migrated_history'`、`receipt_round` 与 `migrated_from_id` 并清空旧 `delivered_at`；`cmdForward` 清除 `rejected_at` 时保留 `last_rejected_at` 并记录 `forwarded_at`；`cmdReceipt` / `cmdDeliver` 写入 `receipt_origin: 'current_round'`、`receipt_round` 与 `receipt_updated_at`（且非交付态回执显式清空残留 `delivered_at`）。
+  - 抽提 `evaluateReceiptForCurrentRound()` 统一 `cmdWait` 初始快照、轮询循环与平息刷新的校验逻辑，阻断初始检查绕过 `handoff_id` 精确匹配、清空 `rejected_at` 后旧 `delivered_at <= last_rejected_at` 抢跑唤醒、以及 `delivered_at === rejected_at` 等时边界。
+  - `cmdDeliver` 的 `rejected_receipt_hash` 防空交付封印跨 `forward` 保留（校验 `rejected_at || last_rejected_at`）；`cmdShow` 显式区分「历史迁移回执」与「当前轮次回执」；`cmdCheckIntra` 与 `handoff-status.mjs` 对历史迁移回执免报假 `receiptButStale` / `needs_change` 漂移。
+- **Windows 跨平台兼容加固**：
+  - `getCleanBody` / `hashContent` / `extractRejectionRecord` 对 `CRLF (\r\n)` 与 `LF (\n)` 做归一化处理，消除 Windows 编辑器换行差异导致的 `rejected_receipt_hash` 与 `--after-current` 基线哈希失配。
+  - `cmdWait` 读写与 `.watch/<id>.json` 注册表全面改用 `safeReadFileWithRetry` 与 `writeAtomic` 容错 NTFS 瞬时排他锁；`--json` 相对路径统一正斜杠（`/`）；`printWaitWakeupSummary` 通过 `formatHomeDisplayPath()` 在 Windows 下大小写不敏感折叠 Home 目录。
+- **文档与测试**：同步更新 `units/handoffs/COMMANDS.md` 与 `units/handoffs/AGENT-GUIDE.md`，扩充 `units/handoffs/tests/wait-blocked-receipt.test.mjs`（含 Windows CRLF / 正斜杠专项回归）与 `units/handoffs/tests/host-resumption.test.mjs`。
+
 ## [2.3.1] - 2026-12-02 · 修正 `baton wait` 受阻回执状态描述并收紧轮询轮次隔离（未动 STUB_BODY，消费方无需重刷接入桩）
 
 - **修正 `baton wait` 受阻回执状态描述**：重构 `cmdWait`（`classifyTicketWakeup` / `printWaitWakeupHeader`）与 `printWaitWakeupSummary`，使 `status=received` + `INCOMPLETE` + `needs_change=true` 在单单监听、`--all`/`--any` 聚合监听及轮询唤醒路径均明确输出「受阻回执已登记，等待发起方处理」，不再误报「全部处于交付终态」或「交付已就绪」；新增回归测试 `units/handoffs/tests/wait-blocked-receipt.test.mjs`。

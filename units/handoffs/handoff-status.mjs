@@ -302,7 +302,10 @@ for (const f of rFiles) {
     needs: fm && (fm.needs_change !== undefined ? fm.needs_change : fm.needs_iggle_change),
     delivered_at: fm && fm.delivered_at,
     audit_nonce: fm && fm.audit_nonce,
-    blind: fm && Boolean(fm.blind)
+    blind: fm && Boolean(fm.blind),
+    receipt_origin: fm && fm.receipt_origin ? String(fm.receipt_origin) : '',
+    receipt_round: fm && fm.receipt_round !== undefined && fm.receipt_round !== '' ? Number(fm.receipt_round) : null,
+    migrated_from_id: fm && fm.migrated_from_id ? String(fm.migrated_from_id) : '',
   };
 }
 
@@ -586,13 +589,26 @@ function formatRowLine(r, isZh) {
   return `  - ${r.id}  ${r.file}${receiptPart}  [${watch.text}]${noncePart}${blindPart}${sessionPart}${idleAlert}${rejPart}`;
 }
 
-const allRows = Object.values(handoffs).map(h => ({
-  ...h,
-  hasReceipt: !!receipts[h.id],
-  receiptFile: receipts[h.id] ? receipts[h.id].file : '',
-  audit_nonce: h.audit_nonce || (receipts[h.id] && receipts[h.id].audit_nonce) || '',
-  blind: h.blind || (receipts[h.id] && receipts[h.id].blind) || false,
-}));
+const allRows = Object.values(handoffs).map(h => {
+  const rec = receipts[h.id];
+  const roundMatch = String(h.id || '').match(/-R(\d+)$/i);
+  const ticketRound = roundMatch ? Number(roundMatch[1]) : 1;
+  const isMigrated = Boolean(
+    rec && (
+      String(rec.receipt_origin || '').toLowerCase() === 'migrated_history' ||
+      (rec.receipt_round !== null && !Number.isNaN(rec.receipt_round) && rec.receipt_round < ticketRound)
+    )
+  );
+  return {
+    ...h,
+    hasReceipt: !!rec,
+    hasCurrentRoundReceipt: Boolean(rec && !isMigrated),
+    receiptOrigin: rec ? (isMigrated ? 'migrated_history' : (rec.receipt_origin || 'current_round')) : '',
+    receiptFile: rec ? rec.file : '',
+    audit_nonce: h.audit_nonce || (rec && rec.audit_nonce) || '',
+    blind: h.blind || (rec && rec.blind) || false,
+  };
+});
 
 const rows = ONLY_CURRENT ? allRows.filter(r => r.conversation_id === currentSessionId) : allRows;
 
@@ -610,7 +626,7 @@ for (const r of rows) {
 const open = rows.filter(r => !isTerminalStatus(r.status));
 const byStatus = {};
 for (const r of open) (byStatus[r.status] = byStatus[r.status] || []).push(r);
-const receiptButStale = open.filter(r => r.hasReceipt && r.status !== 'received' && r.status !== 'delivered' && !isTerminalStatus(r.status) && !r.rejected_at);
+const receiptButStale = open.filter(r => r.hasCurrentRoundReceipt && r.status !== 'received' && r.status !== 'delivered' && !isTerminalStatus(r.status) && !r.rejected_at);
 
 // ── 下一步导航 ──
 // 状态名中文化 + 每项给出「谁该做什么」，消除「看到状态名却不知下一步」的记忆负担。

@@ -99,13 +99,19 @@ CLI 已有 60 分钟新鲜度门禁（receipt/deliver/accept 时拦）和 check 
 | 宿主类别 | 典型客户端 | 工具形式 | 任务完成唤醒机制 | 宣称与行为准则 |
 | :--- | :--- | :--- | :--- | :--- |
 | **Tier-1: 反应式自主唤醒宿主** | Google Antigravity | `run_command` (配合 `WaitMsBeforeAsync: 500`) | ✅ 宿主内核事件驱动。子进程 Exit 0 时自动向 Agent 注入完成事件唤起下一轮决策 | 可宣称“后台监听已接管，交付后自动唤醒闭环”。Agent 无需轮询，空闲等待唤醒 |
-| **Tier-2: 普通 Shell / 轮询宿主** | CodeBuddy, WorkBuddy, Claude Code, Cursor, Windsurf, OpenHands, 终端 | `exec_command`, `bash`, `terminal_run` 返回 `session_id` / pid | ❌ 无自主唤醒。进程退出后宿主不触发 Agent 轮次 | **严禁虚假承诺自动唤醒**！必须执行降级协议，向人类声明需人工单次唤醒 |
+| **Tier-2: 普通 Shell / 轮询宿主** | Codex (CLI / Desktop), CodeBuddy, WorkBuddy, Claude Code, Cursor, Windsurf, OpenHands, 终端 | `exec_command`, `bash`, `terminal_run` 返回 `session_id` / pid（Codex 注入 `CODEX_THREAD_ID` / `CODEX_SANDBOX`） | ❌ 无已验证的进程退出自动续办机制。监听进程退出后宿主不保证自动触发 Agent 轮次 | **严禁虚假承诺自动唤醒**！必须执行降级协议，向人类声明“文件事件已检测；Codex 会话可能需人工唤起” |
 
-### 3. 反假保证与降级协议规范（"只监听、不自动续办"）
-1. **反假保证铁律**：严禁把普通 `exec_command` 返回的 `session_id` 当作自动唤醒保证。只有宿主明确注册为支持任务结束通知的后台任务时，才能宣称已自动接管。
-2. **明确降级告知**：若处于 Tier-2 宿主环境，发起方 Agent 在回复人类时必须明确包含降级说明：
-   > `⚠️ [宿主降级提示] 当前宿主（如 exec_command session_id 模式）仅提供普通后台进程，不支持任务退出时自动唤醒 Agent。后台监听进程已在 shell 会话中挂起保底；执行方交付后，人类只需任意唤醒本会话（如按回车或发送任意消息），会话恢复时将自动通过 baton status --current 读取已交付状态并独立实测复核，无需人类重述交付事实。`
-3. **禁止用 `--daemon` 绕过**：Agent 环境下严禁使用 `--daemon` 盲目脱钩进程，必须保留在宿主会话树中。
+### 3. 四阶段边界与反假保证降级协议（"只监听、不自动续办"）
+1. **严格区分四个阶段**：
+   - **① MCP 转递 (`baton_forward`)**：只推进状态机与生成交接信息（受 RPC 超时约束，不负责长等待）；
+   - **② CLI 监听进程 (`baton wait`)**：在本地进程中监听 `.handoffs/` 文件事件（或 `--after-current` 等待当前轮次后续变化），检测到到达并平息后以 Exit 0 退出（支持 `--json` 输出结构化结果）；
+   - **③ 宿主事件通知**：仅 Tier-1 宿主（如 Antigravity）已验证可将后台进程退出事件注入 Agent 决策循环；Codex `exec_command` 返回的 `session_id` 与普通 shell 一样属于 Tier-2，进程退出不代表宿主已自动唤醒 Agent；
+   - **④ Agent 恢复执行 (`baton status --current`)**：在 Tier-2 宿主中由人类发送任意消息唤醒会话后，Agent 首步查询状态并继续验收或处理受阻回执。
+2. **反假保证铁律**：严禁把普通 `exec_command` 返回的 `session_id` 或“监听进程 Exit 0 退出”当作自动唤醒保证。只有宿主明确具备并已验证任务结束自动续办事件时，才能宣称已自动接管。
+3. **受阻回执已存在时的安全续等方案（`--after-current`）**：若当前轮次已存在受阻/未通过回执（如 `received` + `INCOMPLETE` + `needs_change=true`），直接运行 `baton wait` 会立即 Exit 0 退出并提示“受阻回执已到达，工单未正式交付”。若需在不删除、不覆盖旧回执的前提下继续等待当前轮次后续变化（如执行方补齐条件后交付），请使用 `baton wait <id...> [--all|--any] --after-current`。
+4. **明确降级告知**：若处于 Tier-2 宿主环境（含 Codex），发起方 Agent 在回复人类时必须明确包含降级说明：
+   > `⚠️ [宿主降级提示] 当前宿主（如 Codex / exec_command session_id 模式）仅提供普通后台进程，未验证进程退出时自动唤醒 Agent。后台监听进程已在 shell 会话中挂起保底；执行方交付后文件事件已检测并退出监听，但 Codex 会话可能需人工唤起（人类只需按回车或发送任意消息，会话恢复时 Agent 将优先运行 baton status --current 续办，无需人类重述交付事实）。`
+5. **禁止用 `--daemon` 绕过**：Agent 环境下严禁使用 `--daemon` 盲目脱钩进程，必须保留在宿主会话树中。
 
 ### 4. 会话恢复自动续办纪律（Session Resume Discipline · 强制）
 无论在 Tier-1 宿主中被反应式唤醒，还是在 Tier-2 宿主中由人类任意输入唤醒：

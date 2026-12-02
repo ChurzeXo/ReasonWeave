@@ -376,6 +376,20 @@ function resolveLaneRole(lane) {
   return lane; // 未知 lane：slug 仍可用，不臆造角色
 }
 
+function isCodexEnvironment() {
+  return Boolean(
+    process.env.CODEX_SESSION_ID ||
+    process.env.CODEX_THREAD_ID ||
+    process.env.CODEX_SANDBOX ||
+    process.env.CODEX_SANDBOX_NETWORK_DISABLED ||
+    process.env.CODEX_CI ||
+    process.env.CODEX_MANAGED_BY_NPM ||
+    process.env.CODEX_MANAGED_BY_BUN ||
+    process.env.CODEX_INTERNAL_ORIGINATOR_OVERRIDE ||
+    /^codex$/i.test(String(process.env.BATON_AGENT_HOST || '').trim())
+  );
+}
+
 /** 判定是否处于 AI Agent 托管环境中（用于判定宿主特征，不再隐式改变 --daemon 语义）。
  *
  * 核心原理：
@@ -394,7 +408,7 @@ function isAgentEnvironment() {
     process.env.BATON_AGENT_HOST ||
     process.env.CLAUDE_CODE ||
     process.env.CLAUDE_SESSION_ID ||
-    process.env.CODEX_SESSION_ID ||
+    isCodexEnvironment() ||
     process.env.CURSOR_AGENT ||
     process.env.WORKBUDDY_AGENT ||
     process.env.WORKBUDDY_SESSION_ID ||
@@ -411,7 +425,7 @@ function isAgentEnvironment() {
 
 /** 探测宿主能力分级与反应式唤醒特征（v2.42.0 宿主能力矩阵）
  * Tier-1: 反应式事件驱动自主唤醒（Reactive Autonomous Wakeup · 如 Antigravity 宿主任务）
- * Tier-2: 普通 Shell 会话（无反应式自主唤醒 · 如 CodeBuddy/Claude/Cursor 等 exec_command session_id 模式，须走降级协议）
+ * Tier-2: 普通 Shell 会话（无反应式自主唤醒 · 如 CodeBuddy/Claude/Cursor/Codex 等 exec_command session_id 模式，须走降级协议）
  */
 function getHostCapability() {
   if (process.env.BATON_HOST_CAPABILITY === 'reactive' || process.env.BATON_REACTIVE_HOST === '1' || process.env.ANTIGRAVITY_AGENT) {
@@ -429,13 +443,15 @@ function getHostCapability() {
     else if (process.env.CLAUDE_CODE || process.env.CLAUDE_SESSION_ID) name = 'Claude Code';
     else if (process.env.CURSOR_AGENT) name = 'Cursor';
     else if (process.env.WINDSURF_AGENT) name = 'Windsurf';
-    else if (process.env.CODEX_SESSION_ID) name = 'Codex';
+    else if (isCodexEnvironment()) name = 'Codex';
 
     return {
       tier: 'tier2_shell_session',
       name,
       reactiveWakeup: false,
-      description: '普通 Shell 会话 (无反应式自主唤醒，须走降级协议: 只监听、不自动续办)'
+      description: name === 'Codex'
+        ? '普通 Shell 会话 (Codex exec_command 无已验证的进程退出自动续办机制，须走降级协议: 只监听、不自动续办)'
+        : '普通 Shell 会话 (无反应式自主唤醒，须走降级协议: 只监听、不自动续办)'
     };
   }
   return {
@@ -941,7 +957,18 @@ function evolveTicketRoundId(curId, nextRound) {
         new RegExp(`^#\\s*Receipt:\\s*${curId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'm'),
         `# Receipt: ${newId}`
       );
-      writeFM(newRFile, { ...rFm, handoff_id: newId }, updatedBody);
+      const prevRound = extractRoundSuffix(curId) || Number(rFm.receipt_round || rFm.round || 1);
+      const migratedFm = {
+        ...rFm,
+        handoff_id: newId,
+        receipt_round: prevRound,
+        receipt_origin: 'migrated_history',
+        migrated_from_id: curId,
+        delivered_at: '',
+        delivered_by_lane: '',
+        delivered_by_session: '',
+      };
+      writeFM(newRFile, migratedFm, updatedBody);
       try { fs.unlinkSync(oldRFile); } catch {}
     } catch {}
   }
@@ -1306,6 +1333,92 @@ function isReceiptNegativeSettled(rFm, rRaw, hFm) {
   return false;
 }
 
+function getEffectiveRejectedAt(hFm) {
+  if (!hFm) return '';
+  const a = String(hFm.rejected_at || '').trim();
+  const b = String(hFm.last_rejected_at || '').trim();
+  if (!a) return b;
+  if (!b) return a;
+  const ta = new Date(a).getTime();
+  const tb = new Date(b).getTime();
+  if (Number.isNaN(ta) || Number.isNaN(tb)) return a >= b ? a : b;
+  return ta >= tb ? a : b;
+}
+
+function isMigratedHistoricalReceipt(rFm, hFm, ticketId) {
+  if (!rFm) return false;
+  if (String(rFm.receipt_origin || '').toLowerCase() === 'migrated_history') return true;
+  const ticketRound = Number(hFm?.round) || extractRoundSuffix(ticketId) || 1;
+  if (rFm.receipt_round !== undefined && rFm.receipt_round !== '') {
+    const recRound = Number(rFm.receipt_round);
+    if (!Number.isNaN(recRound) && recRound < ticketRound) return true;
+  }
+  return false;
+}
+
+function evaluateReceiptForCurrentRound(rFm, rRaw, ticketId, hFm) {
+  if (!rFm) {
+    return { valid: false, reason: 'missing_frontmatter', origin: 'none', isDelivered: false, deliverTime: '', isPositiveCandidate: false, isNegativeSettled: false, negativeKind: null, verdict: '' };
+  }
+  if ((rFm.handoff_id && rFm.handoff_id !== ticketId) || (!rFm.handoff_id && rFm.id && rFm.id !== ticketId)) {
+    return { valid: false, reason: 'stale_handoff_id', origin: 'stale_round', isDelivered: false, deliverTime: '', isPositiveCandidate: false, isNegativeSettled: false, negativeKind: null, verdict: '' };
+  }
+  if (isMigratedHistoricalReceipt(rFm, hFm, ticketId)) {
+    return { valid: false, reason: 'migrated_history', origin: 'migrated_history', isDelivered: false, deliverTime: '', isPositiveCandidate: false, isNegativeSettled: false, negativeKind: null, verdict: '' };
+  }
+  if (hFm?.rejected_receipt_hash && rRaw) {
+    const curHash = hashContent(getCleanBody(stripFM(rRaw)));
+    if (curHash === hFm.rejected_receipt_hash) {
+      return { valid: false, reason: 'matches_rejected_receipt_hash', origin: 'stale_content', isDelivered: false, deliverTime: '', isPositiveCandidate: false, isNegativeSettled: false, negativeKind: null, verdict: '' };
+    }
+  }
+  const effectiveRej = getEffectiveRejectedAt(hFm);
+  if (effectiveRej && rFm.receipt_updated_at && !isDeliveryValid(rFm.receipt_updated_at, effectiveRej)) {
+    return { valid: false, reason: 'receipt_not_after_rejection', origin: 'stale_timestamp', isDelivered: false, deliverTime: '', isPositiveCandidate: false, isNegativeSettled: false, negativeKind: null, verdict: '' };
+  }
+
+  const rBody = stripFM(rRaw || '');
+  const verdict = extractConclusion(rBody);
+  const isRejVerdict = Boolean(verdict && isVerdictRejected(verdict));
+  const isBlkVerdict = Boolean(verdict && isVerdictBlocked(verdict));
+  const isNegativeVerdict = isRejVerdict || isBlkVerdict;
+  const rNeedsChange = Boolean(rFm.needs_change || rFm.needs_iggle_change);
+  const hNeedsChange = Boolean(hFm?.needs_change || hFm?.needs_iggle_change);
+
+  const hasValidRDelivered = Boolean(rFm.delivered_at && isDeliveryValid(rFm.delivered_at, effectiveRej) && !isNegativeVerdict && !rNeedsChange);
+  const hasValidHDelivered = Boolean(hFm?.delivered_at && isDeliveryValid(hFm.delivered_at, effectiveRej));
+  const isDelivered = hasValidRDelivered || hasValidHDelivered;
+  const deliverTime = (hasValidHDelivered && hFm.delivered_at) ? hFm.delivered_at : (hasValidRDelivered ? rFm.delivered_at : '');
+
+  let isPositiveCandidate = false;
+  let isNegativeSettled = false;
+  let negativeKind = null;
+  const canSettleFromReceipt = MODE !== 'intra-repo' || hFm?.status === 'received';
+  if (!isDelivered && canSettleFromReceipt) {
+    const isAudit = MODE === 'intra-repo' && String(hFm?.to_lane || '').toLowerCase() === 'audit';
+    const auditNonceValid = !isAudit || (Boolean(rFm.audit_nonce) && rFm.audit_nonce === hFm?.audit_nonce);
+    isPositiveCandidate = Boolean(verdict && !isNegativeVerdict && !rNeedsChange && !hNeedsChange && auditNonceValid);
+    if (!isPositiveCandidate) {
+      isNegativeSettled = isReceiptNegativeSettled(rFm, rRaw, hFm);
+      if (isNegativeSettled) {
+        negativeKind = isRejVerdict ? 'needs_change' : 'blocked';
+      }
+    }
+  }
+
+  return {
+    valid: true,
+    reason: 'ok',
+    origin: 'current_round',
+    isDelivered,
+    deliverTime,
+    isPositiveCandidate,
+    isNegativeSettled,
+    negativeKind,
+    verdict
+  };
+}
+
 /** 签发一次性高熵 Audit Nonce（128-bit 密码学随机，任务绑定防伪与完整性令牌） */
 function generateAuditNonce(id) {
   const ymd = todayYMD();
@@ -1325,6 +1438,7 @@ const KNOWN_SESSION_ENV_KEYS = [
   'CLAUDE_CONVERSATION_ID',
   'CLAUDE_SESSION_ID',
   'CODEX_SESSION_ID',
+  'CODEX_THREAD_ID',
   'WORKBUDDY_CONVERSATION_ID',
   'WORKBUDDY_SESSION_ID',
   'CODEBUDDY_CONVERSATION_ID',
@@ -2124,20 +2238,24 @@ function sanitizeBlindContent(rawBody) {
 
 /** 提取剔除驳回记录后的纯净正文，用于判定执行方是否有实质代码/说明整改 */
 function getCleanBody(body) {
-  return (body || '')
+  return String(body || '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
     .replace(/(?:^|\n)## (?:驳回记录|Rejection Record)[\s\S]*?(?=\n## (?!驳回记录|Rejection Record)|$)/i, '')
     .trim();
 }
 
-/** 计算正文摘要指纹，用于判定回执在驳回后是否发生实质整改 */
+/** 计算正文摘要指纹，用于判定回执在驳回后是否发生实质整改（CRLF/LF 归一化，消除跨平台换行差异） */
 function hashContent(text) {
-  return crypto.createHash('sha256').update(String(text || '').trim()).digest('hex').slice(0, 16);
+  const norm = String(text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
+  return crypto.createHash('sha256').update(norm).digest('hex').slice(0, 16);
 }
 
 /** 从回执正文中提取「驳回记录」小节，防止被覆写抹除 */
 function extractRejectionRecord(body) {
   if (!body) return '';
-  const m = body.match(/(?:^|\n)(## (?:驳回记录|Rejection Record)[\s\S]*?)(?=\n## (?!驳回记录|Rejection Record)|$)/i);
+  const norm = String(body).replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const m = norm.match(/(?:^|\n)(## (?:驳回记录|Rejection Record)[\s\S]*?)(?=\n## (?!驳回记录|Rejection Record)|$)/i);
   return m ? m[1].trim() : '';
 }
 
@@ -2864,6 +2982,7 @@ function cmdReject(args) {
       delivered_at: '',
       accepted_at: '',
       rejected_at: rejectTime,
+      last_rejected_at: rejectTime,
       rejected_by: cur,
       rejected_receipt_hash: rHash,
       reject_count: curCount,
@@ -3613,6 +3732,8 @@ function cmdReceipt(args) {
     // 真正写盘之前。此前放在门禁之前会让「被拒收的回执」也永久占用 assignee_session。
     claimAssigneeSession(id, hFm, cur);
     const evFM = evidenceFM(evidenceFlags);
+    const receiptRoundNum = Number(hFm?.round) || extractRoundSuffix(id) || 1;
+    const receiptUpdatedAt = new Date().toISOString();
     if (MODE === 'intra-repo') {
       // 仓内回执：方向由 frontmatter 的 from_lane / to_lane 决定，不写跨仓专属字段；date 补齐（与骨架五字段一致）
       const rFm = {
@@ -3621,8 +3742,17 @@ function cmdReceipt(args) {
         from_lane: hFm.to_lane || '',
         to_lane: hFm.from_lane || '',
         needs_change: needsChange,
+        receipt_round: receiptRoundNum,
+        receipt_origin: 'current_round',
+        receipt_updated_at: receiptUpdatedAt,
+        migrated_from_id: '',
         ...evFM
       };
+      if (!shouldDeliver) {
+        rFm.delivered_at = '';
+        rFm.delivered_by_lane = '';
+        rFm.delivered_by_session = '';
+      }
       if (finalAuditNonce) rFm.audit_nonce = finalAuditNonce;
       if (finalAuditSig) rFm.audit_sig = finalAuditSig;
       if (hFm.blind) rFm.blind = true;
@@ -3658,7 +3788,21 @@ function cmdReceipt(args) {
       return;
     }
     // ── 跨仓模式（统一数据模型 · ADR-0008 Phase 3）──
-    const rFm = { handoff_id: id, needs_change: needsChange, needs_iggle_change: needsChange, ...evFM };
+    const rFm = {
+      handoff_id: id,
+      needs_change: needsChange,
+      needs_iggle_change: needsChange,
+      receipt_round: receiptRoundNum,
+      receipt_origin: 'current_round',
+      receipt_updated_at: receiptUpdatedAt,
+      migrated_from_id: '',
+      ...evFM
+    };
+    if (!shouldDeliver) {
+      rFm.delivered_at = '';
+      rFm.delivered_by_lane = '';
+      rFm.delivered_by_session = '';
+    }
     const hTarget = (hFm && hFm.target) || 'swoop';
     const authorLabel = `${TARGET_LABELS[hTarget] || hTarget} 侧回执`;
     writeReceiptFile(rFile, rFm, note, receiptStub(id, authorLabel));
@@ -3826,12 +3970,13 @@ function cmdDeliver(args) {
       }
     }
 
-    // 驳回封印门禁（S1 · P0-1 修复）：防空交付洗白
-    if (hFm?.rejected_at) {
+    // 驳回封印门禁（S1 · P0-1 修复）：防空交付洗白（保留 last_rejected_at 跨 forward 生效）
+    const sealRejectedAt = getEffectiveRejectedAt(hFm);
+    if (sealRejectedAt) {
       // 检查回执正文自驳回后是否有实质变动（对比纯净正文，排除驳回记录本身）
       const curHash = hashContent(getCleanBody(rBody));
       if (hFm.rejected_receipt_hash && curHash === hFm.rejected_receipt_hash) {
-        console.error(`❌ 驳回封印：交接 ${id} 曾于 ${hFm.rejected_at} 被驳回，当前回执正文与驳回时一致，未发生实质整改，禁止空交付。`);
+        console.error(`❌ 驳回封印：交接 ${id} 曾于 ${sealRejectedAt} 被驳回，当前回执正文与驳回时一致，未发生实质整改，禁止空交付。`);
         console.error(`   请针对驳回意见完成整改并更新回执正文后再执行 deliver。`);
         process.exit(1);
       }
@@ -3851,7 +3996,15 @@ function cmdDeliver(args) {
     const nowISO = new Date().toISOString();
     const currentSess = getSessionId();
     // 写入回执 frontmatter
-    const updatedRFm = { ...rFm, delivered_at: nowISO, needs_change: false };
+    const updatedRFm = {
+      ...rFm,
+      delivered_at: nowISO,
+      needs_change: false,
+      receipt_round: Number(hFm?.round) || extractRoundSuffix(id) || 1,
+      receipt_origin: 'current_round',
+      receipt_updated_at: nowISO,
+      migrated_from_id: ''
+    };
     if (cur) updatedRFm.delivered_by_lane = cur;
     if (currentSess) updatedRFm.delivered_by_session = currentSess;
     writeReceiptFile(rFile, updatedRFm, undefined, rBody);
@@ -4190,11 +4343,12 @@ Options:
         console.log(isZh ? `ℹ️ 补发审计防伪令牌 (Audit Nonce): ${nonce}` : `ℹ️ Issued Audit Nonce: ${nonce}`);
       }
     } else {
-      const forwardUpdates = { status: 'forwarded' };
+      const forwardUpdates = { status: 'forwarded', forwarded_at: new Date().toISOString() };
       // 闭环清空驳回现场标记（消除粘性自增，确保 forward 幂等性）：
       // 轮次 round 与 audit_nonce 的单一事实源（SSOT）由 cmdReject 唯一掌控。
-      // cmdForward 仅负责清除驳回现场标记并重新转递，严禁二次自增 round 或覆盖 Nonce。
+      // cmdForward 仅负责清除驳回现场标记并重新转递，同时保留 last_rejected_at 供跨轮次边界校验。
       if (fm?.rejected_by || fm?.rejected_at) {
+        if (fm?.rejected_at) forwardUpdates.last_rejected_at = fm.rejected_at;
         forwardUpdates.rejected_by = '';
         forwardUpdates.rejected_at = '';
       }
@@ -4493,11 +4647,11 @@ function cmdShow(args) {
   console.log(`# ${id}`);
   const keys = isResp
     ? (MODE === 'intra-repo'
-        ? ['handoff_id', 'mode', 'from_lane', 'to_lane', 'needs_change', 'audit_nonce', 'blind', 'date', 'delivered_at', 'delivered_by_lane']
-        : ['handoff_id', 'needs_change', 'needs_iggle_change', 'from_repo', 'to_repo', 'date', 'delivered_at'])
+        ? ['handoff_id', 'mode', 'from_lane', 'to_lane', 'needs_change', 'receipt_origin', 'receipt_round', 'migrated_from_id', 'receipt_updated_at', 'audit_nonce', 'blind', 'date', 'delivered_at', 'delivered_by_lane']
+        : ['handoff_id', 'needs_change', 'needs_iggle_change', 'receipt_origin', 'receipt_round', 'migrated_from_id', 'receipt_updated_at', 'from_repo', 'to_repo', 'date', 'delivered_at'])
     : (MODE === 'intra-repo'
-        ? ['mode', 'project', 'from_lane', 'to_lane', 'conversation_id', 'origin_session', 'assignee_session', 'assignee_lane', 'workspace', 'timing', 'type', 'status', 'round', 'tool_profile', 'needs_change', 'audit_nonce', 'blind', 'reject_count', 'created', 'rejected_at', 'rejected_by', 'delivered_at', 'accepted_at', 'reopened_at', 'closed']
-        : ['target', 'type', 'status', 'conversation_id', 'origin_session', 'assignee_session', 'assignee_lane', 'from_lane', 'to_lane', 'round', 'tool_profile', 'needs_change', 'needs_iggle_change', 'reject_count', 'created', 'rejected_at', 'rejected_by', 'delivered_at', 'accepted_at', 'reopened_at', 'closed']);
+        ? ['mode', 'project', 'from_lane', 'to_lane', 'conversation_id', 'origin_session', 'assignee_session', 'assignee_lane', 'workspace', 'timing', 'type', 'status', 'round', 'tool_profile', 'needs_change', 'audit_nonce', 'blind', 'reject_count', 'created', 'forwarded_at', 'rejected_at', 'last_rejected_at', 'rejected_by', 'delivered_at', 'accepted_at', 'reopened_at', 'closed']
+        : ['target', 'type', 'status', 'conversation_id', 'origin_session', 'assignee_session', 'assignee_lane', 'from_lane', 'to_lane', 'round', 'tool_profile', 'needs_change', 'needs_iggle_change', 'reject_count', 'created', 'forwarded_at', 'rejected_at', 'last_rejected_at', 'rejected_by', 'delivered_at', 'accepted_at', 'reopened_at', 'closed']);
   for (const k of keys) {
     if (fm && fm[k] !== undefined && fm[k] !== '') {
       if (k === 'tool_profile') {
@@ -4509,11 +4663,18 @@ function cmdShow(args) {
       }
     }
   }
-  // 若存在对应回执且有驳回记录，提取并展示最近驳回理由 (P1-2)
+  // 若存在对应回执，区分历史迁移回执与当前轮次回执，并展示最近驳回理由 (P1-2)
   if (!isResp) {
     const rFile = path.join(R_DIR, `${id}-resp.md`);
     if (fs.existsSync(rFile)) {
       const rRaw = fs.readFileSync(rFile, 'utf8');
+      const rFm = readFM(rRaw) || {};
+      if (isMigratedHistoricalReceipt(rFm, fm, id)) {
+        const fromLabel = rFm.migrated_from_id || `Round ${rFm.receipt_round || '?'}`;
+        console.log(`\nℹ️ 回执归属: 历史回执（从 ${fromLabel} 迁移留痕，非当前轮次执行结果）`);
+      } else if (rFm.handoff_id === id || !rFm.handoff_id) {
+        console.log(`\nℹ️ 回执归属: 当前轮次回执 (Round ${rFm.receipt_round || fm?.round || 1})`);
+      }
       const rejRec = extractRejectionRecord(rRaw);
       if (rejRec) {
         console.log('\n⚠️ 最近驳回信息:');
@@ -5054,7 +5215,7 @@ function cmdCheckIntra(args = []) {
       problems.push(`[交接] status=cancelled 但缺 cancelled_at 时间戳: ${f}`);
 
     // 状态流转硬门禁：防止回执方只写回执 Markdown 文件却漏跑 baton receipt / baton deliver 推进状态
-    // 注意：若工单处于驳回待整改状态（rejected_at 存在且 needs_change=true），回执记录的是驳回意见而非待交付成果，豁免此项检测。
+    // 注意：若工单处于驳回待整改状态（rejected_at 存在且 needs_change=true），或回执仅为上一轮迁移留痕（receipt_origin=migrated_history），豁免此项检测。
     const rPath = path.join(R_DIR, `${id}-resp.md`);
     const isUnderRejection = Boolean(fm.rejected_at && (fm.needs_change === true || fm.needs_change === 'true'));
     if (!isUnderRejection && (fm.status === 'draft' || fm.status === 'forwarded') && fs.existsSync(rPath)) {
@@ -5062,20 +5223,23 @@ function cmdCheckIntra(args = []) {
         const rRaw = fs.readFileSync(rPath, 'utf8');
         const rBody = stripFM(rRaw);
         const rFm = readFM(rRaw) || {};
-        const concl = extractConclusion(rBody);
-        const hasSubstance = Boolean(concl || (rBody && rBody.length > 50) || rFm.evidence_paths);
-        const isLegacy = fm.created && fm.created < '2026-11-15';
-        if (!isLegacy && hasSubstance) {
-          problems.push(`[状态流转违例] 检测到回执 receipts/${id}-resp.md 已存在且有实质内容，但工单状态仍停留在 ${fm.status}。回执方严禁只写 Markdown 文件不翻状态，必须调用 CLI (baton receipt ${id} --deliver 或 baton deliver ${id}) 推进工单状态！`);
+        if (!isMigratedHistoricalReceipt(rFm, fm, id)) {
+          const concl = extractConclusion(rBody);
+          const hasSubstance = Boolean(concl || (rBody && rBody.length > 50) || rFm.evidence_paths);
+          const isLegacy = fm.created && fm.created < '2026-11-15';
+          if (!isLegacy && hasSubstance) {
+            problems.push(`[状态流转违例] 检测到回执 receipts/${id}-resp.md 已存在且有实质内容，但工单状态仍停留在 ${fm.status}。回执方严禁只写 Markdown 文件不翻状态，必须调用 CLI (baton receipt ${id} --deliver 或 baton deliver ${id}) 推进工单状态！`);
+          }
         }
       } catch {}
     }
 
-    // needs_change 一致性校验与安全修复（作废/归档终态豁免）
+    // needs_change 一致性校验与安全修复（作废/归档终态及历史迁移回执豁免）
     if (fs.existsSync(rPath)) {
       const rRaw = fs.readFileSync(rPath, 'utf8');
       const rFm = readFM(rRaw) || {};
-      if (fm.status !== 'cancelled' && fm.status !== 'archived' && rFm.needs_change !== undefined && fm.needs_change !== undefined && Boolean(rFm.needs_change) !== Boolean(fm.needs_change)) {
+      const skipMigratedMismatch = isMigratedHistoricalReceipt(rFm, fm, id) && (fm.status === 'draft' || fm.status === 'forwarded');
+      if (!skipMigratedMismatch && fm.status !== 'cancelled' && fm.status !== 'archived' && rFm.needs_change !== undefined && fm.needs_change !== undefined && Boolean(rFm.needs_change) !== Boolean(fm.needs_change)) {
         if (isFix) {
           setFM(p, { needs_change: Boolean(rFm.needs_change) });
           logStateJournal(id, 'repair', { note: 'Align needs_change with receipt', needs_change: Boolean(rFm.needs_change) });
@@ -6487,33 +6651,50 @@ function cmdThrottle(args) {
   }
 }
 
+function formatHomeDisplayPath(filePath) {
+  if (!filePath) return '';
+  const home = os.homedir();
+  if (!home) return filePath;
+  if (process.platform === 'win32') {
+    const normFile = filePath.replace(/\\/g, '/').toLowerCase();
+    const normHome = home.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+    if (normFile === normHome || normFile.startsWith(normHome + '/')) {
+      return '~' + filePath.slice(home.replace(/[\\/]+$/, '').length);
+    }
+    return filePath;
+  }
+  return filePath.startsWith(home) ? '~' + filePath.slice(home.length) : filePath;
+}
+
 /** 打印 wait 唤醒摘要，引导发起方/审计方进行独立实测与闭环。 */
 function printWaitWakeupSummary(id, hFile, rFile, hFm) {
   let rFm = {}, rText = '', conclusion = '';
   if (fs.existsSync(rFile)) {
     try {
-      rText = fs.readFileSync(rFile, 'utf8');
+      rText = safeReadFileWithRetry(rFile, 'utf8');
       rFm = readFM(rText) || {};
       conclusion = extractConclusion(rText);
     } catch {}
   }
-  const displayR = rFile.startsWith(os.homedir()) ? '~' + rFile.slice(os.homedir().length) : rFile;
-  const displayH = hFile.startsWith(os.homedir()) ? '~' + hFile.slice(os.homedir().length) : hFile;
+  const displayR = formatHomeDisplayPath(rFile);
+  const displayH = formatHomeDisplayPath(hFile);
   const needsChange = Boolean(hFm?.needs_change || hFm?.needs_iggle_change || rFm?.needs_change || rFm?.needs_iggle_change);
+  const hostCap = getHostCapability();
 
   const isPeerRejection = isTicketPeerRejected(hFm, rFm);
+  const isRejectedVerdict = Boolean(conclusion && isVerdictRejected(conclusion));
   const isBlockedVerdict = Boolean(conclusion && isVerdictBlocked(conclusion));
-  const isNegativeVerdict = Boolean(conclusion && (isVerdictRejected(conclusion) || isBlockedVerdict));
-  const isBlockedReceipt = isBlockedVerdict || (String(hFm?.status || '').toLowerCase() === 'received' && needsChange && !hFm?.delivered_at && !rFm?.delivered_at);
+  const isNegativeVerdict = isRejectedVerdict || isBlockedVerdict;
+  const isBlockedReceipt = isBlockedVerdict || (!isRejectedVerdict && String(hFm?.status || '').toLowerCase() === 'received' && needsChange && !hFm?.delivered_at && !rFm?.delivered_at);
 
   if (isPeerRejection || needsChange || isNegativeVerdict) {
     console.log(`\n==================================================`);
     if (isPeerRejection) {
       console.log(`⚠️ [工单被驳回退回] 对端已驳回工单: ${id}`);
     } else if (isBlockedReceipt) {
-      console.log(`⚠️ [受阻回执已登记] 工单 ${id} 受阻回执已登记，等待发起方处理（status: ${hFm?.status || 'received'}, needs_change=${needsChange}）`);
+      console.log(`⚠️ [受阻回执已登记] 工单 ${id} 受阻回执已到达，工单未正式交付，等待发起方处理（status: ${hFm?.status || 'received'}, needs_change=${needsChange}）`);
     } else {
-      console.log(`⚠️ [回执未通过 / 需整改唤醒] 交接回执存在阻塞或未通过项，等待发起方处理: ${id}`);
+      console.log(`⚠️ [回执未通过 / 需整改唤醒] 工单 ${id} 回执存在未通过项，工单未正式交付，等待发起方处理`);
     }
     console.log(`- 交接文档: ${displayH}`);
     console.log(`- 回执文件: ${displayR}`);
@@ -6538,12 +6719,19 @@ function printWaitWakeupSummary(id, hFile, rFile, hFm) {
     console.log(`1. 查看回执中的未通过/驳回理由与证据分析（baton show ${id}）。`);
     console.log(`2. 按审查意见修复实现代码与测试（若尚未正式驳回，可先核实或执行 baton reject ${id} -n "..."）。`);
     console.log(`3. 整改完成后重新送审: baton forward ${id} --wait\n`);
+    if (!hostCap.reactiveWakeup && isAgentEnvironment()) {
+      console.log(`ℹ️ [宿主续办提示] 文件事件已检测；当前宿主 (${hostCap.name}) 属于普通 Shell 会话，${hostCap.name} 会话可能需人工唤起（若 Agent 未自动唤起，用户任意输入或唤醒后，Agent 须优先执行 baton status --current 自动续办，严禁向用户索要回执）！\n`);
+    }
     notifyInterrupt('yellow', 'Baton 工单未通过待整改', `工单 ${id} 回执未通过或已被驳回退回，请发起方整改！`);
     return;
   }
 
   console.log(`\n==================================================`);
-  console.log(`🎯 [交付已就绪] 交接回执已正式交付: ${id}`);
+  if (String(hFm?.status || '').toLowerCase() === 'closed') {
+    console.log(`✅ [已闭环] 工单已验收闭环: ${id}`);
+  } else {
+    console.log(`🎯 [交付已就绪] 交接回执已正式交付: ${id}`);
+  }
   console.log(`- 交接文档: ${displayH}`);
   console.log(`- 回执文件: ${displayR}`);
   if (MODE === 'intra-repo') {
@@ -6562,7 +6750,9 @@ function printWaitWakeupSummary(id, hFile, rFile, hFm) {
   console.log(`- 需后续改动: ${needsChange ? '⚠️ 是 (needs_change=true)' : '✅ 否'}`);
   console.log(`==================================================`);
   const asClause = (MODE === 'intra-repo' && hFm?.from_lane) ? ` --as ${hFm.from_lane}` : '';
-  if (MODE === 'intra-repo' && String(hFm?.to_lane || '').toLowerCase() === 'audit') {
+  if (String(hFm?.status || '').toLowerCase() === 'closed') {
+    console.log(`👉 工单已处于闭环状态（closed），可通过 baton show ${id} 回查归档细节。\n`);
+  } else if (MODE === 'intra-repo' && String(hFm?.to_lane || '').toLowerCase() === 'audit') {
     const fromRole = resolveLaneRole(hFm?.from_lane || 'impl') || '发起方';
     console.log(`👉 下一步（发起方【${fromRole}】收尾闭环）：`);
     console.log(`1. 审计方已独立执行验收判据并交付回执（结论: ${conclusion || 'GO'}）。`);
@@ -6581,9 +6771,8 @@ function printWaitWakeupSummary(id, hFile, rFile, hFm) {
   }
 
   // 触发 Yellow 级别交付待验收中断
-  const hostCap = getHostCapability();
   if (!hostCap.reactiveWakeup && isAgentEnvironment()) {
-    console.log(`ℹ️ [宿主续办提示] 当前宿主 (${hostCap.name}) 属于普通 Shell 会话，若 Agent 未自动唤起，用户任意输入或唤醒后，Agent 须优先执行 baton status --current 自动续办，严禁向用户索要回执！\n`);
+    console.log(`ℹ️ [宿主续办提示] 文件事件已检测；当前宿主 (${hostCap.name}) 属于普通 Shell 会话，${hostCap.name} 会话可能需人工唤起（若 Agent 未自动唤起，用户任意输入或唤醒后，Agent 须优先执行 baton status --current 自动续办，严禁向用户索要回执）！\n`);
   }
   notifyInterrupt('yellow', 'Baton 工单交付待验收', `工单 ${id} 回执已到达并通过平息缓冲，请进行独立实测验收！`);
 }
@@ -6595,30 +6784,41 @@ function printWaitWakeupSummary(id, hFile, rFile, hFm) {
  * 2. mtime 守卫：未检测到文件修改时间变动时，跳过 readFileSync 与正则解析，消除重复磁盘与 CPU 开销。
  * 3. 自适应动态退避（Adaptive Backoff）：定时器防丢事件保底，随时间自动拉长休眠周期，大幅减少 CPU 唤醒次数，彻底避免发热与卡顿。
  */
-function isDeliveryValid(deliveredAt, rejectedAt) {
+function isDeliveryValid(deliveredAt, rejectedAt, lastRejectedAt = '') {
   if (!deliveredAt) return false;
-  if (!rejectedAt) return true;
+  const boundary = getEffectiveRejectedAt({ rejected_at: rejectedAt, last_rejected_at: lastRejectedAt });
+  if (!boundary) return true;
   const dTime = new Date(deliveredAt).getTime();
-  const rTime = new Date(rejectedAt).getTime();
+  const rTime = new Date(boundary).getTime();
   if (Number.isNaN(dTime) || Number.isNaN(rTime)) {
-    return deliveredAt > rejectedAt;
+    return deliveredAt > boundary;
   }
   return dTime > rTime;
 }
 
 async function cmdWait(args) {
   if (args.includes('--help') || args.includes('-h')) {
-    console.log('用法: baton wait <id1> [id2 ...] [--any|--all] [--timeout <duration>] [--interval <duration>] [--settle <duration>] [--daemon] [--as <lane>]');
+    console.log('用法: baton wait <id1> [id2 ...] [--any|--all] [--after-current] [--json] [--timeout <duration>] [--interval <duration>] [--settle <duration>] [--daemon] [--as <lane>]');
     console.log('示例: baton wait SWOOP-20261104-01-feat --timeout 60m --settle 10s --daemon');
-    console.log('      baton wait ID-1 ID-2 --any      # 竞态首个到达即平息唤醒 (Race)');
-    console.log('      baton wait ID-1 ID-2 --all      # 全部任务全量交付后统一平息唤醒 (Join, 默认)');
+    console.log('      baton wait ID-1 ID-2 --any             # 竞态首个到达即退出 (Race)');
+    console.log('      baton wait ID-1 ID-2 --all             # 全部满足条件后统一退出 (Join, 默认)');
+    console.log('      baton wait ID-1 --after-current        # 若当前轮次已有受阻/驳回回执，保留旧回执并安全等待后续新变化');
+    console.log('      baton wait ID-1 --json                 # 输出机器可读 JSON（区分 delivered/closed/blocked/needs_change/rejected/terminated/mixed/timeout/error）');
+    console.log('说明: 若当前轮次已存在受阻/未通过回执（received + needs_change=true），默认立即以 Exit 0 退出并提示“受阻回执已到达，工单未正式交付”；如需继续等待当前轮次后续更新，请追加 --after-current。');
     process.exit(0);
   }
+  const isJson = args.includes('--json');
+  const afterCurrent = args.includes('--after-current') || args.includes('--next-change');
+  const hostCap = getHostCapability();
+  const isAgentEnv = isAgentEnvironment();
+  const log = (...a) => { if (!isJson) console.log(...a); };
+  const logErr = (...a) => { if (!isJson) console.error(...a); };
+
   const timeoutVal = flagValue(args, '--timeout') || flagValue(args, '-t');
   const intervalVal = flagValue(args, '--interval') || flagValue(args, '-i');
   const settleVal = flagValue(args, '--settle') || flagValue(args, '-s') || (flagValue(args, '--settle-ms') ? `${flagValue(args, '--settle-ms')}ms` : undefined);
   const isAny = args.includes('--any');
-  const mode = isAny ? 'any' : 'all'; // 缺省为 all（全部交付后统一唤醒）；--any 为竞态首个到达即唤醒
+  const mode = isAny ? 'any' : 'all'; // 缺省为 all（全部满足条件后统一退出）；--any 为竞态首个到达即退出
 
   const defaultTimeoutSec = (() => {
     const envVal = process.env.BATON_WAIT_TIMEOUT || process.env.HANDOFF_WAIT_TIMEOUT;
@@ -6641,20 +6841,115 @@ async function cmdWait(args) {
   for (let i = 0; i < args.length; i++) if (valFlags.includes(args[i])) valueIdx.add(i + 1);
   const rawIds = args.filter((a, i) => !a.startsWith('-') && !valueIdx.has(i));
 
+  const classifyTicketWakeup = (t) => {
+    if (t.status === 'cancelled' || t.status === 'archived') return 'terminated';
+    if (t.status === 'closed') return 'closed';
+    if (!t._baselineActive && isTicketPeerRejected(t.hFm)) return 'rejected';
+    if (!t._baselineActive && t._negativeReceiptSettled) {
+      return t._negativeKind === 'needs_change' ? 'needs_change' : 'blocked';
+    }
+    if (!t._baselineActive && t.status === 'received' && Boolean(t.hFm?.needs_change || t.hFm?.needs_iggle_change)) {
+      return 'blocked';
+    }
+    return 'delivered';
+  };
+
+  const computeWaitOutcome = (list, fallback = 'delivered') => {
+    if (!list || list.length === 0) return fallback;
+    const kinds = list.map(classifyTicketWakeup);
+    const uniq = [...new Set(kinds)];
+    if (uniq.length === 1) return uniq[0];
+    if (uniq.every(k => k === 'blocked' || k === 'needs_change')) return 'blocked';
+    return 'mixed';
+  };
+
+  const emitWaitJson = ({ ok, exitCode, outcome, trigger, tickets, error }) => {
+    const payload = {
+      ok,
+      exit_code: exitCode,
+      outcome,
+      mode,
+      trigger,
+      after_current: afterCurrent,
+      all_delivered: Boolean(ok && tickets.length > 0 && tickets.every(t => t.wakeup_kind === 'delivered' || t.wakeup_kind === 'closed')),
+      has_blocked: tickets.some(t => t.wakeup_kind === 'blocked'),
+      has_needs_change: tickets.some(t => t.wakeup_kind === 'needs_change' || t.wakeup_kind === 'rejected' || t.needs_change),
+      host_capability: {
+        tier: hostCap.tier,
+        name: hostCap.name,
+        reactive_wakeup: Boolean(hostCap.reactiveWakeup),
+        agent_auto_resume_guaranteed: Boolean(hostCap.reactiveWakeup),
+      },
+      tickets,
+    };
+    if (error) payload.error = error;
+    console.log(JSON.stringify(payload, null, 2));
+  };
+
+  const buildTicketJsonList = (list) => list.map(t => {
+    let rFm = {};
+    let verdict = t._verdict || '';
+    try {
+      if (fs.existsSync(t.rFile)) {
+        const rRaw = safeReadFileWithRetry(t.rFile, 'utf8');
+        rFm = readFM(rRaw) || {};
+        if (!verdict) verdict = extractConclusion(stripFM(rRaw));
+      }
+    } catch {}
+    const wk = classifyTicketWakeup(t);
+    const ticketRound = Number(t.hFm?.round) || extractRoundSuffix(t.id) || 1;
+    return {
+      id: t.id,
+      round: ticketRound,
+      status: t.status || 'draft',
+      wakeup_kind: wk,
+      formally_delivered: wk === 'delivered' || wk === 'closed',
+      needs_change: Boolean(t.hFm?.needs_change || t.hFm?.needs_iggle_change || rFm?.needs_change || rFm?.needs_iggle_change),
+      verdict: verdict || '',
+      delivered_at: t.hFm?.delivered_at || rFm?.delivered_at || '',
+      rejected_at: t.hFm?.rejected_at || '',
+      last_rejected_at: t.hFm?.last_rejected_at || '',
+      receipt_origin: t._receiptOrigin || String(rFm?.receipt_origin || (fs.existsSync(t.rFile) ? 'current_round' : 'none')),
+      receipt_round: rFm?.receipt_round !== undefined && rFm?.receipt_round !== '' ? Number(rFm.receipt_round) : null,
+      handoff_file: path.relative(ROOT, t.hFile).replace(/\\/g, '/'),
+      receipt_file: path.relative(ROOT, t.rFile).replace(/\\/g, '/'),
+    };
+  });
+
   if (!rawIds.length) {
-    console.error('用法: baton wait <id1> [id2 ...] [--any|--all] [--timeout <duration>] [--interval <duration>] [--settle <duration>] [--daemon]');
-    console.error('示例: baton wait SWOOP-20261104-01-feat --timeout 60m --settle 10s --daemon');
-    console.error('      baton wait ID-1 ID-2 --any      # 竞态首个到达即平息唤醒 (Race)');
-    console.error('      baton wait ID-1 ID-2 --all      # 全部任务全量交付后统一平息唤醒 (Join, 默认)');
+    if (isJson) {
+      emitWaitJson({
+        ok: false,
+        exitCode: 2,
+        outcome: 'error',
+        trigger: 'invalid_args',
+        tickets: [],
+        error: 'missing_ticket_ids',
+      });
+    } else {
+      console.error('用法: baton wait <id1> [id2 ...] [--any|--all] [--after-current] [--json] [--timeout <duration>] [--interval <duration>] [--settle <duration>] [--daemon]');
+      console.error('示例: baton wait SWOOP-20261104-01-feat --timeout 60m --settle 10s --daemon');
+      console.error('      baton wait ID-1 ID-2 --any      # 竞态首个到达即退出 (Race)');
+      console.error('      baton wait ID-1 ID-2 --all      # 全部满足条件后统一退出 (Join, 默认)');
+    }
     process.exit(2);
   }
   const ids = rawIds.map(rid => resolveTicketId(rid));
 
   const isDaemon = args.includes('--daemon') || args.includes('-d');
   if (isDaemon && !process.env.BATON_DAEMON) {
-    if (isAgentEnvironment()) {
+    if (isAgentEnv) {
       const isZh = detectLang() === 'zh';
-      if (isZh) {
+      if (isJson) {
+        emitWaitJson({
+          ok: false,
+          exitCode: 3,
+          outcome: 'error',
+          trigger: 'host_restriction',
+          tickets: [],
+          error: 'daemon_disallowed_in_agent_env',
+        });
+      } else if (isZh) {
         console.error(`❌ [环境限制] 检测到 Agent 托管管道环境，--daemon 无法安全脱钩（可能导致长任务被宿主 SIGTERM 杀死或假成功）。\n   请以宿主后台任务方式运行 'baton wait ${ids.join(' ')}'（如 run_command async / background task），或移除 --daemon。\n   （如确需在宿主内强制脱钩，请设置环境变量 BATON_MANAGED_MODE=0）\n`);
       } else {
         console.error(`❌ [Host Restriction] Detected Agent managed environment: --daemon cannot safely detach.\n   Please run 'baton wait ${ids.join(' ')}' as a host background task, or remove --daemon.\n   (To force detach in an agent environment, set BATON_MANAGED_MODE=0)\n`);
@@ -6671,47 +6966,68 @@ async function cmdWait(args) {
   for (const id of ids) {
     const hFile = path.join(H_DIR, `${id}.md`);
     if (!fs.existsSync(hFile)) {
-      console.error(`❌ 找不到交接文档: ${hFile}`);
+      if (isJson) {
+        emitWaitJson({
+          ok: false,
+          exitCode: 1,
+          outcome: 'error',
+          trigger: 'ticket_not_found',
+          tickets: [],
+          error: `handoff_not_found:${id}`,
+        });
+      } else {
+        console.error(`❌ 找不到交接文档: ${hFile}`);
+      }
       process.exit(1);
     }
     const rFile = path.join(R_DIR, `${id}-resp.md`);
-    let hFm = readFM(fs.readFileSync(hFile, 'utf8')) || {};
+    const hRaw = safeReadFileWithRetry(hFile, 'utf8');
+    let hFm = readFM(hRaw) || {};
     let initialRMtime = 0;
     let initialRDelivered = false;
     let initialRDeliveredTime = '';
     let initialAutoDeliverCandidate = false;
     let initialNegativeReceiptSettled = false;
+    let initialNegativeKind = null;
+    let initialVerdict = '';
+    let initialReceiptOrigin = 'none';
+    let rRaw = '';
     try {
       if (fs.existsSync(rFile)) {
         initialRMtime = fs.statSync(rFile).mtimeMs;
-        const rRaw = fs.readFileSync(rFile, 'utf8');
+        rRaw = safeReadFileWithRetry(rFile, 'utf8');
         const rFm = readFM(rRaw);
-        if (rFm && isDeliveryValid(rFm.delivered_at, hFm.rejected_at)) {
-          initialRDelivered = true;
-          initialRDeliveredTime = rFm.delivered_at;
-        } else if (hFm.status === 'received' && rFm && (rFm.handoff_id === id || rFm.id === id || !rFm.handoff_id)) {
-          const rBody = stripFM(rRaw);
-          const concl = extractConclusion(rBody);
-          const isPositive = concl && !isVerdictRejected(concl) && !isVerdictBlocked(concl);
-          const isAudit = MODE === 'intra-repo' && String(hFm?.to_lane || '').toLowerCase() === 'audit';
-          const auditNonceValid = !isAudit || (Boolean(rFm.audit_nonce) && rFm.audit_nonce === hFm.audit_nonce);
-          if (isPositive && !rFm.needs_change && !hFm.needs_change && auditNonceValid) {
+        const evalRes = evaluateReceiptForCurrentRound(rFm, rRaw, id, hFm);
+        initialReceiptOrigin = evalRes.origin;
+        initialVerdict = evalRes.verdict || '';
+        if (evalRes.valid) {
+          if (evalRes.isDelivered) {
+            initialRDelivered = true;
+            initialRDeliveredTime = evalRes.deliverTime;
+          } else if (evalRes.isPositiveCandidate) {
             initialAutoDeliverCandidate = true;
-          } else if (isReceiptNegativeSettled(rFm, rRaw, hFm)) {
+          } else if (evalRes.isNegativeSettled) {
             // 负向裁决（NO-GO/REJECTED/BLOCKED/needs_change）：无需强制绑定 audit_nonce 即可判定为负向就绪
             initialNegativeReceiptSettled = true;
+            initialNegativeKind = evalRes.negativeKind || 'blocked';
           }
         }
       }
     } catch {}
     let initialHMtime = 0;
     try { if (fs.existsSync(hFile)) initialHMtime = fs.statSync(hFile).mtimeMs; } catch {}
-    const isAlreadyDelivered = initialRDelivered || (hFm.status === 'delivered') || (Boolean(hFm.delivered_at) && isDeliveryValid(hFm.delivered_at, hFm.rejected_at));
-    const initStatus = isAlreadyDelivered ? 'delivered' : (hFm.status || 'draft');
+    const effectiveRej = getEffectiveRejectedAt(hFm);
+    const isAlreadyDelivered = initialRDelivered ||
+      (hFm.status === 'delivered' && isDeliveryValid(hFm.delivered_at, effectiveRej)) ||
+      (Boolean(hFm.delivered_at) && isDeliveryValid(hFm.delivered_at, effectiveRej));
+    const initStatus = isTerminalStatus(hFm.status)
+      ? hFm.status
+      : (isAlreadyDelivered ? 'delivered' : (hFm.status || 'draft'));
     if (initialRDelivered && !hFm.delivered_at) {
       hFm.delivered_at = initialRDeliveredTime;
     }
-    ticketMap.set(id, {
+
+    const ticketState = {
       id,
       hFile,
       rFile,
@@ -6721,12 +7037,38 @@ async function cmdWait(args) {
       lastRMtime: initialRMtime,
       _candidateForAutoDeliver: initialAutoDeliverCandidate,
       _negativeReceiptSettled: initialNegativeReceiptSettled,
-    });
+      _negativeKind: initialNegativeKind,
+      _verdict: initialVerdict,
+      _receiptOrigin: initialReceiptOrigin,
+      _baselineActive: false,
+      _baselineRHash: '',
+      _baselineHHash: '',
+      _baselineRejectedAt: '',
+    };
+
+    if (afterCurrent && !isAlreadyDelivered && !isTerminalStatus(initStatus)) {
+      const wouldStartReady = isTicketPeerRejected(hFm) ||
+        initialNegativeReceiptSettled ||
+        (initStatus === 'received' && Boolean(hFm?.needs_change || hFm?.needs_iggle_change));
+      if (wouldStartReady) {
+        ticketState._baselineActive = true;
+        ticketState._baselineRHash = rRaw ? hashContent(rRaw) : '';
+        ticketState._baselineHHash = hRaw ? hashContent(hRaw) : '';
+        ticketState._baselineRejectedAt = hFm.rejected_at || '';
+        ticketState._candidateForAutoDeliver = false;
+        ticketState._negativeReceiptSettled = false;
+        ticketState._negativeKind = null;
+      }
+    }
+
+    ticketMap.set(id, ticketState);
   }
 
   const isTicketReady = (t) => {
+    if (t._baselineActive) return false;
     const isLegacyExempt = t.hFm.created && t.hFm.created < '2026-11-08' && !t.hFm.delivered_at;
-    const isDeliveredAfterReject = isDeliveryValid(t.hFm.delivered_at, t.hFm.rejected_at);
+    const effectiveRej = getEffectiveRejectedAt(t.hFm);
+    const isDeliveredAfterReject = isDeliveryValid(t.hFm.delivered_at, effectiveRej);
     // 审计方/对端反向驳回退回（NO-GO 唤醒）：统一调用 SSOT 权威判定 isTicketPeerRejected
     const isRejectedByPeer = isTicketPeerRejected(t.hFm);
     const isAutoDeliverCandidate = Boolean(t._candidateForAutoDeliver);
@@ -6753,36 +7095,39 @@ async function cmdWait(args) {
           t.hFm.status = 'delivered';
           t.hFm.delivered_at = nowIso;
           t._candidateForAutoDeliver = false;
-          console.log(`ℹ️ [Baton 自愈交付] 工单 ${id} 回执有效且已落盘，自动推进至 delivered 终态并唤醒发起方！`);
+          log(`ℹ️ [Baton 自愈交付] 工单 ${id} 回执有效且已落盘，自动推进至 delivered 终态并通知发起方！`);
         } catch {}
       }
     }
   };
 
-  const classifyTicketWakeup = (t) => {
-    if (t.status === 'cancelled' || t.status === 'archived') return 'terminated';
-    if (isTicketPeerRejected(t.hFm)) return 'rejected';
-    if (t._negativeReceiptSettled || (t.status === 'received' && Boolean(t.hFm?.needs_change || t.hFm?.needs_iggle_change))) return 'blocked';
-    return 'delivered';
-  };
-
   const printWaitWakeupHeader = (readyList, totalCount, isInitial = false) => {
+    const hostActionNote = hostCap.reactiveWakeup
+      ? '停止监听并唤醒发起方'
+      : `停止监听并退出（${hostCap.name} 会话可能需人工唤起）`;
     if (totalCount === 1) {
       const t = readyList[0];
       const kind = classifyTicketWakeup(t);
       if (kind === 'terminated') {
-        console.log(`\n🛑 [工单已终止] 检测到交接 ${t.id} 状态已转为 ${t.status}（无需继续等待交付），停止监听并唤醒发起方！`);
+        console.log(`\n🛑 [工单已终止] 检测到交接 ${t.id} 状态已转为 ${t.status}（无需继续等待交付），${hostActionNote}！`);
         const reasonNote = t.hFm?.cancel_reason || t.hFm?.archive_reason;
         if (reasonNote) console.log(`   理由/说明: ${reasonNote}`);
+      } else if (kind === 'closed') {
+        console.log(`✅ [已闭环] 工单 ${t.id} 已处于闭环终态 (${t.status})！`);
       } else if (kind === 'rejected') {
         const rejLane = t.hFm?.rejected_by || '审核方';
-        console.log(`\n⚠️ [工单被驳回退回] 检测到交接 ${t.id} 已被【${rejLane}】驳回退回（Needs Change / 待整改）！`);
+        console.log(`\n⚠️ [工单被驳回退回] 检测到交接 ${t.id} 已被【${rejLane}】驳回退回（Needs Change / 待整改，工单未正式交付）！`);
+      } else if (kind === 'needs_change') {
+        console.log(`\n⚠️ [回执未通过唤醒] 检测到交接 ${t.id} 回执未通过（Needs Change / NO-GO，工单未正式交付），等待发起方处理！`);
       } else if (kind === 'blocked') {
-        console.log(`\n⚠️ [受阻回执已登记] 检测到交接 ${t.id} 受阻回执已登记（status: ${t.status}, needs_change=${Boolean(t.hFm?.needs_change || t.hFm?.needs_iggle_change)}），等待发起方处理！`);
+        console.log(`\n⚠️ [受阻回执已登记] 检测到交接 ${t.id} 受阻回执已到达，工单未正式交付（status: ${t.status}, needs_change=${Boolean(t.hFm?.needs_change || t.hFm?.needs_iggle_change)}），等待发起方处理！`);
       } else {
         console.log(isInitial
           ? `✅ [交付已就绪] 工单 ${t.id} 已处于交付终态 (${t.status})！`
           : `\n🎉 [交付已就绪] 检测到交接 ${t.id} 状态已转为 ${t.status}！`);
+      }
+      if (isInitial && (kind === 'blocked' || kind === 'needs_change' || kind === 'rejected')) {
+        console.log(`ℹ️ [立即退出说明] 当前轮次受阻/未通过回执在监听启动前已存在（已保留原回执，未删除或覆盖）；如需继续等待当前轮次后续状态变化，请运行: baton wait ${ids.join(' ')} --after-current`);
       }
       return;
     }
@@ -6791,28 +7136,50 @@ async function cmdWait(args) {
       const t = readyList[0];
       const kind = classifyTicketWakeup(t);
       if (kind === 'blocked') {
-        console.log(`⚠️ [受阻唤醒] 聚合监听（模式: ANY）检测到交接 ${t.id} 受阻回执已登记（${t.status}），等待发起方处理！`);
+        console.log(`⚠️ [受阻唤醒] 聚合监听（模式: ANY）检测到交接 ${t.id} 受阻回执已到达，工单未正式交付（${t.status}），等待发起方处理！`);
+      } else if (kind === 'needs_change') {
+        console.log(`⚠️ [回执未通过唤醒] 聚合监听（模式: ANY）检测到交接 ${t.id} 回执未通过，工单未正式交付（${t.status}），等待发起方处理！`);
       } else if (kind === 'rejected') {
-        console.log(`⚠️ [驳回唤醒] 聚合监听（模式: ANY）检测到交接 ${t.id} 已被驳回退回（${t.status}），等待发起方处理！`);
+        console.log(`⚠️ [驳回唤醒] 聚合监听（模式: ANY）检测到交接 ${t.id} 已被驳回退回（工单未正式交付，${t.status}），等待发起方处理！`);
       } else if (kind === 'terminated') {
         console.log(`🛑 [终止唤醒] 聚合监听（模式: ANY）检测到交接 ${t.id} 已终止（${t.status}）！`);
+      } else if (kind === 'closed') {
+        console.log(`✅ [已闭环] 聚合监听（模式: ANY）已有工单处于闭环终态: ${t.id} (${t.status})`);
       } else {
-        console.log(`✅ [就绪] 聚合监听（模式: ANY）已有工单处于终态: ${t.id} (${t.status})`);
+        console.log(`✅ [就绪] 聚合监听（模式: ANY）已有工单处于交付终态: ${t.id} (${t.status})`);
+      }
+      if (isInitial && (kind === 'blocked' || kind === 'needs_change' || kind === 'rejected')) {
+        console.log(`ℹ️ [立即退出说明] 当前轮次受阻/未通过回执在监听启动前已存在（已保留原回执，未删除或覆盖）；如需继续等待当前轮次后续状态变化，请运行: baton wait ${ids.join(' ')} --any --after-current`);
       }
       return;
     }
 
     const kinds = readyList.map(classifyTicketWakeup);
     const allDelivered = kinds.every(k => k === 'delivered');
-    const allBlocked = kinds.every(k => k === 'blocked');
+    const allClosed = kinds.every(k => k === 'closed');
+    const allDeliveredOrClosed = kinds.every(k => k === 'delivered' || k === 'closed');
+    const allBlockedOrNeedsChange = kinds.every(k => k === 'blocked' || k === 'needs_change');
+    const hasBlocked = kinds.some(k => k === 'blocked');
     if (allDelivered) {
       console.log(isInitial
         ? `✅ [全部就绪] 聚合监听（模式: ALL）全部 ${totalCount} 份工单均已处于交付终态！`
         : `\n🎉 [聚合就绪唤醒] 模式 ALL 达成条件（就绪 ${readyList.length}/${totalCount} 项）！`);
-    } else if (allBlocked) {
-      console.log(`\n⚠️ [受阻唤醒] 聚合监听（模式: ALL）全部 ${totalCount} 份工单均为受阻回执已登记，等待发起方处理！`);
+    } else if (allClosed) {
+      console.log(`✅ [全部闭环] 聚合监听（模式: ALL）全部 ${totalCount} 份工单均已处于闭环终态 (closed)！`);
+    } else if (allDeliveredOrClosed) {
+      console.log(`✅ [全部完成] 聚合监听（模式: ALL）全部 ${totalCount} 份工单均已完成交付或闭环！`);
+    } else if (allBlockedOrNeedsChange) {
+      console.log(hasBlocked
+        ? `\n⚠️ [受阻回执已登记] 聚合监听（模式: ALL）全部 ${totalCount} 份工单均收到受阻/未通过回执（受阻回执已到达，工单未正式交付），等待发起方处理！`
+        : `\n⚠️ [回执未通过唤醒] 聚合监听（模式: ALL）全部 ${totalCount} 份工单回执均未通过（工单未正式交付），等待发起方处理！`);
+      if (isInitial) {
+        console.log(`ℹ️ [立即退出说明] 上述受阻/未通过回执在监听启动前已存在（已保留原回执，未删除或覆盖）；如需继续等待当前轮次后续状态变化，请运行: baton wait ${ids.join(' ')} --all --after-current`);
+      }
     } else {
-      console.log(`\n⚠️ [聚合唤醒] 聚合监听（模式: ALL）全部 ${totalCount} 份工单已触发唤醒（含受阻/驳回/终止项，非全部正式交付），等待发起方处理！`);
+      console.log(`\n⚠️ [聚合唤醒] 聚合监听（模式: ALL）全部 ${totalCount} 份工单已满足监听退出条件（含受阻/未通过/驳回/终止项，非全部正式交付），等待发起方处理！`);
+      if (isInitial && kinds.some(k => k === 'blocked' || k === 'needs_change' || k === 'rejected')) {
+        console.log(`ℹ️ [立即退出说明] 部分工单在监听启动前已存在受阻/未通过回执（已保留原回执）；如需继续等待当前轮次后续变化，请运行: baton wait ${ids.join(' ')} --all --after-current`);
+      }
     }
   };
 
@@ -6821,9 +7188,19 @@ async function cmdWait(args) {
     if (ready.length > 0) {
       promoteAutoDeliverCandidates();
       clearUnwatchedDebt(ids);
-      printWaitWakeupHeader(ready, ids.length, true);
-      if (classifyTicketWakeup(ready[0]) !== 'terminated') {
-        printWaitWakeupSummary(ready[0].id, ready[0].hFile, ready[0].rFile, ready[0].hFm);
+      if (isJson) {
+        emitWaitJson({
+          ok: true,
+          exitCode: 0,
+          outcome: computeWaitOutcome([ready[0]]),
+          trigger: 'initial',
+          tickets: buildTicketJsonList(ready),
+        });
+      } else {
+        printWaitWakeupHeader(ready, ids.length, true);
+        if (classifyTicketWakeup(ready[0]) !== 'terminated') {
+          printWaitWakeupSummary(ready[0].id, ready[0].hFile, ready[0].rFile, ready[0].hFm);
+        }
       }
       process.exit(0);
     }
@@ -6832,12 +7209,22 @@ async function cmdWait(args) {
     if (ready.length === ids.length) {
       promoteAutoDeliverCandidates();
       clearUnwatchedDebt(ids);
-      printWaitWakeupHeader(ready, ids.length, true);
-      for (const t of ready) {
-        if (classifyTicketWakeup(t) === 'terminated') {
-          console.log(`  - ${t.id}: 已终止 (${t.status})`);
-        } else {
-          printWaitWakeupSummary(t.id, t.hFile, t.rFile, t.hFm);
+      if (isJson) {
+        emitWaitJson({
+          ok: true,
+          exitCode: 0,
+          outcome: computeWaitOutcome(ready),
+          trigger: 'initial',
+          tickets: buildTicketJsonList(ready),
+        });
+      } else {
+        printWaitWakeupHeader(ready, ids.length, true);
+        for (const t of ready) {
+          if (classifyTicketWakeup(t) === 'terminated') {
+            console.log(`  - ${t.id}: 已终止 (${t.status})`);
+          } else {
+            printWaitWakeupSummary(t.id, t.hFile, t.rFile, t.hFm);
+          }
         }
       }
       process.exit(0);
@@ -6847,37 +7234,43 @@ async function cmdWait(args) {
   const startTime = Date.now();
   if (ids.length === 1) {
     const singleT = ticketMap.get(ids[0]);
-    console.log(`⏳ [Handoff Wait] 正在监听交接 ${ids[0]} 的回执到达...`);
-    console.log(`   - 当前状态: ${singleT.status}`);
-    console.log(`   - 目标文件: ${path.relative(ROOT, singleT.rFile)}`);
+    log(`⏳ [Handoff Wait] 正在监听交接 ${ids[0]} 的回执到达...`);
+    log(`   - 当前状态: ${singleT.status}`);
+    log(`   - 目标文件: ${path.relative(ROOT, singleT.rFile)}`);
   } else {
-    console.log(`⏳ [Handoff Wait] 正在多路复用监听 ${ids.length} 份交接（模式: ${mode.toUpperCase()} · ${mode === 'any' ? '首个到达即平息唤醒' : '全部交付后统一平息唤醒'}）...`);
+    log(`⏳ [Handoff Wait] 正在多路复用监听 ${ids.length} 份交接（模式: ${mode.toUpperCase()} · ${mode === 'any' ? '首个到达即平息退出' : '全部满足条件后统一平息退出'}）...`);
     for (const [id, t] of ticketMap.entries()) {
-      console.log(`   - 工单 ${id}: 状态 ${t.status} (${path.relative(ROOT, t.rFile)})`);
+      log(`   - 工单 ${id}: 状态 ${t.status} (${path.relative(ROOT, t.rFile)})`);
     }
   }
-  console.log(`   - 超时设定: ${formatDuration(timeoutMs)} (能效模式: 事件驱动 + 自适应退避)`);
-  if (settleDelayMs > 0) {
-    console.log(`   - 平息缓冲: ${formatDuration(settleDelayMs)} (终态交付后等待执行方会话彻底收尾，杜绝抢跑)`);
+  const baselinedIds = [...ticketMap.values()].filter(t => t._baselineActive).map(t => t.id);
+  if (baselinedIds.length > 0) {
+    log(`   - 增量监听模式 (--after-current): 已保留既有受阻/未通过回执，等待当前轮次后续新变化 (${baselinedIds.join(', ')})`);
   }
-  console.log(`   - 运行模式: ${MODE === 'intra-repo' ? '仓内模式 (intra-repo)' : '跨仓模式'}`);
+  log(`   - 超时设定: ${formatDuration(timeoutMs)} (能效模式: 事件驱动 + 自适应退避)`);
+  if (settleDelayMs > 0) {
+    log(`   - 平息缓冲: ${formatDuration(settleDelayMs)} (检测到交付/回执后等待执行方会话彻底收尾，杜绝抢跑)`);
+  }
+  log(`   - 运行模式: ${MODE === 'intra-repo' ? '仓内模式 (intra-repo)' : '跨仓模式'}`);
   if (process.env.HANDOFF_LANE) {
-    console.log(`   - 当前窗口 Lane: ${process.env.HANDOFF_LANE}`);
+    log(`   - 当前窗口 Lane: ${process.env.HANDOFF_LANE}`);
   }
   const currentSessionId = getSessionId();
   if (currentSessionId) {
-    console.log(`   - 会话亲和 ID: ${currentSessionId}`);
+    log(`   - 会话亲和 ID: ${currentSessionId}`);
   }
-  const hostCap = getHostCapability();
-  if (isAgentEnvironment()) {
+  if (isAgentEnv) {
     if (hostCap.reactiveWakeup) {
-      console.log(`   - 宿主能力感知: [${hostCap.name}] ${hostCap.description}`);
+      log(`   - 宿主能力感知: [${hostCap.name}] ${hostCap.description}`);
+      log(`   (提示: 此命令设计为在后台运行 run_in_background，回执到达时将 Exit 0 唤醒主会话)\n`);
     } else {
-      console.log(`   - 宿主能力感知: ⚠️ [${hostCap.name}] ${hostCap.description}`);
-      console.log(`     (严禁将 exec_command session_id 误当成自动唤醒保证；下次会话恢复时请优先运行 baton status --current 自动续办)`);
+      log(`   - 宿主能力感知: ⚠️ [${hostCap.name}] ${hostCap.description}`);
+      log(`     (严禁将 exec_command session_id 误当成自动唤醒保证；下次会话恢复时请优先运行 baton status --current 自动续办)`);
+      log(`   (提示: 当前宿主 [${hostCap.name}] 未验证反应式自动唤醒；文件事件到达时监听进程将以 Exit 0 退出，${hostCap.name} 会话可能需人工唤起)\n`);
     }
+  } else {
+    log(`   (提示: 监听进程将在回执或终态到达后以 Exit 0 退出)\n`);
   }
-  console.log(`   (提示: 此命令设计为在后台运行 run_in_background，回执到达时将 Exit 0 唤醒主会话)\n`);
 
   let lastHeartbeatTime = startTime;
 
@@ -6973,7 +7366,7 @@ async function cmdWait(args) {
     const surviving = [];
     if (fs.existsSync(watchFile)) {
       try {
-        const raw = fs.readFileSync(watchFile, 'utf8');
+        const raw = safeReadFileWithRetry(watchFile, 'utf8');
         const prev = JSON.parse(raw);
         const prevWatchers = Array.isArray(prev?.watchers) && prev.watchers.length > 0
           ? prev.watchers
@@ -7003,7 +7396,7 @@ async function cmdWait(args) {
             // 跨会话/外部窗口：保留存活 watcher，严禁强杀
             surviving.push(w);
             const externalTag = wSession ? `会话: ${wSession.slice(0, 8)}` : `PID: ${w.pid}`;
-            console.log(`ℹ️ [多端协同监听] 检测到外部会话窗口 (${externalTag}) 正在并发监听工单 [${id}]，两端均由事件总线独立唤醒。`);
+            log(`ℹ️ [多端协同监听] 检测到外部会话窗口 (${externalTag}) 正在并发监听工单 [${id}]，两端均由事件总线独立监听。`);
           }
         }
       } catch {}
@@ -7023,7 +7416,7 @@ async function cmdWait(args) {
         started_at: startedAt,
         timeout_ms: timeoutMs,
         interval_ms: explicitIntervalMs || null,
-        host_env: isAgentEnvironment() ? 'agent' : 'terminal'
+        host_env: isAgentEnv ? 'agent' : 'terminal'
       };
       const mergedWatchers = [...surviving, currentWatcher];
       const payload = {
@@ -7034,11 +7427,11 @@ async function cmdWait(args) {
         started_at: startedAt,
         timeout_ms: timeoutMs,
         interval_ms: explicitIntervalMs || null,
-        host_env: isAgentEnvironment() ? 'agent' : 'terminal',
+        host_env: isAgentEnv ? 'agent' : 'terminal',
         watchers: mergedWatchers
       };
       try {
-        fs.writeFileSync(watchFile, JSON.stringify(payload, null, 2), 'utf8');
+        writeAtomic(watchFile, JSON.stringify(payload, null, 2));
       } catch {}
     }
     clearUnwatchedDebt(ids);
@@ -7049,7 +7442,7 @@ async function cmdWait(args) {
       const watchFile = path.join(WATCH_DIR, `${id}.json`);
       try {
         if (fs.existsSync(watchFile)) {
-          const raw = fs.readFileSync(watchFile, 'utf8');
+          const raw = safeReadFileWithRetry(watchFile, 'utf8');
           const data = JSON.parse(raw);
           if (Array.isArray(data?.watchers)) {
             const remaining = data.watchers.filter(w => {
@@ -7066,7 +7459,7 @@ async function cmdWait(args) {
               data.pid = remaining[0].pid;
               data.session_id = remaining[0].session_id || '';
               data.conversation_id = remaining[0].conversation_id || '';
-              fs.writeFileSync(watchFile, JSON.stringify(data, null, 2), 'utf8');
+              writeAtomic(watchFile, JSON.stringify(data, null, 2));
               continue;
             }
           } else if (data && data.pid !== process.pid) {
@@ -7110,25 +7503,36 @@ async function cmdWait(args) {
     const elapsed = Date.now() - startTime;
     if (elapsed >= timeoutMs) {
       cleanupAll();
-      console.error(`\n⏰ [超时诊断] 聚合等待超时（已持续监听 ${formatDuration(timeoutMs)} · 模式: ${mode.toUpperCase()}）。`);
-      console.error(`📊 各交接单最新状态矩阵：`);
-      for (const [id, t] of ticketMap.entries()) {
-        let rExists = false;
-        try { rExists = fs.existsSync(t.rFile); } catch {}
-        if (t.status === 'delivered') {
-          console.error(`  - ${id}: delivered ✅ (已于 ${t.hFm.delivered_at || '刚才'} 完成交付)`);
-        } else if (t.status === 'received' && rExists) {
-          console.error(`  - ${id}: received ⚠️ (回执草稿已落盘，但执行方尚未运行 baton deliver 宣布终态交付)`);
-        } else if (t.status === 'closed') {
-          console.error(`  - ${id}: closed 🔒 (已审计闭环)`);
-        } else if (t.status === 'cancelled' || t.status === 'archived') {
-          console.error(`  - ${id}: ${t.status} 🛑 (已作废/归档)`);
-        } else {
-          console.error(`  - ${id}: ${t.status} ⏳ (等待执行方接单与提交回执)`);
+      if (isJson) {
+        emitWaitJson({
+          ok: false,
+          exitCode: 124,
+          outcome: 'timeout',
+          trigger: 'timeout',
+          tickets: buildTicketJsonList([...ticketMap.values()]),
+          error: `timeout_after_${formatDuration(timeoutMs)}`,
+        });
+      } else {
+        console.error(`\n⏰ [超时诊断] 聚合等待超时（已持续监听 ${formatDuration(timeoutMs)} · 模式: ${mode.toUpperCase()}）。`);
+        console.error(`📊 各交接单最新状态矩阵：`);
+        for (const [id, t] of ticketMap.entries()) {
+          let rExists = false;
+          try { rExists = fs.existsSync(t.rFile); } catch {}
+          if (t.status === 'delivered') {
+            console.error(`  - ${id}: delivered ✅ (已于 ${t.hFm.delivered_at || '刚才'} 完成交付)`);
+          } else if (t.status === 'received' && rExists) {
+            console.error(`  - ${id}: received ⚠️ (回执已登记，尚未执行 baton deliver 正式交付)`);
+          } else if (t.status === 'closed') {
+            console.error(`  - ${id}: closed 🔒 (已审计闭环)`);
+          } else if (t.status === 'cancelled' || t.status === 'archived') {
+            console.error(`  - ${id}: ${t.status} 🛑 (已作废/归档)`);
+          } else {
+            console.error(`  - ${id}: ${t.status} ⏳ (等待执行方接单与提交回执)`);
+          }
         }
+        notifyInterrupt('red', 'Baton 监听超时阻断', `工单等待超时 (${formatDuration(timeoutMs)})，未收到终态交付信号，请人工排查！`);
+        console.error(`⚠️ 监听已退出 (Exit 124)。建议联系对应执行方或检查执行窗口进度。`);
       }
-      notifyInterrupt('red', 'Baton 监听超时阻断', `工单等待超时 (${formatDuration(timeoutMs)})，未收到终态交付信号，请人工排查！`);
-      console.error(`⚠️ 监听已退出 (Exit 124)。建议联系对应执行方或检查执行窗口进度。`);
       process.exit(124);
     }
 
@@ -7136,7 +7540,7 @@ async function cmdWait(args) {
     if (Date.now() - lastHeartbeatTime >= 300_000) {
       lastHeartbeatTime = Date.now();
       const readyCount = getReadyTickets().length;
-      console.log(`⏳ [探针活跃] 正在持续监听（已等待 ${formatDuration(elapsed)} / 上限 ${formatDuration(timeoutMs)} · 进度: ${readyCount}/${ids.length} 就绪）...`);
+      log(`⏳ [探针活跃] 正在持续监听（已等待 ${formatDuration(elapsed)} / 上限 ${formatDuration(timeoutMs)} · 进度: ${readyCount}/${ids.length} 就绪）...`);
     }
 
     try {
@@ -7157,6 +7561,10 @@ async function cmdWait(args) {
             t.rFile = path.join(R_DIR, `${evolvedId}-resp.md`);
             t.lastHMtime = 0;
             t.lastRMtime = 0;
+            t._baselineActive = false;
+            t._candidateForAutoDeliver = false;
+            t._negativeReceiptSettled = false;
+            t._negativeKind = null;
           } else {
             const archived = findArchivedTicket(t.id);
             if (archived) {
@@ -7165,10 +7573,22 @@ async function cmdWait(args) {
               t.rFile = archived.respFile || t.rFile;
               t.status = 'archived';
               t.hFm = { ...t.hFm, status: 'archived' };
+              t._baselineActive = false;
             } else {
               // 若工单原文件被物理删除（例如分支切换或误删），则退出监听避免无限空耗电量
-              console.warn(`\n⚠️ [工单文件缺失] 工单文件已不存在: ${t.hFile}，停止监听退出。`);
               cleanupAll();
+              if (isJson) {
+                emitWaitJson({
+                  ok: false,
+                  exitCode: 1,
+                  outcome: 'error',
+                  trigger: 'ticket_missing',
+                  tickets: buildTicketJsonList([...ticketMap.values()]),
+                  error: `handoff_missing:${t.hFile}`,
+                });
+              } else {
+                console.warn(`\n⚠️ [工单文件缺失] 工单文件已不存在: ${t.hFile}，停止监听退出。`);
+              }
               process.exit(1);
             }
           }
@@ -7180,12 +7600,22 @@ async function cmdWait(args) {
 
         if (hMtime && hMtime !== t.lastHMtime) {
           try {
-            const hContent = fs.readFileSync(t.hFile, 'utf8');
+            const hContent = safeReadFileWithRetry(t.hFile, 'utf8');
             const newHFm = readFM(hContent) || {};
             const prevStatus = t.status;
             t.hFm = newHFm;
             t.status = t.hFm.status;
             t.lastHMtime = hMtime; // 仅在安全读写解析成功后才提交 mtime
+            if (t._baselineActive) {
+              const effRej = getEffectiveRejectedAt(t.hFm);
+              if (
+                (t.status === 'delivered' && isDeliveryValid(t.hFm.delivered_at, effRej)) ||
+                isTerminalStatus(t.status) ||
+                (t.hFm.rejected_at && t.hFm.rejected_at !== t._baselineRejectedAt)
+              ) {
+                t._baselineActive = false;
+              }
+            }
             if (t.status === 'received' && prevStatus !== 'received') {
               t.lastRMtime = 0; // 状态刚进入 received 时强制重检回执，消除 hFile/rFile 写入时序竞态
             }
@@ -7204,39 +7634,43 @@ async function cmdWait(args) {
 
         if (t.status !== 'delivered' && !isTerminalStatus(t.status) && rExists && rMtime !== t.lastRMtime) {
           try {
-            const rRaw = fs.readFileSync(t.rFile, 'utf8');
+            const rRaw = safeReadFileWithRetry(t.rFile, 'utf8');
             const rFm = readFM(rRaw);
-            if (rFm && (rFm.handoff_id === t.id || rFm.id === t.id || !rFm.handoff_id)) {
-              t.lastRMtime = rMtime; // 仅在安全读取成功后提交 mtime
-              const hasValidRDelivered = isDeliveryValid(rFm.delivered_at, t.hFm.rejected_at);
-              const hasValidHDelivered = isDeliveryValid(t.hFm.delivered_at, t.hFm.rejected_at);
-              const isDelivered = Boolean(hasValidRDelivered || hasValidHDelivered);
-              if (isDelivered) {
-                const deliverTime = (hasValidHDelivered && t.hFm.delivered_at) ? t.hFm.delivered_at : rFm.delivered_at;
-                t.status = 'delivered';
-                t.hFm.status = 'delivered';
-                t.hFm.delivered_at = deliverTime;
-                t._candidateForAutoDeliver = false;
-              } else {
-                const canSettleFromReceipt = MODE !== 'intra-repo' || t.status === 'received';
-                if (canSettleFromReceipt) {
-                  const rBody = stripFM(rRaw);
-                  const concl = extractConclusion(rBody);
-                  const isPositive = concl && !isVerdictRejected(concl) && !isVerdictBlocked(concl);
-                  const isAudit = MODE === 'intra-repo' && String(t.hFm?.to_lane || '').toLowerCase() === 'audit';
-                  const auditNonceValid = !isAudit || (Boolean(rFm?.audit_nonce) && rFm.audit_nonce === t.hFm.audit_nonce);
-
-                  if (isPositive && !rFm?.needs_change && !t.hFm?.needs_change && auditNonceValid) {
-                    t._candidateForAutoDeliver = true;
-                  } else if (isReceiptNegativeSettled(rFm, rRaw, t.hFm)) {
-                    // 负向裁决（NO-GO/REJECTED/BLOCKED/needs_change）：无需强制绑定 audit_nonce 即可判定为负向就绪
-                    t._negativeReceiptSettled = true;
-                  }
+            t.lastRMtime = rMtime; // 仅在安全读取成功后提交 mtime
+            if (t._baselineActive) {
+              const curRHash = hashContent(rRaw);
+              if (curRHash === t._baselineRHash) {
+                continue;
+              }
+            }
+            const evalRes = evaluateReceiptForCurrentRound(rFm, rRaw, t.id, t.hFm);
+            t._receiptOrigin = evalRes.origin;
+            t._verdict = evalRes.verdict || '';
+            if (evalRes.valid) {
+              if (t._baselineActive && (evalRes.isDelivered || evalRes.isPositiveCandidate || evalRes.isNegativeSettled)) {
+                t._baselineActive = false;
+              }
+              if (!t._baselineActive) {
+                if (evalRes.isDelivered) {
+                  t.status = 'delivered';
+                  t.hFm.status = 'delivered';
+                  t.hFm.delivered_at = evalRes.deliverTime;
+                  t._candidateForAutoDeliver = false;
+                  t._negativeReceiptSettled = false;
+                  t._negativeKind = null;
+                } else if (evalRes.isPositiveCandidate) {
+                  t._candidateForAutoDeliver = true;
+                  t._negativeReceiptSettled = false;
+                  t._negativeKind = null;
+                } else if (evalRes.isNegativeSettled) {
+                  t._negativeReceiptSettled = true;
+                  t._negativeKind = evalRes.negativeKind || 'blocked';
+                  t._candidateForAutoDeliver = false;
                 }
-                // 回执文件更新但执行方尚未宣布交付：仅跨仓记录 seen，绝不抢跑翻 received 触发唤醒
-                if (MODE !== 'intra-repo' && t.status !== 'received') {
-                  setFM(t.hFile, { receipt_seen_at: new Date().toISOString() });
-                }
+              }
+              // 回执文件更新但执行方尚未宣布交付：仅跨仓记录 seen，绝不抢跑翻 received 触发唤醒
+              if (MODE !== 'intra-repo' && t.status !== 'received' && !evalRes.isDelivered) {
+                setFM(t.hFile, { receipt_seen_at: new Date().toISOString() });
               }
             }
           } catch {}
@@ -7249,16 +7683,19 @@ async function cmdWait(args) {
 
       if (shouldWakeup) {
         // 执行方平息缓冲（Settle Window · 防抢跑核心）：
-        // 探针在此处静默缓冲若干秒，若检测到工作区内任何相关文件仍有写入活动则顺延，直到执行方会话彻底平息再唤醒发起方。
+        // 探针在此处静默缓冲若干秒，若检测到工作区内任何相关文件仍有写入活动则顺延，直到执行方会话彻底平息再退出。
         if (settleDelayMs > 0 && readyTickets.some(t => t.status === 'delivered' || t._candidateForAutoDeliver || t._negativeReceiptSettled)) {
-          console.log(`\n⏳ [交付平息缓冲] 检测到交付/回执信号（就绪 ${readyTickets.length}/${ids.length} 项），等待执行方会话彻底结束（平息缓冲 ${formatDuration(settleDelayMs)}）...`);
+          const settleHasNonDelivery = readyTickets.some(t => classifyTicketWakeup(t) !== 'delivered');
+          log(settleHasNonDelivery
+            ? `\n⏳ [回执平息缓冲] 检测到受阻/未通过回执或变更信号（就绪 ${readyTickets.length}/${ids.length} 项，工单未正式交付），等待执行方会话彻底结束（平息缓冲 ${formatDuration(settleDelayMs)}）...`
+            : `\n⏳ [交付平息缓冲] 检测到交付信号（就绪 ${readyTickets.length}/${ids.length} 项），等待执行方会话彻底结束（平息缓冲 ${formatDuration(settleDelayMs)}）...`);
           let settleStart = Date.now();
           const settleHardCapMs = Math.max(settleDelayMs * 3, 30_000); // 最大平息硬上限，杜绝后置持续扰动导致的无限等待与 CPU 空转
           const settleGlobalStart = settleStart;
 
           while (Date.now() - settleStart < settleDelayMs) {
             if (Date.now() - settleGlobalStart >= settleHardCapMs) {
-              console.log(`⏱️ [平息硬上限熔断] 已达到最大平息缓冲安全上限 (${formatDuration(settleHardCapMs)})，强制结束平息并唤醒！`);
+              log(`⏱️ [平息硬上限熔断] 已达到最大平息缓冲安全上限 (${formatDuration(settleHardCapMs)})，强制结束平息并退出！`);
               break;
             }
             const remain = Math.max(100, settleDelayMs - (Date.now() - settleStart));
@@ -7272,39 +7709,86 @@ async function cmdWait(args) {
                 t.lastHMtime = newHMtime;
                 t.lastRMtime = newRMtime;
                 hasActiveWrite = true;
-                // 关键安全修复：平息循环中刷新 t.hFm 与 t.rFm 内存镜像，杜绝唤醒时持有过期数据
+                // 关键安全修复：平息循环中刷新 t.hFm 与回执判定状态，杜绝唤醒时持有过期数据
                 try {
                   if (fs.existsSync(t.hFile)) {
-                    t.hFm = readFM(fs.readFileSync(t.hFile, 'utf8')) || t.hFm;
+                    t.hFm = readFM(safeReadFileWithRetry(t.hFile, 'utf8')) || t.hFm;
                     t.status = t.hFm.status;
+                  }
+                  if (fs.existsSync(t.rFile)) {
+                    const rRawSettle = safeReadFileWithRetry(t.rFile, 'utf8');
+                    const rFmSettle = readFM(rRawSettle);
+                    const evalSettle = evaluateReceiptForCurrentRound(rFmSettle, rRawSettle, t.id, t.hFm);
+                    t._receiptOrigin = evalSettle.origin;
+                    t._verdict = evalSettle.verdict || '';
+                    if (evalSettle.valid) {
+                      if (evalSettle.isDelivered) {
+                        t.status = 'delivered';
+                        t.hFm.status = 'delivered';
+                        t.hFm.delivered_at = evalSettle.deliverTime;
+                        t._candidateForAutoDeliver = false;
+                        t._negativeReceiptSettled = false;
+                        t._negativeKind = null;
+                      } else if (evalSettle.isPositiveCandidate) {
+                        t._candidateForAutoDeliver = true;
+                        t._negativeReceiptSettled = false;
+                        t._negativeKind = null;
+                      } else if (evalSettle.isNegativeSettled) {
+                        t._negativeReceiptSettled = true;
+                        t._negativeKind = evalSettle.negativeKind || 'blocked';
+                        t._candidateForAutoDeliver = false;
+                      }
+                    }
                   }
                 } catch {}
               }
             }
             if (hasActiveWrite) {
               settleStart = Date.now();
-              console.log(`   [写入活动中] 检测到执行方后置操作，重置平息缓冲计时器...`);
+              log(`   [写入活动中] 检测到执行方后置操作，重置平息缓冲计时器...`);
             }
           }
 
           // 平息完成后：对自愈候选工单安全落盘推进为 delivered
           promoteAutoDeliverCandidates();
-          console.log(`🎉 [会话已平息] 执行方会话已平息，监听进程结束并以 Exit 0 唤醒宿主发起方！`);
+          const finalReadyNow = getReadyTickets();
+          const allReadyDelivered = finalReadyNow.length > 0 && finalReadyNow.every(t => classifyTicketWakeup(t) === 'delivered');
+          if (hostCap.reactiveWakeup) {
+            log(allReadyDelivered
+              ? `🎉 [会话已平息] 执行方会话已平息，文件事件已检测，监听进程以 Exit 0 唤醒宿主发起方！`
+              : `⚠️ [会话已平息] 执行方会话已平息，文件事件已检测（工单未正式交付），监听进程以 Exit 0 唤醒宿主发起方！`);
+          } else {
+            log(allReadyDelivered
+              ? `ℹ️ [会话已平息] 执行方会话已平息，文件事件已检测，监听进程以 Exit 0 退出；${hostCap.name} 会话可能需人工唤起（请发送任意消息后优先运行 baton status --current 续办）。`
+              : `⚠️ [会话已平息] 执行方会话已平息，文件事件已检测（工单未正式交付），监听进程以 Exit 0 退出；${hostCap.name} 会话可能需人工唤起（请发送任意消息后优先运行 baton status --current 续办）。`);
+          }
         }
 
         cleanupAll();
-        printWaitWakeupHeader(readyTickets, ids.length, false);
-        if (ids.length === 1) {
-          const singleT = readyTickets[0];
-          if (classifyTicketWakeup(singleT) !== 'terminated') {
-            printWaitWakeupSummary(singleT.id, singleT.hFile, singleT.rFile, singleT.hFm);
-          }
+        const finalReady = getReadyTickets();
+        const outputList = finalReady.length > 0 ? finalReady : readyTickets;
+        if (isJson) {
+          emitWaitJson({
+            ok: true,
+            exitCode: 0,
+            outcome: computeWaitOutcome(mode === 'any' ? [outputList[0]] : outputList),
+            trigger: 'fs_event',
+            tickets: buildTicketJsonList(mode === 'any' ? [outputList[0]] : outputList),
+          });
         } else {
-          for (const t of readyTickets) {
-            if (classifyTicketWakeup(t) === 'terminated') {
-              console.log(`  - ${t.id}: 已终止 (${t.status})`);
-            } else {
-              printWaitWakeupSummary(t.id, t.hFile, t.rFile, t.hFm);
+          printWaitWakeupHeader(outputList, ids.length, false);
+          if (ids.length === 1) {
+            const singleT = outputList[0];
+            if (classifyTicketWakeup(singleT) !== 'terminated') {
+              printWaitWakeupSummary(singleT.id, singleT.hFile, singleT.rFile, singleT.hFm);
+            }
+          } else {
+            for (const t of outputList) {
+              if (classifyTicketWakeup(t) === 'terminated') {
+                console.log(`  - ${t.id}: 已终止 (${t.status})`);
+              } else {
+                printWaitWakeupSummary(t.id, t.hFile, t.rFile, t.hFm);
+              }
             }
           }
         }
@@ -7413,8 +7897,8 @@ switch (cmd) {
   baton throttle <id> -- <cmd...>              静默管道运行耗时任务（三级中断过滤，仅在失败/交付时唤醒）
   baton forward <id> [--wait] [--daemon] [--blind] [--as <lane>]
                                                标记已转递（--wait 托管阻塞监听；--daemon 脱钩后台守护；--blind 双盲脱敏；--as 显式身份）
-  baton wait <id1> [id2 ...] [--any|--all] [--timeout <dur>] [--settle <dur>] [--daemon]
-                                               0-Token 事件监听回执交付到达并 Exit 0 自动唤醒（支持多 ID 聚合等待 --any/--all 与平息缓冲防抢跑；--daemon 终端脱钩入后台）
+  baton wait <id1> [id2 ...] [--any|--all] [--after-current] [--json] [--timeout <dur>] [--settle <dur>] [--daemon]
+                                               0-Token 事件监听回执与状态变化（支持 --any/--all 聚合、--after-current 增量等待、--json 结构化输出及平息缓冲）
   baton open <id>                              打开交接文件
   baton show <id> [--nonce]                    triage 摘要视图（不 dump 全文；--nonce 提取 Audit Nonce）
   baton nonce <id> [--reissue]                 查看或重签工单的 Audit Nonce 防伪挑战令牌
@@ -7454,8 +7938,8 @@ Usage:
   baton throttle <id> -- <cmd...>              Silent pipeline for time-consuming tasks (filter noise, alert on failure/delivery)
   baton forward <id> [--wait] [--daemon] [--blind] [--as <lane>]
                                                Mark forwarded (--wait managed blocking wait; --daemon detached daemon; --blind desensitize; --as lane)
-  baton wait <id1> [id2 ...] [--any|--all] [--timeout <dur>] [--settle <dur>] [--daemon]
-                                               0-Token background event listener waiting for delivery (supports multi-ID aggregation --any/--all and settle window; --daemon detaches)
+  baton wait <id1> [id2 ...] [--any|--all] [--after-current] [--json] [--timeout <dur>] [--settle <dur>] [--daemon]
+                                               0-Token background event listener (supports --any/--all aggregation, --after-current incremental wait, --json output, and settle window)
   baton open <id>                              Open handoff file in editor
   baton show <id> [--nonce]                    Triage summary view (does not dump full text; --nonce extracts Audit Nonce)
   baton nonce <id> [--reissue]                 View or reissue Audit Nonce challenge token for ticket

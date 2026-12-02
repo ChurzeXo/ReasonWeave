@@ -338,6 +338,66 @@ describe('Host Background Task & Autonomous Resumption Suite (v2.42.0)', () => {
       const outCursor = await testWaitBanner({ CURSOR_AGENT: '1' });
       assert.match(outCursor, /Cursor/);
       assert.match(outCursor, /普通 Shell 会话/);
+
+      // 6. Codex (via CODEX_SESSION_ID and CODEX_THREAD_ID): Tier 2 non-reactive
+      const outCodexSess = await testWaitBanner({ CODEX_SESSION_ID: 'codex-sess-123' });
+      assert.match(outCodexSess, /Codex/);
+      assert.match(outCodexSess, /普通 Shell 会话/);
+      assert.doesNotMatch(outCodexSess, /将 Exit 0 唤醒主会话/);
+
+      const outCodexThread = await testWaitBanner({ CODEX_THREAD_ID: 'codex-thread-abc' });
+      assert.match(outCodexThread, /Codex/);
+      assert.match(outCodexThread, /Codex exec_command 无已验证的进程退出自动续办机制/);
+      assert.doesNotMatch(outCodexThread, /将 Exit 0 唤醒主会话/);
+    } finally {
+      sandbox.cleanup();
+    }
+  });
+
+  it('Case 5: Codex (CODEX_THREAD_ID) wait exit wording never claims auto-wakeup of initiator', async () => {
+    const sandbox = createTestSandbox();
+    try {
+      const sessionId = 'codex-thread-wait-1';
+      const newRes = await sandbox.runBaton(['new', 'audit', 'task', 'Codex Wait Boundary Test'], {
+        env: { CODEX_THREAD_ID: sessionId, HANDOFF_LANE: 'impl', BATON_SESSION_ID: sessionId }
+      });
+      assert.equal(newRes.code, 0);
+      const ticketId = extractTicketId(newRes.stdout);
+      assert.ok(ticketId);
+
+      const waitProc = sandbox.spawnBaton(['wait', ticketId, '--timeout', '5s', '--interval', '200ms'], {
+        env: { CODEX_THREAD_ID: sessionId, HANDOFF_LANE: 'impl', BATON_SESSION_ID: sessionId, BATON_SETTLE_DELAY: '100ms' }
+      });
+      let waitOutput = '';
+      waitProc.stdout.on('data', d => waitOutput += d.toString());
+      waitProc.stderr.on('data', d => waitOutput += d.toString());
+
+      await new Promise((resolve) => {
+        const check = () => {
+          if (waitOutput.includes('Codex') || waitProc.exitCode !== null) return resolve();
+          setTimeout(check, 50);
+        };
+        check();
+      });
+
+      await sandbox.runBaton(['status', '--as', 'audit'], {
+        env: { BATON_SESSION_ID: 'codex-audit-worker', HANDOFF_LANE: 'audit' }
+      });
+      const recRes = await sandbox.runBaton([
+        'receipt', ticketId,
+        '-n', '## 状态 / 结论\n- **结论**：PASS\n\n## 验证\n通过\n',
+        '--deliver', '--as', 'audit', '--auto-nonce', '--evidence-paths', 'README.md'
+      ], {
+        env: { BATON_SESSION_ID: 'codex-audit-worker', HANDOFF_LANE: 'audit' }
+      });
+      assert.equal(recRes.code, 0, recRes.stderr);
+
+      const exitCode = await sandbox.waitForExit(waitProc);
+      assert.equal(exitCode, 0);
+      assert.match(waitOutput, /文件事件已检测/);
+      assert.match(waitOutput, /Codex 会话可能需人工唤起/);
+      assert.doesNotMatch(waitOutput, /唤醒宿主发起方/);
+      assert.doesNotMatch(waitOutput, /将 Exit 0 唤醒主会话/);
     } finally {
       sandbox.cleanup();
     }

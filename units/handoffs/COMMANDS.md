@@ -93,15 +93,26 @@ baton forward <id> --async
 Standalone 0-Token event-driven watcher & lightweight pub/sub aggregator (powered by OS `fs.watch`).
 ```bash
 # Single handoff wait
-baton wait <id> [--timeout 60m] [--settle 10s] [--daemon]
+baton wait <id> [--timeout 60m] [--settle 10s] [--daemon] [--json]
 
-# Multi-handoff lightweight pub/sub aggregation (Join mode, waits for all to be delivered)
-baton wait <id1> <id2> [--all] [--timeout 60m] [--settle 10s]
+# Multi-handoff lightweight pub/sub aggregation (Join mode, waits for all to be ready)
+baton wait <id1> <id2> [--all] [--timeout 60m] [--settle 10s] [--json]
 
-# Multi-handoff race mode (wakes upon the first delivered handoff)
-baton wait <id1> <id2> --any [--timeout 60m] [--settle 10s]
+# Multi-handoff race mode (wakes upon the first ready handoff)
+baton wait <id1> <id2> --any [--timeout 60m] [--settle 10s] [--json]
+
+# Safe incremental wait when a blocked/needs_change/rejected receipt already exists in the current round
+baton wait <id1> [id2 ...] [--all|--any] --after-current [--timeout 60m] [--json]
 ```
-*Note*: Exits with code `0` when final delivery lands (`delivered`/`closed`) and the settle buffer has fully elapsed. Automatically wakes up your coding agent session. Exits with `124` on timeout with structured matrix diagnostic report.
+*Notes*:
+- Exits with code `0` when the wait condition is satisfied (either formal delivery `delivered`/`closed`, or blocked/needs_change/rejected/terminated wakeup) and the settle buffer has elapsed. Check stdout or `--json` (`outcome`, `all_delivered`, `has_blocked`, `has_needs_change`) to distinguish formal delivery from blocked/needs-change wakeups.
+- **Pre-existing blocked receipt**: If a current-round blocked/unaccepted receipt (`status=received, needs_change=true` / `INCOMPLETE` / `BLOCKED` / `NO-GO`) already exists when `baton wait` starts, `baton wait` exits `0` immediately (reporting `受阻回执已到达，工单未正式交付`) without deleting or overwriting that receipt. Pass `--after-current` to preserve the existing receipt and wait safely for subsequent current-round updates (e.g. an updated receipt or formal `baton deliver`).
+- **4-Stage Host Boundary (Codex / Tier-2 Shell Hosts)**:
+  1. **MCP dispatch** (`baton_forward`): updates ticket state via MCP RPC.
+  2. **CLI watcher** (`baton wait`): watches `.handoffs/` filesystem events and exits `0` upon receipt/delivery/rejection.
+  3. **Host event notification**: Tier-1 hosts (e.g. Antigravity `run_command` with `WaitMsBeforeAsync`) inject a task-completion event into the Agent loop; Tier-2 shell hosts (e.g. Codex `exec_command`, Claude Code, CodeBuddy, Cursor) do **not** guarantee autonomous Agent resume when a background shell session exits.
+  4. **Agent resume** (`baton status --current`): on Tier-2 hosts, human wakeup may be required after the watcher exits; upon resume, the Agent runs `baton status --current` first.
+- Exits with `124` on timeout (`outcome: "timeout"` in `--json`), `1`/`2`/`3` on error/invalid args/host restriction (`outcome: "error"` in `--json`).
 
 ### `baton prompt`
 Generate the standard, copy-pasteable baton pass prompt for manual cross-session/window relay.
