@@ -21,7 +21,7 @@
     "baton-audit-runner": "units/review-gate/clean-runner.mjs",
     "handoff": "units/handoffs/handoff.mjs",
     "lab-orphan": "units/orphan/bin/lab-orphan.mjs",
-    "adr-init": "units/adr/scripts/adr-init.sh",
+    "adr-init": "units/adr/scripts/adr-init.mjs",
     "spec-guard": "units/spec-guard/bin/spec-guard.mjs",
     "drift-gate": "units/spec-guard/bin/spec-guard.mjs",
     "lab-skills": "units/skills/skills.mjs",
@@ -34,7 +34,7 @@
   },
   "scripts": {
     "sync:consumers": "node scripts/sync-all-consumers.mjs",
-    "test": "node bin/lab.mjs doctor && node units/handoffs/handoff.mjs status && node units/worktree/worktree.mjs --help && node units/review-gate/clean-runner.mjs --help && node units/orphan/bin/lab-orphan.mjs test-solver && node --test units/orphan/tests/*.test.mjs && node --test units/spec-guard/tests/*.test.mjs && node --test units/handoffs/tests/*.test.mjs && node --test units/review-gate/tests/*.test.mjs && node --test units/worktree/tests/*.test.mjs && node --test units/skills/tests/*.test.mjs && node --test units/mcp-server/tests/*.test.mjs && node --test tests/*.test.mjs",
+    "test": "node bin/lab.mjs doctor && node units/handoffs/handoff.mjs status && node units/worktree/worktree.mjs --help && node units/review-gate/clean-runner.mjs --help && node units/orphan/bin/lab-orphan.mjs test-solver && node --test units/orphan/tests/*.test.mjs && node --test units/spec-guard/tests/*.test.mjs && node --test units/handoffs/tests/*.test.mjs && node --test units/review-gate/tests/*.test.mjs && node --test units/worktree/tests/*.test.mjs && node --test units/skills/tests/*.test.mjs && node --test units/mcp-server/tests/*.test.mjs && node --test units/adr/tests/*.test.mjs && node --test units/backlog/tests/*.test.mjs && node --test units/preflight/tests/*.test.mjs && node --test tests/*.test.mjs",
     "postinstall": "node scripts/postinstall.mjs"
   },
   "files": [
@@ -55,6 +55,7 @@
     "units/playbook/",
     "units/preflight/templates/",
     "units/preflight/docs/",
+    "units/preflight/preflight-cli.mjs",
     "units/preflight/README.md",
     "units/preflight/INSTALL.md",
     "units/preflight/VERSION.md",
@@ -62,6 +63,8 @@
     "units/preflight/AGENTS.md",
     "units/review-gate/templates/",
     "units/review-gate/docs/",
+    "units/review-gate/opengrep-installer.mjs",
+    "units/review-gate/opengrep-manifest.json",
     "units/review-gate/README.md",
     "units/review-gate/VERSION.md",
     "units/review-gate/CHANGELOG.md",

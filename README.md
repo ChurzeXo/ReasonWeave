@@ -46,21 +46,27 @@ npm uninstall -g reasonweave # 干净卸载
 ```
 
 #### 模式 B：源码开发者模式（克隆本库 + 全局 npm link）
-解压或克隆本仓库到本地任意目录（例如 `~/Documents/lab`），在根目录运行：
+解压或克隆本仓库到本地任意目录（例如 `~/Documents/lab` 或 `C:\Users\<you>\Documents\lab`），在根目录运行：
 ```bash
 cd lab
 npm link
 ```
 
+> **未安装全局 `lab` shim 时的首次引导（macOS / Linux & Windows）**：
+> 若终端报 `lab: command not found`（或尚未执行 `npm install -g` / `npm link`），可直接用 `node` 指向仓库中的 `bin/lab.mjs` 完成路径探测与环境体检：
+> - **macOS / Linux / Git Bash**：`node <toolkit-dir>/bin/lab.mjs path preflight && node <toolkit-dir>/bin/lab.mjs doctor`
+> - **Windows PowerShell**：`node <toolkit-dir>\bin\lab.mjs path preflight; node <toolkit-dir>\bin\lab.mjs doctor`
+> 安装后运行 `lab doctor` 与 `lab list --pointers` 确认全局 shim 生效。
+
 运行后，系统全局即可直接使用以下核心 CLI 工具链（`package.json` 的 `bin` 字段为唯一清单）：
 
 | CLI | 作用 |
 |---|---|
-| 🌐 `reasonweave` / `lab` / `rw` | 能力库总管、`lab init` 全套一键初始化、环境体检、路径动态解析、ZSpec 脚手架、下游一键全量同步分发 (`sync-consumers`)，全量转发核心工具 |
+| 🌐 `reasonweave` / `lab` / `rw` | 能力库总管、`lab init` 全套一键初始化、`lab list --pointers` 精简接入指针生成、环境体检、路径动态解析、`lab backlog` / `lab preflight inspect` / `lab review-gate doctor`、ZSpec 脚手架、下游一键全量同步分发 (`sync-consumers`) |
 | 🔄 `baton` / `agent-baton` / `handoff` | 工作流交割中枢、MCP 双桥优先策略、声明式 Role-Action 权能矩阵与会话-工单互斥粘性锁 (ADR-0019)、Windows 文件锁指数退避自愈与跨平台路径归一化、动态角色权能锚定 Banner、防角色漂移物理白名单、确定性 FSM 授权与反向提示词拦截 (ADR-0018)、宿主后台任务契约与自主续办协议、严禁将普通 shell `session_id` 当作自动唤醒保证、明确降级协议与会话恢复自动续办纪律、修复发起方 delivered 看板不可见缺陷、跨客户端角色锚定与状态机归属确定性 (ADR-0016)、根治建单 from_lane 为空与上游角色倒错、出站提示词双向锚定、自主双盲审计分诊协议、避免交接角色漂移、纯化入站单行裁决提示词、Rule 8 分级 SDD 验收与先红后绿负向测试证明、`--profile readonly` 生产源码写保护物理硬门禁、会话身份锁、密码学审计凭据防伪、防注入出站提示词、一单到底、严禁跨会话处理工单、静默管道与事件唤醒（Lockstep v2.1.6） |
 | 🌳 `baton-worktree` | 基于 Git Worktree 的多 Agent 物理目录隔离调度引擎（v2.1.6） |
-| 🛡️ `baton-audit-runner` | 双盲审计自动化运行器（无上下文独立重跑测试，Exit Code 真实裁决，v2.1.6） |
-| 🧹 `lab-orphan` | 全局死代码与孤儿资产清道夫、反未接线与反假接线三层治理门禁（S1–S3 求解器、L1/L2/L3 正交解耦、`check-deps [--strict]` 孤儿依赖求解器与 `scan-secrets [--strict]` 零调用假凭证探针，v2.1.6） |
+| 🛡️ `baton-audit-runner` | 双盲审计自动化运行器与 SAST 引擎跨平台管理（`doctor --json` / `install-opengrep --sha256` / `run`，Exit Code 真实裁决，v2.1.6） |
+| 🧹 `lab-orphan` | 全局死代码与孤儿资产清道夫、反未接线与反假接线三层治理门禁（S1–S3 求解器、L1/L2/L3 正交解耦、`check-deps [--json] [--strict]` 支持 `pyproject.toml` + Python AST，与 `scan-secrets [--strict]` 零调用假凭证探针，v2.1.6） |
 | 🛡️ `spec-guard` / `drift-gate` | 架构规约与物理接线守卫（P3' 三元映射对账、三维热力表、ADR 机器信任根验签、约定阈值解耦，v2.1.6） |
 | ⚡ `lab-skills` / `skills` | 微观工程原子技能库与分发引擎（TDD、Systematic Debugging、先验后报、需求澄清，上下文零污染切片流水线，v2.1.6） |
 | 🔌 `rw-mcp` / `reasonweave-mcp` | MCP 2.0 智能体工程协议服务器（Dual-Bridge 架构：Task Bridge / Skills over MCP / Elicitation 交互门禁 / Evidence / Backlog 拍板 / ToolAnnotations，v2.1.6） |

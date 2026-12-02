@@ -22,19 +22,20 @@ ReasonWeave CLI · v${LAB_VERSION} (AEF v1.0 · alias: lab, rw)
 用法:
   reasonweave / lab / rw --version 打印当前版本
   lab init [name]             一键初始化完整 AEF 工程规范（交接/门禁/孤儿治理/ADR/待办/全客户端桩）
-  lab list                    列出所有可用工程能力 Unit
+  lab list [选项]             分级列出可用 Unit（--adopted / --pointers / --json）
   lab path [unit]             获取某个 Unit (或 lab 根目录) 的安装绝对路径
   lab doctor                  自检本地环境（node, git, opengrep 等前置依赖）
   lab sync-consumers [dir]    全自动批量同步并刷新所有下游消费方 (接入桩/配置/合规体检)
   lab baton [cmd]             调用工作流跨仓/仓内交接中枢 (别名: lab handoff)
   lab worktree [cmd]          Agent 物理工作树隔离调度 (别名: lab baton-worktree)
-  lab audit-runner [cmd]      双盲审计自动化运行器 (别名: lab review-gate)
+  lab audit-runner [cmd]      双盲审计与 SAST 引擎管理 (doctor/install-opengrep/run; 别名: lab review-gate)
   lab orphan [cmd]            运行死代码与孤儿资产清道夫 (别名: lab lab-orphan)
   lab spec-guard [cmd]        架构规约与漂移守卫 CLI (别名: lab drift-gate)
   lab skills [cmd]            微观工程原子技能库与切片引擎 (别名: lab lab-skills)
   lab mcp [cmd]               智能体工程协议服务器 (别名: lab rw-mcp)
   lab adr [cmd]               初始化项目架构决策记录 (别名: lab adr-init)
-  lab preflight [cmd]         运行项目提交前置不变量探针
+  lab backlog [cmd]           待办捕获与活决策管理 (list/status/show/add)
+  lab preflight [cmd]         仓库不变量探针与模板漂移检查 (inspect/update --dry-run/run)
   lab migrate [dir]           将老项目中的硬编码路径 (~/Documents/lab/...) 一键迁移为动态规范
   lab zspec init [name]       按 ZSpec 工业标准为新项目一键初始化架构骨架与规范文档
   lab zspec add-unit <name>   为新项目新增一个自治工程端 (Unit: 如 web, ios, backend)
@@ -53,25 +54,111 @@ ReasonWeave CLI · v${LAB_VERSION} (AEF v1.0 · alias: lab, rw)
 `);
 }
 
-function listUnits() {
-  console.log('\n📦 可用工程单元 (Units):');
-  const units = [
-    { name: 'handoffs', desc: '跨仓/仓内工作流交接中枢与 CLI 引擎' },
-    { name: 'preflight', desc: '仓库不变量探针与提交门禁' },
-    { name: 'review-gate', desc: 'SAST 静态扫描 (OpenGrep) 与代码评审防线' },
-    { name: 'adr', desc: '架构决策记录机制 (light/standard/frozen)' },
-    { name: 'spec-guard', desc: '架构规约与漂移守卫单元 (P3\' Invariant ↔ Assertion ↔ Code 对账)' },
-    { name: 'backlog', desc: '待办捕获制度 (一任务一文件)' },
-    { name: 'worktree', desc: '基于 Git Worktree 的物理目录隔离调度引擎' },
-    { name: 'orphan', desc: '全局死代码与孤儿资产清道夫公共单元 (Core + Adapters)' },
-    { name: 'skills', desc: '微观工程原子技能库与上下文零污染切片引擎' },
-    { name: 'mcp-server', desc: 'ReasonWeave MCP 2.0 智能体工程协议服务器 (Dual-Bridge)' },
-    { name: 'playbook', desc: 'Agent Engineering Framework (AEF) 完整方法论' },
+function detectAdoptedUnits(repoDir) {
+  const has = (rel) => fs.existsSync(path.join(repoDir, rel));
+  return {
+    handoffs: has('.handoffs'),
+    preflight: has(path.join('scripts', 'preflight.sh')) || has('preflight.conf'),
+    'review-gate': has('.semgrepignore') || has('review-gate') || has(path.join('.githooks', 'pre-commit.d', '10-review-gate')),
+    adr: has('adr') || has(path.join('docs', 'adr')) || has(path.join('group', 'architecture', 'adr')),
+    backlog: has(path.join('docs', 'backlogs')),
+    orphan: has(path.join('.githooks', 'pre-commit.d', '30-orphan-guard')) || has(path.join('.github', 'workflows', 'orphan-guard.yml')),
+    worktree: has('.worktrees'),
+    'spec-guard': has('spec-guard.json') || has('specs'),
+    'mcp-server': has('.mcp.json'),
+    playbook: has('constitution.md'),
+    skills: has('.skills') || has(path.join('.agents', 'skills')),
+  };
+}
+
+function listUnits(subArgs = []) {
+  const isJson = subArgs.includes('--json');
+  const onlyAdopted = subArgs.includes('--adopted');
+  const emitPointers = subArgs.includes('--pointers');
+  const dirIdx = subArgs.indexOf('--dir');
+  const repoDir = path.resolve(dirIdx !== -1 && subArgs[dirIdx + 1] ? subArgs[dirIdx + 1] : process.cwd());
+  const unitsIdx = subArgs.indexOf('--units');
+  const explicitUnits = unitsIdx !== -1 && subArgs[unitsIdx + 1]
+    ? new Set(subArgs[unitsIdx + 1].split(',').map(s => s.trim()).filter(Boolean))
+    : null;
+
+  const adoptedMap = detectAdoptedUnits(repoDir);
+  const baseUnits = [
+    { name: 'handoffs', tier: 'core', desc: '跨仓/仓内工作流交接中枢与 CLI 引擎' },
+    { name: 'preflight', tier: 'core', desc: '仓库不变量探针与提交门禁' },
+    { name: 'review-gate', tier: 'core', desc: 'SAST 静态扫描 (OpenGrep) 与双盲审计防线' },
+    { name: 'adr', tier: 'core', desc: '架构决策记录机制 (light/standard/frozen)' },
+    { name: 'backlog', tier: 'core', desc: '待办捕获制度 (一任务一文件)' },
+    { name: 'orphan', tier: 'core', desc: '全局死代码、孤儿资产与依赖清道夫' },
+    { name: 'spec-guard', tier: 'optional', desc: '架构规约与漂移守卫单元 (P3\' Invariant ↔ Code)' },
+    { name: 'worktree', tier: 'optional', desc: '基于 Git Worktree 的物理目录隔离调度引擎' },
+    { name: 'skills', tier: 'optional', desc: '微观工程原子技能库与上下文零污染切片引擎' },
+    { name: 'mcp-server', tier: 'optional', desc: 'ReasonWeave MCP 2.0 智能体工程协议服务器 (Dual-Bridge)' },
+    { name: 'playbook', tier: 'optional', desc: 'Agent Engineering Framework (AEF) 完整方法论' },
   ];
-  for (const u of units) {
-    console.log(`  - \x1b[36m${u.name.padEnd(14)}\x1b[0m ${u.desc}`);
+
+  const enriched = baseUnits.map(u => ({
+    ...u,
+    adopted: Boolean(adoptedMap[u.name]),
+    path: path.join(UNITS_DIR, u.name),
+  }));
+
+  const filtered = enriched.filter(u => {
+    if (explicitUnits) return explicitUnits.has(u.name);
+    if (onlyAdopted) return u.adopted;
+    return true;
+  });
+
+  if (emitPointers) {
+    const pointerUnits = explicitUnits
+      ? filtered
+      : enriched.filter(u => u.adopted);
+    const targetList = pointerUnits.length > 0 ? pointerUnits : enriched.filter(u => u.tier === 'core');
+    console.log('### ReasonWeave 工程能力动态指针（按需启用）\n');
+    console.log('> 动态定位任一模块：macOS/Linux `$(lab path <unit>)` · Windows PowerShell `lab path <unit>`\n');
+    console.log('| Unit | 定位命令 | 规范入口 |');
+    console.log('|---|---|---|');
+    for (const u of targetList) {
+      console.log(`| \`${u.name}\` | \`lab path ${u.name}\` | \`$(lab path ${u.name})/README.md\` |`);
+    }
+    return;
   }
-  console.log(`\n使用 "lab path <unit>" 查看对应物理路径。\n`);
+
+  if (isJson) {
+    console.log(JSON.stringify({
+      version: LAB_VERSION,
+      engine: 'lab-list',
+      fallback: false,
+      repo_dir: repoDir,
+      summary: {
+        total: enriched.length,
+        core: enriched.filter(u => u.tier === 'core').length,
+        optional: enriched.filter(u => u.tier === 'optional').length,
+        adopted: enriched.filter(u => u.adopted).length,
+      },
+      units: filtered,
+    }, null, 2));
+    return;
+  }
+
+  const coreUnits = filtered.filter(u => u.tier === 'core');
+  const optUnits = filtered.filter(u => u.tier === 'optional');
+
+  if (coreUnits.length > 0) {
+    console.log('\n📦 基础推荐工程单元 (Core):');
+    for (const u of coreUnits) {
+      const tag = u.adopted ? ' [已接入]' : '';
+      console.log(`  - \x1b[36m${u.name.padEnd(14)}\x1b[0m ${u.desc}${tag}`);
+    }
+  }
+  if (optUnits.length > 0) {
+    console.log('\n🧩 按需可选工程单元 (Optional):');
+    for (const u of optUnits) {
+      const tag = u.adopted ? ' [已接入]' : '';
+      console.log(`  - \x1b[36m${u.name.padEnd(14)}\x1b[0m ${u.desc}${tag}`);
+    }
+  }
+  console.log(`\n使用 "lab path <unit>" 查看物理路径，"lab list --pointers" 生成本仓精简指针表。\n`);
 }
 
 function getPath(unitName) {
@@ -871,7 +958,7 @@ switch (command) {
     break;
   case 'list':
   case 'ls':
-    listUnits();
+    listUnits(args.slice(1));
     break;
   case 'path':
     getPath(args[1]);
@@ -932,13 +1019,18 @@ switch (command) {
   }
   case 'adr':
   case 'adr-init': {
-    const adrBin = path.join(UNITS_DIR, 'adr', 'scripts', 'adr-init.sh');
-    forwardToBinary(adrBin, args.slice(1), true);
+    const adrBin = path.join(UNITS_DIR, 'adr', 'scripts', 'adr-init.mjs');
+    forwardToBinary(adrBin, args.slice(1));
+    break;
+  }
+  case 'backlog': {
+    const backlogBin = path.join(UNITS_DIR, 'backlog', 'backlog-cli.mjs');
+    forwardToBinary(backlogBin, args.slice(1));
     break;
   }
   case 'preflight': {
-    const preflightBin = path.join(UNITS_DIR, 'preflight', 'templates', 'preflight.sh');
-    forwardToBinary(preflightBin, args.slice(1), true);
+    const preflightBin = path.join(UNITS_DIR, 'preflight', 'preflight-cli.mjs');
+    forwardToBinary(preflightBin, args.slice(1));
     break;
   }
   case 'migrate': {

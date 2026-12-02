@@ -69,17 +69,21 @@ npm link
 
 | CLI | 作用 |
 |---|---|
-| `reasonweave`（别名 `lab`, `rw`） | 能力库总管、`lab init` 全套一键初始化、路径动态解析、环境体检 (`lab doctor`)、ZSpec 脚手架、下游一键批量同步分发 (`sync-consumers`)、全量转发核心工具 (v2.1.6，支持 `--version`) |
+| `reasonweave`（别名 `lab`, `rw`） | 能力库总管、`lab init` 全套一键初始化、`lab list --pointers` 按已接入集合生成指针、路径动态解析、环境体检 (`lab doctor`)、`lab backlog`、`lab preflight inspect`、ZSpec 脚手架、下游一键同步分发 (`sync-consumers`) (v2.1.6，支持 `--version`) |
 | `baton`（别名 `agent-baton` / `handoff`） | 跨仓 / 仓内任务交割中枢、MCP 双桥优先策略、声明式权能矩阵、会话-工单互斥锁、防角色漂移物理白名单、确定性 FSM 授权、双会话模型（工单基础 ID 关联发起方 `origin_session`，接收方使用自身会话 ID）、防跨会话硬门禁、会话锁、密码学防伪回执、事件驱动唤醒（v2.1.6） |
 | `baton-worktree` | 为工单分配 / 回收独立物理工作树（v2.1.6，支持 `--version`） |
-| `baton-audit-runner` | 无上下文独立进程重跑验收测试，真实 Exit 0 方可签发回执（v2.1.6，支持 `--version`） |
-| `lab-orphan` | 死代码与孤儿资产清道夫（v2.1.6，支持 `--version`，也可 `lab orphan <cmd>`） |
+| `baton-audit-runner` | 无上下文独立进程重跑验收测试与跨平台 OpenGrep 安装/自检（`doctor` / `install-opengrep` / `run`）（v2.1.6，支持 `--version`） |
+| `lab-orphan` | 死代码与孤儿资产清道夫（支持 `pyproject.toml` + Python AST 与 `--json`/`--strict`，v2.1.6，支持 `--version`，也可 `lab orphan <cmd>`） |
 | `spec-guard`（别名 `drift-gate`） | 架构规约与物理接线守卫、ADR 机器信任根验签、三维热力表（v2.1.6，支持 `--version`） |
 | `lab-skills`（别名 `skills`） | 微观工程原子技能库与上下文零污染切片引擎（v2.1.6，支持 `--version`，也可 `lab skills <cmd>`） |
 | `rw-mcp`（别名 `reasonweave-mcp`） | MCP 2.0 智能体工程协议服务器：Task Bridge / Skills over MCP / Elicitation / Evidence / Backlog / ToolAnnotations（v2.1.6，也可 `lab mcp <cmd>`） |
-| `adr-init` | 架构决策记录 (ADR) 三档脚手架 |
+| `adr-init` | 架构决策记录 (ADR) 跨平台三档脚手架（纯 Node.js，Mac/Linux/Windows 通用，v2.1.6，支持 `--version`） |
 
-> **无全局写权限时**：把 `bin` 与 `units/handoffs` 加入 PATH，例如 `export PATH="$HOME/Documents/lab/bin:$HOME/Documents/lab/units/handoffs:$PATH"`；`baton link` 会自愈 `baton` / `handoff` 的 shim 到 `~/.local/bin`。
+> **未安装全局 `lab` shim 时的首次引导（macOS / Linux & Windows）**：
+> 若新终端尚未运行 `npm install -g reasonweave` 或 `npm link` 而报 `command not found`，先直接用 `node` 指向仓库 `bin/lab.mjs` 自检与解析路径：
+> - **macOS / Linux / Git Bash**：`node <toolkit-dir>/bin/lab.mjs path preflight && node <toolkit-dir>/bin/lab.mjs doctor`
+> - **Windows PowerShell**：`node <toolkit-dir>\bin\lab.mjs path preflight; node <toolkit-dir>\bin\lab.mjs doctor`
+> 无全局写权限时，把 `bin` 与 `units/handoffs` 加入 `PATH`，或运行 `node <toolkit-dir>/units/handoffs/handoff.mjs link` 自愈 `~/.local/bin`。
 
 ---
 

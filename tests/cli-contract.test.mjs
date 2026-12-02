@@ -87,6 +87,12 @@ const CLI_TARGETS = [
     expectedVersion: PKG.version,
     sourceFile: 'package.json (Lockstep SSOT)',
   },
+  {
+    name: 'adr-init (units/adr)',
+    binPath: path.join(REPO_ROOT, 'units', 'adr', 'scripts', 'adr-init.mjs'),
+    expectedVersion: PKG.version,
+    sourceFile: 'package.json (Lockstep SSOT)',
+  },
 ];
 
 describe('全仓 Lockstep 统一版本对齐门禁 (package.json == 全部 Unit VERSION.md)', () => {
