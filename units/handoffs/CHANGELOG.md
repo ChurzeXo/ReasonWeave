@@ -6,6 +6,11 @@
 
 ---
 
+## [2.3.1] - 2026-12-02 · 修正 `baton wait` 受阻回执状态描述并收紧轮询轮次隔离（未动 STUB_BODY，消费方无需重刷接入桩）
+
+- **修正 `baton wait` 受阻回执状态描述**：重构 `cmdWait`（`classifyTicketWakeup` / `printWaitWakeupHeader`）与 `printWaitWakeupSummary`，使 `status=received` + `INCOMPLETE` + `needs_change=true` 在单单监听、`--all`/`--any` 聚合监听及轮询唤醒路径均明确输出「受阻回执已登记，等待发起方处理」，不再误报「全部处于交付终态」或「交付已就绪」；新增回归测试 `units/handoffs/tests/wait-blocked-receipt.test.mjs`。
+- **收紧 `baton wait` 轮询路径轮次隔离**：移除 `cmdWait` 轮询分支中 `stripRoundSuffix(rFm.handoff_id) === stripRoundSuffix(t.id)` 宽松匹配（要求精确匹配当前轮次 `t.id`），并在 `intra-repo` 模式下要求 `t.status === 'received'` 才允许从未交付回执落盘推进就绪（同时在 `hFile` 跃迁至 `received` 时重置 `lastRMtime` 消除时序竞态），彻底杜绝旧轮次 `handoff_id` 或误触已迁移旧回执 `mtime` 触发误唤醒。
+
 ## [2.3.0] - 2026-12-02 · 多窗口并行派发、多维度双盲审计拆单与全子命令参数统一（已动 STUB_BODY，消费方需重刷接入桩）
 
 - **放行发起方多单统筹（`cmdReject`）**：当执行 `baton reject` 的会话即工单 `origin_session` 时，豁免接收方一单到底粘性锁（`assertTicketAffinity` / `bindSessionTicket`），解决主管同会话并发管理多单时连续退回被 `CROSS_TICKET_CONTAMINATION_BLOCKED` 误拦的问题。

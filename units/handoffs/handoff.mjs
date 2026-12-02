@@ -6502,13 +6502,19 @@ function printWaitWakeupSummary(id, hFile, rFile, hFm) {
   const needsChange = Boolean(hFm?.needs_change || hFm?.needs_iggle_change || rFm?.needs_change || rFm?.needs_iggle_change);
 
   const isPeerRejection = isTicketPeerRejected(hFm, rFm);
-  const isNegativeVerdict = Boolean(conclusion && (isVerdictRejected(conclusion) || isVerdictBlocked(conclusion)));
+  const isBlockedVerdict = Boolean(conclusion && isVerdictBlocked(conclusion));
+  const isNegativeVerdict = Boolean(conclusion && (isVerdictRejected(conclusion) || isBlockedVerdict));
+  const isBlockedReceipt = isBlockedVerdict || (String(hFm?.status || '').toLowerCase() === 'received' && needsChange && !hFm?.delivered_at && !rFm?.delivered_at);
 
   if (isPeerRejection || needsChange || isNegativeVerdict) {
     console.log(`\n==================================================`);
-    console.log(isPeerRejection
-      ? `⚠️ [工单被驳回退回] 对端已驳回工单: ${id}`
-      : `⚠️ [回执未通过 / 需整改唤醒] 交接回执存在阻塞或未通过项: ${id}`);
+    if (isPeerRejection) {
+      console.log(`⚠️ [工单被驳回退回] 对端已驳回工单: ${id}`);
+    } else if (isBlockedReceipt) {
+      console.log(`⚠️ [受阻回执已登记] 工单 ${id} 受阻回执已登记，等待发起方处理（status: ${hFm?.status || 'received'}, needs_change=${needsChange}）`);
+    } else {
+      console.log(`⚠️ [回执未通过 / 需整改唤醒] 交接回执存在阻塞或未通过项，等待发起方处理: ${id}`);
+    }
     console.log(`- 交接文档: ${displayH}`);
     console.log(`- 回执文件: ${displayR}`);
     if (MODE === 'intra-repo') {
@@ -6753,13 +6759,72 @@ async function cmdWait(args) {
     }
   };
 
+  const classifyTicketWakeup = (t) => {
+    if (t.status === 'cancelled' || t.status === 'archived') return 'terminated';
+    if (isTicketPeerRejected(t.hFm)) return 'rejected';
+    if (t._negativeReceiptSettled || (t.status === 'received' && Boolean(t.hFm?.needs_change || t.hFm?.needs_iggle_change))) return 'blocked';
+    return 'delivered';
+  };
+
+  const printWaitWakeupHeader = (readyList, totalCount, isInitial = false) => {
+    if (totalCount === 1) {
+      const t = readyList[0];
+      const kind = classifyTicketWakeup(t);
+      if (kind === 'terminated') {
+        console.log(`\n🛑 [工单已终止] 检测到交接 ${t.id} 状态已转为 ${t.status}（无需继续等待交付），停止监听并唤醒发起方！`);
+        const reasonNote = t.hFm?.cancel_reason || t.hFm?.archive_reason;
+        if (reasonNote) console.log(`   理由/说明: ${reasonNote}`);
+      } else if (kind === 'rejected') {
+        const rejLane = t.hFm?.rejected_by || '审核方';
+        console.log(`\n⚠️ [工单被驳回退回] 检测到交接 ${t.id} 已被【${rejLane}】驳回退回（Needs Change / 待整改）！`);
+      } else if (kind === 'blocked') {
+        console.log(`\n⚠️ [受阻回执已登记] 检测到交接 ${t.id} 受阻回执已登记（status: ${t.status}, needs_change=${Boolean(t.hFm?.needs_change || t.hFm?.needs_iggle_change)}），等待发起方处理！`);
+      } else {
+        console.log(isInitial
+          ? `✅ [交付已就绪] 工单 ${t.id} 已处于交付终态 (${t.status})！`
+          : `\n🎉 [交付已就绪] 检测到交接 ${t.id} 状态已转为 ${t.status}！`);
+      }
+      return;
+    }
+
+    if (mode === 'any') {
+      const t = readyList[0];
+      const kind = classifyTicketWakeup(t);
+      if (kind === 'blocked') {
+        console.log(`⚠️ [受阻唤醒] 聚合监听（模式: ANY）检测到交接 ${t.id} 受阻回执已登记（${t.status}），等待发起方处理！`);
+      } else if (kind === 'rejected') {
+        console.log(`⚠️ [驳回唤醒] 聚合监听（模式: ANY）检测到交接 ${t.id} 已被驳回退回（${t.status}），等待发起方处理！`);
+      } else if (kind === 'terminated') {
+        console.log(`🛑 [终止唤醒] 聚合监听（模式: ANY）检测到交接 ${t.id} 已终止（${t.status}）！`);
+      } else {
+        console.log(`✅ [就绪] 聚合监听（模式: ANY）已有工单处于终态: ${t.id} (${t.status})`);
+      }
+      return;
+    }
+
+    const kinds = readyList.map(classifyTicketWakeup);
+    const allDelivered = kinds.every(k => k === 'delivered');
+    const allBlocked = kinds.every(k => k === 'blocked');
+    if (allDelivered) {
+      console.log(isInitial
+        ? `✅ [全部就绪] 聚合监听（模式: ALL）全部 ${totalCount} 份工单均已处于交付终态！`
+        : `\n🎉 [聚合就绪唤醒] 模式 ALL 达成条件（就绪 ${readyList.length}/${totalCount} 项）！`);
+    } else if (allBlocked) {
+      console.log(`\n⚠️ [受阻唤醒] 聚合监听（模式: ALL）全部 ${totalCount} 份工单均为受阻回执已登记，等待发起方处理！`);
+    } else {
+      console.log(`\n⚠️ [聚合唤醒] 聚合监听（模式: ALL）全部 ${totalCount} 份工单已触发唤醒（含受阻/驳回/终止项，非全部正式交付），等待发起方处理！`);
+    }
+  };
+
   if (mode === 'any') {
     const ready = getReadyTickets();
     if (ready.length > 0) {
       promoteAutoDeliverCandidates();
       clearUnwatchedDebt(ids);
-      console.log(`✅ [就绪] 聚合监听（模式: ANY）已有工单处于终态: ${ready[0].id} (${ready[0].status})`);
-      printWaitWakeupSummary(ready[0].id, ready[0].hFile, ready[0].rFile, ready[0].hFm);
+      printWaitWakeupHeader(ready, ids.length, true);
+      if (classifyTicketWakeup(ready[0]) !== 'terminated') {
+        printWaitWakeupSummary(ready[0].id, ready[0].hFile, ready[0].rFile, ready[0].hFm);
+      }
       process.exit(0);
     }
   } else {
@@ -6767,9 +6832,13 @@ async function cmdWait(args) {
     if (ready.length === ids.length) {
       promoteAutoDeliverCandidates();
       clearUnwatchedDebt(ids);
-      console.log(`✅ [全部就绪] 聚合监听（模式: ALL）全部 ${ids.length} 份工单均已处于交付终态！`);
+      printWaitWakeupHeader(ready, ids.length, true);
       for (const t of ready) {
-        printWaitWakeupSummary(t.id, t.hFile, t.rFile, t.hFm);
+        if (classifyTicketWakeup(t) === 'terminated') {
+          console.log(`  - ${t.id}: 已终止 (${t.status})`);
+        } else {
+          printWaitWakeupSummary(t.id, t.hFile, t.rFile, t.hFm);
+        }
       }
       process.exit(0);
     }
@@ -7113,9 +7182,13 @@ async function cmdWait(args) {
           try {
             const hContent = fs.readFileSync(t.hFile, 'utf8');
             const newHFm = readFM(hContent) || {};
+            const prevStatus = t.status;
             t.hFm = newHFm;
             t.status = t.hFm.status;
             t.lastHMtime = hMtime; // 仅在安全读写解析成功后才提交 mtime
+            if (t.status === 'received' && prevStatus !== 'received') {
+              t.lastRMtime = 0; // 状态刚进入 received 时强制重检回执，消除 hFile/rFile 写入时序竞态
+            }
           } catch {}
         }
 
@@ -7133,7 +7206,7 @@ async function cmdWait(args) {
           try {
             const rRaw = fs.readFileSync(t.rFile, 'utf8');
             const rFm = readFM(rRaw);
-            if (rFm && (rFm.handoff_id === t.id || rFm.id === t.id || stripRoundSuffix(rFm.handoff_id) === stripRoundSuffix(t.id) || !rFm.handoff_id)) {
+            if (rFm && (rFm.handoff_id === t.id || rFm.id === t.id || !rFm.handoff_id)) {
               t.lastRMtime = rMtime; // 仅在安全读取成功后提交 mtime
               const hasValidRDelivered = isDeliveryValid(rFm.delivered_at, t.hFm.rejected_at);
               const hasValidHDelivered = isDeliveryValid(t.hFm.delivered_at, t.hFm.rejected_at);
@@ -7145,17 +7218,20 @@ async function cmdWait(args) {
                 t.hFm.delivered_at = deliverTime;
                 t._candidateForAutoDeliver = false;
               } else {
-                const rBody = stripFM(rRaw);
-                const concl = extractConclusion(rBody);
-                const isPositive = concl && !isVerdictRejected(concl) && !isVerdictBlocked(concl);
-                const isAudit = MODE === 'intra-repo' && String(t.hFm?.to_lane || '').toLowerCase() === 'audit';
-                const auditNonceValid = !isAudit || (Boolean(rFm?.audit_nonce) && rFm.audit_nonce === t.hFm.audit_nonce);
+                const canSettleFromReceipt = MODE !== 'intra-repo' || t.status === 'received';
+                if (canSettleFromReceipt) {
+                  const rBody = stripFM(rRaw);
+                  const concl = extractConclusion(rBody);
+                  const isPositive = concl && !isVerdictRejected(concl) && !isVerdictBlocked(concl);
+                  const isAudit = MODE === 'intra-repo' && String(t.hFm?.to_lane || '').toLowerCase() === 'audit';
+                  const auditNonceValid = !isAudit || (Boolean(rFm?.audit_nonce) && rFm.audit_nonce === t.hFm.audit_nonce);
 
-                if (isPositive && !rFm?.needs_change && !t.hFm?.needs_change && auditNonceValid) {
-                  t._candidateForAutoDeliver = true;
-                } else if (isReceiptNegativeSettled(rFm, rRaw, t.hFm)) {
-                  // 负向裁决（NO-GO/REJECTED/BLOCKED/needs_change）：无需强制绑定 audit_nonce 即可判定为负向就绪
-                  t._negativeReceiptSettled = true;
+                  if (isPositive && !rFm?.needs_change && !t.hFm?.needs_change && auditNonceValid) {
+                    t._candidateForAutoDeliver = true;
+                  } else if (isReceiptNegativeSettled(rFm, rRaw, t.hFm)) {
+                    // 负向裁决（NO-GO/REJECTED/BLOCKED/needs_change）：无需强制绑定 audit_nonce 即可判定为负向就绪
+                    t._negativeReceiptSettled = true;
+                  }
                 }
                 // 回执文件更新但执行方尚未宣布交付：仅跨仓记录 seen，绝不抢跑翻 received 触发唤醒
                 if (MODE !== 'intra-repo' && t.status !== 'received') {
@@ -7217,29 +7293,15 @@ async function cmdWait(args) {
         }
 
         cleanupAll();
+        printWaitWakeupHeader(readyTickets, ids.length, false);
         if (ids.length === 1) {
           const singleT = readyTickets[0];
-          const isPeerRej = isTicketPeerRejected(singleT.hFm);
-
-          if (singleT.status === 'cancelled' || singleT.status === 'archived') {
-            console.log(`\n🛑 [工单已终止] 检测到交接 ${singleT.id} 状态已转为 ${singleT.status}（无需继续等待交付），停止监听并唤醒发起方！`);
-            const reasonNote = singleT.hFm?.cancel_reason || singleT.hFm?.archive_reason;
-            if (reasonNote) console.log(`   理由/说明: ${reasonNote}`);
-          } else if (isPeerRej) {
-            const rejLane = singleT.hFm.rejected_by || '审核方';
-            console.log(`\n⚠️ [工单被驳回退回] 检测到交接 ${singleT.id} 已被【${rejLane}】驳回退回（Needs Change / 待整改）！`);
-            printWaitWakeupSummary(singleT.id, singleT.hFile, singleT.rFile, singleT.hFm);
-          } else if (singleT._negativeReceiptSettled) {
-            console.log(`\n⚠️ [回执未通过唤醒] 检测到交接 ${singleT.id} 回执已落盘，结论为未通过/受阻，唤醒发起方处理！`);
-            printWaitWakeupSummary(singleT.id, singleT.hFile, singleT.rFile, singleT.hFm);
-          } else {
-            console.log(`\n🎉 [交付已就绪] 检测到交接 ${singleT.id} 状态已转为 ${singleT.status}！`);
+          if (classifyTicketWakeup(singleT) !== 'terminated') {
             printWaitWakeupSummary(singleT.id, singleT.hFile, singleT.rFile, singleT.hFm);
           }
         } else {
-          console.log(`\n🎉 [聚合就绪唤醒] 模式 ${mode.toUpperCase()} 达成条件（就绪 ${readyTickets.length}/${ids.length} 项）！`);
           for (const t of readyTickets) {
-            if (t.status === 'cancelled' || t.status === 'archived') {
+            if (classifyTicketWakeup(t) === 'terminated') {
               console.log(`  - ${t.id}: 已终止 (${t.status})`);
             } else {
               printWaitWakeupSummary(t.id, t.hFile, t.rFile, t.hFm);
