@@ -245,6 +245,7 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
       assert.ok(sid, `${t.name} 缺 session_id 属性`);
       assert.equal(sid.minLength, 1, `${t.name} session_id 缺 minLength`);
       assert.equal(sid.pattern, '^\\S', `${t.name} session_id 缺 pattern`);
+      assert.ok(t.inputSchema.properties.cwd, `${t.name} 缺 cwd 属性`);
       assert.ok(
         typeof sid.description === 'string' && sid.description.includes('严禁复用工单'),
         `${t.name} session_id description 应包含「严禁复用工单」指引`
