@@ -1,12 +1,12 @@
 # AGENTS.md — ADR 独立模块维护指南
 
-本文件给**维护本模块（`~/Documents/lab/adr/`）的 Agent** 看，不是给使用 ADR 的项目看。使用方请看 `README.md`；新项目接入提示词在 `docs/new-project-prompt.md`。
+本文件给**维护本模块（`$(lab path adr)`）的 Agent** 看，不是给使用 ADR 的项目看。使用方请看 `README.md`；新项目接入提示词在 `docs/new-project-prompt.md`。
 
 ## 本模块的定位
 
 - **ADR 制度的单一事实源**，独立于任何具体项目 / playbook。
-- 内容自洽、可版本化、可复用：任何项目想用 ADR，拉本目录即可，不必上整套 AEF。
-- `~/Documents/lab/playbook/docs/05-adr.md` 只是**指针 + AEF 接线**（AEF 特有的联动规则），不是本模块的副本。AEF 接线改动在 playbook 那边做，不在这里。
+- 内容自洽、可版本化、可复用：任何项目想用 ADR，通过 `lab path adr` 定位本目录即可，不必上整套 AEF。
+- `$(lab path playbook)/docs/05-adr.md` 只是**指针 + AEF 接线**（AEF 特有的联动规则），不是本模块的副本。AEF 接线改动在 playbook 那边做，不在这里。
 - Tappy 的 `group/architecture/adr/` 是 **frozen 档实例**，指向本模块；它是宿主，不是本模块的一部分。
 
 ## 核心不变量（任何改动都不得破坏）
@@ -42,34 +42,25 @@
 4. 同步 `README.md` §3/§4 的表与说明。
 5. **测试**：见下。
 
-## 引导脚本契约（`scripts/adr-init.sh`）
+## 引导脚本契约（`scripts/adr-init.mjs` & `scripts/adr-init.sh`）
 
-- 用法：`bash ~/Documents/lab/adr/scripts/adr-init.sh <target-dir> <tier> [project-name]`
-- `ADR_HOME` 环境变量可覆盖模块路径（默认 `~/.Documents/lab/adr`）。
+- 用法：`adr-init <target-dir> <tier> [project-name]`（或 `node "$(lab path adr)/scripts/adr-init.mjs" ...`，跨 Mac/Linux/Windows 通用）。
+- `ADR_HOME` 环境变量可覆盖模块路径（默认由脚本物理路径自动推导）。
 - tier 须 `light|standard|frozen`，否则 exit 2；模板缺失也 exit 2。
 - 行为：建 `<target>/adr/` + `templates/`、写 `INDEX.md`（带 Adopted 版本声明）、生成起步 `ADR-0001`、拷所选档模板为 `templates/adr-template.md`。
 
 ## 维护后的验证（必做）
 
-改完模板 / 脚本后，在 `/tmp` 跑三档回归（不要污染真实项目）：
+改完模板 / 脚本后，运行自动化单测套件（在系统临时目录隔离执行，不污染真实项目）：
 
 ```bash
-cd /tmp && rm -rf adr-test && mkdir adr-test && cd adr-test
-HH=~/Documents/lab/adr
-for T in light standard frozen; do
-  d="/tmp/adr-test/repo-$T"; mkdir -p "$d"
-  bash "$HH/scripts/adr-init.sh" "$d" "$T" "Demo$T" >/dev/null
-  echo "[$T] tree:"; find "$d/adr" -type f | sort
-  echo "[$T] Adopted:"; grep "Adopted:" "$d/adr/INDEX.md"
-  echo "[$T] ADR-0001 标题:"; grep -E "^# ADR-0001" "$d/adr/0001-Demo$T-bootstrap.md"
-done
-rm -rf /tmp/adr-test
+node --test units/adr/tests/adr-init.test.mjs
 ```
 
 异常档位应 exit 2：
 
 ```bash
-bash ~/Documents/lab/adr/scripts/adr-init.sh /tmp/x bogus; echo "exit=$?"
+node "$(lab path adr)/scripts/adr-init.mjs" /tmp/x bogus; echo "exit=$?"
 ```
 
 ## 红线

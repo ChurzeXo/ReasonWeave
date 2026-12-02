@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# adr-init — 为新项目初始化 ADR 仓库（独立模块 ~/Documents/lab/adr 提供）
+# adr-init — 为新项目初始化 ADR 仓库（独立模块 $(lab path adr) 提供）
 #
 # 用法:
 #   adr-init <target-dir> <tier:light|standard|frozen> [project-name]
 #
 # 例:
-#   bash ~/Documents/lab/adr/scripts/adr-init.sh ./my-repo frozen "My Repo"
+#   bash "$(lab path adr)/scripts/adr-init.sh" ./my-repo frozen "My Repo"
 #
 # 行为:
 #   1. 建 <target-dir>/adr/ 与 <target-dir>/adr/templates/
@@ -13,7 +13,7 @@
 #   3. 拷所选档模板为起步 ADR-0001（标题替换为 <project> bootstrap 决策）
 #   4. 拷所选档模板到 templates/adr-template.md 作参考
 #
-# 环境变量 ADR_HOME 可覆盖模块路径（默认 ~/Documents/lab/adr）。
+# 环境变量 ADR_HOME 可覆盖模块路径（默认由脚本物理路径自动推导）。
 
 set -eo pipefail
 
@@ -61,7 +61,7 @@ mkdir -p "$ADR_DIR/templates"
 
 # 1) INDEX
 cat > "$ADR_DIR/INDEX.md" <<EOF
-<!-- adr-index v1.0 · source: ~/Documents/lab/adr/ -->
+<!-- adr-index v1.0 · source: reasonweave/units/adr -->
 # ADR INDEX
 
 > Adopted: adr-template $TPL_VER (tier: $TIER)

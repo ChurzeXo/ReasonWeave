@@ -1,4 +1,4 @@
-<!-- adr-template v1.0 · tier: light · source: ~/Documents/lab/adr/ -->
+<!-- adr-template v1.0 · tier: light · source: reasonweave/units/adr -->
 
 # ADR-NNNN: <决策标题>
 

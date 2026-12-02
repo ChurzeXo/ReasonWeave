@@ -1,4 +1,4 @@
-<!-- adr-index v1.0 · source: ~/Documents/lab/adr/ -->
+<!-- adr-index v1.0 · source: reasonweave/units/adr -->
 # ADR INDEX
 
 > Adopted: adr-template v1.0 (tier: <填入 light | standard | frozen>)

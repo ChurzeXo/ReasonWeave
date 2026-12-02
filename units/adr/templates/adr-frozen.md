@@ -1,4 +1,4 @@
-<!-- adr-template v1.0 · tier: frozen · source: ~/Documents/lab/adr/ -->
+<!-- adr-template v1.0 · tier: frozen · source: reasonweave/units/adr -->
 
 # ADR-XXX: <标题>
 

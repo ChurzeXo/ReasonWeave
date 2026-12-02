@@ -1,7 +1,7 @@
 # ADR — Architecture Decision Records（独立可复用模块）
 
 > 本目录是 ADR 制度的**单一事实源**，独立于任何具体项目 / playbook。
-> 想用全套 AEF 方法论看 `~/Documents/lab/playbook/`；只想用 ADR，拉本目录即可。
+> 想用全套 AEF 方法论看 `$(lab path playbook)`；只想用 ADR，通过 `lab path adr` 动态定位本目录即可。
 
 ## 0. 这是什么 / 为什么独立
 
@@ -53,9 +53,19 @@ adr/0007-short-video-detail-frozen.md
 ## 5. 接入引导
 
 ```bash
-# 新项目初始化 ADR 仓库（ADR_HOME 默认 ~/Documents/lab/adr）
-bash ~/Documents/lab/adr/scripts/adr-init.sh <target-dir> <tier> [project-name]
-# 例：bash ~/Documents/lab/adr/scripts/adr-init.sh ./my-repo frozen "My Repo"
+# macOS / Linux / Git Bash（推荐直接用全局 CLI）
+lab adr ./my-repo frozen "My Repo"
+# 或动态解析路径 / 尚未安装全局 shim 时：
+node "$(lab path adr)/scripts/adr-init.mjs" ./my-repo frozen "My Repo"
+# 无全局 lab 时（将 <toolkit-dir> 替换为克隆目录）：
+node <toolkit-dir>/bin/lab.mjs adr ./my-repo frozen "My Repo"
+```
+
+```powershell
+# Windows (PowerShell)
+lab adr .\my-repo frozen "My Repo"
+# 尚未安装全局 shim 时：
+node "$((node <toolkit-dir>\bin\lab.mjs path adr))\scripts\adr-init.mjs" .\my-repo frozen "My Repo"
 ```
 
 脚本会：建 `<target-dir>/adr/`、`INDEX.md`（带 Adopted 版本声明）、起步 `ADR-0001`（项目 bootstrap 决策）、拷所选档模板为 `templates/adr-template.md` 参考。
@@ -69,7 +79,7 @@ bash ~/Documents/lab/adr/scripts/adr-init.sh <target-dir> <tier> [project-name]
 - **规划期联动**：架构级决策在 plan 阶段产出 ADR 草案，review 后转激活态。
 - **CI 拦截**：PR 改了被监视路径但无关联 ADR → 失败（社区 ADR Guard / Mneme 思路）。
 
-> AEF 特有的完整接线（Constitution 附录、Spec Kit Constitution Check、bootstrap Step 4 顺序）见 `~/Documents/lab/playbook/docs/05-adr.md`，那是本模块的**一个宿主实例**。
+> AEF 特有的完整接线（Constitution 附录、Spec Kit Constitution Check、bootstrap Step 4 顺序）见 `$(lab path playbook)/docs/05-adr.md`，那是本模块的**一个宿主实例**。
 
 ## 7. 分发提示词（接入用）
 
