@@ -6,6 +6,14 @@
 
 ---
 
+## [2.3.0] - 2026-12-02 · 多窗口并行派发、多维度双盲审计拆单与全子命令参数统一（已动 STUB_BODY，消费方需重刷接入桩）
+
+- **放行发起方多单统筹（`cmdReject`）**：当执行 `baton reject` 的会话即工单 `origin_session` 时，豁免接收方一单到底粘性锁（`assertTicketAffinity` / `bindSessionTicket`），解决主管同会话并发管理多单时连续退回被 `CROSS_TICKET_CONTAMINATION_BLOCKED` 误拦的问题。
+- **语义化多单后缀（`baton new --tag <slug>`）**：支持 `--tag <slug>` 在会话 ID 后追加可读标签（`<session_id>-<tag>-R1`，如 `-ui-R1`、`-api-R1`、`-sec-R1`），同步透传至 MCP `baton_new`。
+- **多单并发提示词自动隔离（`baton forward <id1> <id2> ... --async`）**：输出多段交接提示词时自动以分隔线与 `交接卡片 i/N` 标题隔离每个独立代码块。
+- **全子命令参数与 `--help` 对齐**：新增共享函数 `extractPositionalArgs(args, valFlags)`，统一解决 `show` / `nonce` / `check` / `prompt` / `new` / `accept` / `reject` / `reopen` 等 14 个子命令前置 `--as <lane>` 误判与 `--help` 退出码问题。
+- **接入桩与指南同步（已动 `STUB_BODY`）**：在 `STUB_BODY_ZH` / `STUB_BODY_EN` 与 `AGENT-GUIDE.md` 明确多窗口同步实现（`--as coordinator` + `--workspace worktree` + `--tag`）与多维度双盲审计并行拆单（`--blind --async` + `baton wait ... --all` + 一单一代码块）规范。
+
 ## [2.2.1] - 2026-12-02 · 修复 `baton forward --wait --as <lane>` 误判 `<lane>` 为工单 ID 及 `forward --help` 缺失 `--as` 说明（未动 STUB_BODY，消费方无需重刷接入桩）
 
 - **修复 `baton forward --wait --as <lane>` 报错**：`cmdForward` 透传 `waitArgs` 时剥离 forward 专属参数（`--as` / `-as` / `--by` / `--round` 及其值与 `rawIds`），同时在 `cmdWait` 的 `valFlags` 中补齐 `--as` / `-as` / `--by` / `--round`，彻底消除监听子命令将 `<lane>` 误判为工单编号导致的报错退出。

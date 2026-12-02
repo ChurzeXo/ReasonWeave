@@ -884,10 +884,12 @@ function generateTimestampId(prefix) {
 }
 
 // 全局唯一会话 ID 引擎（v2.36.0 / v2.47.0 强制：基础 ID 为会话 ID，拼接轮次 -R1 起步）
-function generateConversationIdTicket() {
+function generateConversationIdTicket(tag = '') {
   const sess = getSessionId();
   const hasRealSession = sess && sess !== 'global' && !sess.startsWith('ppid-');
-  const baseId = hasRealSession ? sess : crypto.randomUUID();
+  const rawBase = hasRealSession ? sess : crypto.randomUUID();
+  const cleanTag = String(tag || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '-').replace(/^-+|-+$/g, '').slice(0, 24);
+  const baseId = cleanTag ? `${rawBase}-${cleanTag}` : rawBase;
   if (!hasTicketWithBaseId(baseId)) {
     return `${baseId}-R1`;
   }
@@ -2236,14 +2238,14 @@ function setFM(file, patch) {
 function cmdNew(args) {
   if (args.includes('--help') || args.includes('-h')) {
     console.log(MODE === 'intra-repo'
-      ? '用法（仓内模式）: baton new <lane> <type> <标题...> [--as <lane>] [--from <lane>] [--workspace same|separate|worktree] [--profile full|readonly] [--id-format session|timestamp|legacy]'
-      : '用法: baton new <target> <type> <标题...> [--id-format session|timestamp|legacy]');
+      ? '用法（仓内模式）: baton new <lane> <type> <标题...> [--as <lane>] [--from <lane>] [--tag <slug>] [--workspace same|separate|worktree] [--profile full|readonly] [--id-format session|timestamp|legacy]'
+      : '用法: baton new <target> <type> <标题...> [--tag <slug>] [--id-format session|timestamp|legacy]');
     process.exit(0);
   }
   assertWorkspaceJail('new');
   if (MODE === 'intra-repo') return cmdNewIntra(args);
   // ── 跨仓模式（逐字保留旧行为）──
-  const [target, type, ...rest] = extractPositionalArgs(args, ['--id-format']);
+  const [target, type, ...rest] = extractPositionalArgs(args, ['--id-format', '--tag']);
   if (!target || !type) { console.error('用法: handoff new <target> <type> <标题...>'); process.exit(2); }
   if (!TARGETS.has(target.toLowerCase())) { console.error(`target 必须是 ${[...TARGETS].join(' / ')}`); process.exit(2); }
   if (!TYPES.has(type.toLowerCase())) { console.error(`type 必须是 ${[...TYPES].join(' / ')}`); process.exit(2); }
@@ -2258,6 +2260,7 @@ function cmdNew(args) {
   const sess = getSessionId();
   const hasRealSession = sess && sess !== 'global' && !sess.startsWith('ppid-');
   const idFormat = flagValue(args, '--id-format') || HUB_CONFIG.id_format || process.env.BATON_ID_FORMAT || (hasRealSession ? 'session' : 'timestamp');
+  const tagFlag = flagValue(args, '--tag');
   if (idFormat === 'legacy' || args.includes('--legacy-id') || process.env.BATON_LEGACY_ID === '1') {
     const ymd = todayYMD();
     const seq = nextSeqFor(t.toUpperCase(), ymd);
@@ -2265,7 +2268,7 @@ function cmdNew(args) {
   } else if (idFormat === 'timestamp' || args.includes('--timestamp-id')) {
     id = generateTimestampId(t.toUpperCase());
   } else {
-    id = generateConversationIdTicket();
+    id = generateConversationIdTicket(tagFlag);
   }
   const file = path.join(H_DIR, `${id}.md`);
   if (fs.existsSync(file)) { console.error('已存在: ' + file); process.exit(1); }
@@ -2310,7 +2313,7 @@ function cmdNew(args) {
 // 仓内模式：new <lane> <type> "<标题>" —— lane = 接收通道（= 回执撰写方 = 文件名前缀）
 function cmdNewIntra(args) {
   assertWorkspaceJail('new');
-  const pos = extractPositionalArgs(args, ['--workspace', '-ws', '--profile', '--from', '-from', '--as', '-as', '--by', '--id-format']);
+  const pos = extractPositionalArgs(args, ['--workspace', '-ws', '--profile', '--from', '-from', '--as', '-as', '--by', '--id-format', '--tag']);
   const [lane, type, ...restClean] = pos;
   if (!lane || !type) { console.error('用法（仓内模式）: handoff new <lane> <type> <标题...> [--as <lane>] [--from <lane>] [--workspace worktree]'); process.exit(2); }
   const lanes = new Set((HUB_CONFIG.lanes || []).map(s => String(s).toLowerCase()));
@@ -2344,6 +2347,7 @@ function cmdNewIntra(args) {
   const sess = getSessionId();
   const hasRealSession = sess && sess !== 'global' && !sess.startsWith('ppid-');
   const idFormat = flagValue(args, '--id-format') || HUB_CONFIG.id_format || process.env.BATON_ID_FORMAT || (hasRealSession ? 'session' : 'timestamp');
+  const tagFlag = flagValue(args, '--tag');
   if (idFormat === 'legacy' || args.includes('--legacy-id') || process.env.BATON_LEGACY_ID === '1') {
     const ymd = todayYMD();
     const seq = nextSeqFor(l, ymd);
@@ -2352,7 +2356,7 @@ function cmdNewIntra(args) {
     const projectCode = String(HUB_CONFIG.project || path.basename(path.resolve(ROOT, '..')) || 'BATON').toUpperCase();
     id = generateTimestampId(projectCode);
   } else {
-    id = generateConversationIdTicket();
+    id = generateConversationIdTicket(tagFlag);
   }
   const file = path.join(H_DIR, `${id}.md`);
   if (fs.existsSync(file)) { console.error('已存在: ' + file); process.exit(1); }
@@ -2727,7 +2731,12 @@ function cmdReject(args) {
     const rawH = fs.readFileSync(file, 'utf8');
     const hFm = readFM(rawH);
     const st = hFm?.status;
-    assertTicketAffinity(id, 'reject', args);
+    const curSess = getSessionId();
+    const originSess = getOriginSession(hFm);
+    const isInitiatorSess = Boolean(curSess && originSess && curSess === originSess);
+    if (!isInitiatorSess) {
+      assertTicketAffinity(id, 'reject', args);
+    }
 
     // 身份门禁：允许发起方驳回执行方交付，亦允许审计方（to_lane=audit）对被审工单给出驳回裁决
     let cur = resolveExecutionLane(asArg || byArg, { fromLane: hFm?.from_lane, toLane: hFm?.to_lane, op: 'reject', ticketId: id });
@@ -2808,7 +2817,9 @@ function cmdReject(args) {
     const rFile = path.join(R_DIR, `${id}-resp.md`);
     let rHash = '';
     const nextRound = (Number(hFm?.round) || 1) + 1;
-    bindSessionTicket(id, nextRound);
+    if (!isInitiatorSess) {
+      bindSessionTicket(id, nextRound);
+    }
     const rejEntry = `- 日期：${todayISO()}\n- 理由：${note}\n`;
     const rejTicketEntry = `- 轮次：Round ${nextRound}（驳回方: ${cur}）\n- 日期：${todayISO()}\n- 理由：${note}\n`;
     const updatedTicket = insertRejectionEntry(rawH, rejTicketEntry);
@@ -4276,6 +4287,12 @@ Options:
     }
 
     // 无论跨仓还是仓内（含 same / separate），一律输出标准交接提示词供一键复制
+    if (ids.length > 1) {
+      console.log(`\n${'─'.repeat(60)}`);
+      console.log(isZh
+        ? `### 交接卡片 ${idx + 1}/${ids.length} (${id} · 接收方: ${toLane || 'target'})`
+        : `### Handoff Card ${idx + 1}/${ids.length} (${id} · Receiver: ${toLane || 'target'})`);
+    }
     cmdPrompt([id, '--internal-forward']);
   }
 
@@ -4589,7 +4606,10 @@ const STUB_BODY_ZH = `### Agent Baton (Handoff) 接入桩（轻量韧性版 · �
 
 **出站工作流（派发 · 监听 · 严禁漏开监听）**
 1. **建单与转递（单工单原子闭环 · 99%场景）**：优先调用 MCP \`baton_new\`（传 \`cwd\`/\`session_id\`/\`to_lane\`/\`type\`/\`title\`）或 CLI \`baton new <target|lane> <type> "<标题>"\`，填写正文后直接作为宿主后台任务（如 \`WaitMsBeforeAsync: 500\`）运行 \`baton forward <id> --wait\`（双盲审计附加 \`--blind\` 脱敏思考自辩；单工单严禁使用 \`--async\` 拆分两步！**派发后必须挂起监听，严禁漏开监听**）。
-2. **多单并发派发（仅限一次性派发多单）**：\`baton forward <id1> <id2> ... --async\`，派发后必须立即作为后台任务运行 \`baton wait <id1> <id2> ... --all\` 聚合监听平账（严禁将多单提示词混杂在同一个代码块内）。
+2. **多单并发派发（多窗口同步实现 / 多维度双盲审计）**：
+   - **多窗口实现**：主管统一 \`--as coordinator\`（或 \`baton lane coordinator\`），并行改同仓代码时加 \`--workspace worktree\`，建单可用 \`--tag <窗口/模块>\` 区分（生成 \`<session>-<tag>-R1\`）。
+   - **多维度双盲审计**：发起双盲审计前主动扫描技术栈与变更影响面，判定需拆分的正交审计维度（如契约/接线/安全/UI），每维度建独立工单（写清各自 \`## 验收判据\`）并加 \`--blind\` 派发。
+   - **并发命令与提示词隔离**：\`baton forward <id1> <id2> ... [--blind] --async\`，随后立即作为后台任务运行 \`baton wait <id1> <id2> ... --all\` 聚合监听平账；**一单一独立代码块**输出多段提示词（以 \`---\` 分隔，严禁混杂在同一个代码块内）。
 3. **宿主任务与降级监听纪律（强制 · v2.42.0）**：
    - **严禁将普通 shell \`session_id\` 当作自动唤醒保证**：\`exec_command\` 返回的 \`session_id\` 仅为普通终端会话，宿主无反应式自主唤醒机制；仅在确认宿主具备真正的任务完成事件驱动唤醒能力（如 Antigravity \`run_command\` 的 \`WaitMsBeforeAsync\`）时，才可宣称监听已自动接管。
    - **非反应式宿主降级协议**：在不支持后台任务完成自主唤醒的宿主中，必须在提示词前向人类明示「降级监听：只监听、不自动续办」，说明执行方交付后人类只需发送任意消息/按回车唤起本会话；
@@ -4635,7 +4655,10 @@ const STUB_BODY_EN = `### Agent Baton (Handoff) Guard Stub (Resilient & Slim · 
 
 **Outbound Workflow (Dispatch · Listen · Mandatory Listener)**
 1. **Create & Forward (Single Ticket · 99%)**: Prefer MCP \`baton_new\` (\`cwd\`/\`session_id\`/\`to_lane\`/\`type\`/\`title\`) or CLI \`baton new <target|lane> <type> "<Title>"\`, then run \`baton forward <id> --wait\` in a host background task (add \`--blind\` for double-blind audit; never split single ticket with \`--async\`).
-2. **Batch Dispatch (Multi-ticket only)**: \`baton forward <id1> <id2> ... --async\`, then immediately run \`baton wait <id1> <id2> ... --all\` in background.
+2. **Batch Dispatch (Multi-Window Impl / Multi-Dimension Blind Audit)**:
+   - **Multi-Window Impl**: Coordinator uses \`--as coordinator\` (or \`baton lane coordinator\`); add \`--workspace worktree\` for parallel code edits and \`--tag <slug>\` to label tickets (\`<session>-<slug>-R1\`).
+   - **Multi-Dimension Blind Audit**: Sense toolchain & blast radius first, split into orthogonal audit dimensions (each with explicit \`## Acceptance Criteria\`), and dispatch with \`--blind\`.
+   - **Command & Prompt Isolation**: Run \`baton forward <id1> <id2> ... [--blind] --async\`, then immediately run \`baton wait <id1> <id2> ... --all\` in background; emit **one isolated code block per ticket** separated by \`---\` (never merge multiple tickets into one block).
 3. **Host Task & Downgrade Protocol (v2.42.0)**:
    - Never treat shell \`session_id\` from \`exec_command\` as reactive auto-wakeup; only claim auto-resume on event-driven hosts (e.g. Antigravity \`WaitMsBeforeAsync\`).
    - Non-reactive hosts: declare "Downgrade: listen-only, no auto-resume" (user ping resumes session).

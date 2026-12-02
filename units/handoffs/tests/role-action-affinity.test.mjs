@@ -435,4 +435,46 @@ describe('Baton ADR-0019: 声明式 Role-Action 权能矩阵与会话-工单互�
     }
   });
 
+  test('Case 11: 主管多窗口并发（--tag 语义 ID + 多卡分隔输出 + 发起方同会话连续 reject 多单不被粘性锁误拦）', () => {
+    const tmpDir = createTestRepo('baton-multi-win-');
+    try {
+      const coordEnv = { BATON_SESSION_ID: 'sess-c11-coord' };
+      const r1 = runBaton(tmpDir, 'new impl task "UI 窗口实现" --as coordinator --tag ui', coordEnv);
+      assert.equal(r1.status, 0, r1.stderr);
+      const id1 = extractTicketId(r1.stdout);
+      assert.match(id1, /sess-c11-coord-ui-R1$/);
+
+      const r2 = runBaton(tmpDir, 'new impl task "API 窗口实现" --as coordinator --tag api', coordEnv);
+      assert.equal(r2.status, 0, r2.stderr);
+      const id2 = extractTicketId(r2.stdout);
+      assert.match(id2, /sess-c11-coord-api-R1$/);
+
+      // 并发派发两张单，应输出分隔的 1/2 与 2/2 卡片
+      const fwdRes = runBaton(tmpDir, `forward ${id1} ${id2} --async --as coordinator`, coordEnv);
+      assert.equal(fwdRes.status, 0, fwdRes.stderr);
+      assert.match(fwdRes.stdout, /(?:交接卡片|Handoff Card) 1\/2/);
+      assert.match(fwdRes.stdout, /(?:交接卡片|Handoff Card) 2\/2/);
+
+      // 两个独立实现窗口分别交付
+      const d1 = runBaton(tmpDir, `receipt ${id1} -n "## 状态 / 结论\n- **结论**：PASS\n\nUI 完成" --evidence-note "ok" --deliver --as impl`, {
+        BATON_SESSION_ID: 'sess-c11-ui-worker',
+      });
+      assert.equal(d1.status, 0, d1.stderr);
+
+      const d2 = runBaton(tmpDir, `receipt ${id2} -n "## 状态 / 结论\n- **结论**：PASS\n\nAPI 完成" --evidence-note "ok" --deliver --as impl`, {
+        BATON_SESSION_ID: 'sess-c11-api-worker',
+      });
+      assert.equal(d2.status, 0, d2.stderr);
+
+      // 主管同一会话连续 reject 两张单，不得触发 CROSS_TICKET_CONTAMINATION_BLOCKED
+      const rej1 = runBaton(tmpDir, `reject ${id1} -n "UI 需补暗黑模式" --as coordinator`, coordEnv);
+      assert.equal(rej1.status, 0, rej1.stderr);
+
+      const rej2 = runBaton(tmpDir, `reject ${id2} -n "API 需补分页校验" --as coordinator`, coordEnv);
+      assert.equal(rej2.status, 0, rej2.stderr);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
 });
