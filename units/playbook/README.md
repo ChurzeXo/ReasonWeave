@@ -31,22 +31,39 @@ Intent → Spec → Context → Agent → Evidence → Convergence
 
 ---
 
-## 新项目启动顺序
+## 已有仓按需渐进接入（Existing Repo Lightweight Path）
 
-严格按序，每步有硬门禁：
+> 如果你是在**已经运行中的既有仓库**（如只接部分工程纪律，无需从 0 建 Spec Kit / Constitution），**无需照搬下方 11 步新建流**。保留既有 CI 与代码目录，从当前最痛的一个问题选 1 个 Unit 切入，再按风险逐步加门禁：
+
+| 当前痛点 | 优先接入 Unit | 起步动作（Mac / Linux / Windows 通用） | 属性 |
+|---|---|---|---|
+| 多 Agent / 多窗口交接丢上下文 | `handoffs` (Baton) | `baton init && baton install --project` | 按需可选 |
+| 依赖清单与源码脱节 / 死代码堆积 | `orphan` | `lab orphan check-deps --strict` | 按需可选 |
+| 提交前仓库不变量漂移（.gitignore/预算/SSOT） | `preflight` | 复制模板后用 `lab preflight inspect` 体检 | 按需可选 |
+| 静态安全漏洞基线防守 | `review-gate` | `lab review-gate install-opengrep && lab review-gate doctor` | 按需可选 |
+| 架构决策跨会话遗忘 | `adr` | `lab adr . standard "<项目名>"` | 按需可选 |
+| 任务外碎片/待拍板项丢失 | `backlog` | `lab backlog add "<标题>"` | 按需可选 |
+
+> 生成只包含本仓已启用 Unit 的精简指针表：`lab list --pointers`（见 `docs/17-prompts.md`）。
+
+---
+
+## 新项目启动顺序（从 0 启动全套 AEF）
+
+按需区分 `[硬门禁]` 与 `[按需可选]`：
 
 ```
-1. git init                      ← 并行隔离的前提，见 13 章
-2. 搭目录骨架                      → 02-bootstrap.md
-3. 写 Constitution                → 04-constitution.md      门禁：宪法 review 通过
-4. 写 ADR-001 起步决策 + INDEX     → 05-adr.md
-5. 建依赖协调图（哪怕只有 1 个 Unit）→ 14-dependency-graph.md
-6. 每个 Unit 建 AGENTS.md 骨架    → 03-units.md
-7. specify init 装 Spec Kit       → 06-spec-kit.md
-8. 建 CodeGraph 索引              → 08-codegraph.md
-9. 定 Agent Skills（项目级）      → 09-skills.md
-10. 跨仓交接契约（如涉及）         → 10-handoff.md
-11. 跑第一个 feature 前通读 12 章门禁
+1. git init                      ← 并行隔离的前提，见 13 章                [硬门禁]
+2. 搭目录骨架                      → 02-bootstrap.md                        [按需可选]
+3. 写 Constitution                → 04-constitution.md      门禁：宪法 review 通过 [硬门禁·全套]
+4. 写 ADR-001 起步决策 + INDEX     → 05-adr.md                              [按需可选]
+5. 建依赖协调图（哪怕只有 1 个 Unit）→ 14-dependency-graph.md                 [按需可选]
+6. 每个 Unit 建 AGENTS.md 骨架    → 03-units.md                            [硬门禁·多端]
+7. specify init 装 Spec Kit       → 06-spec-kit.md                         [按需可选]
+8. 建 CodeGraph 索引              → 08-codegraph.md                        [按需可选]
+9. 定 Agent Skills（项目级）      → 09-skills.md                           [按需可选]
+10. 跨仓/同仓交接契约（如涉及）     → 10-handoff.md                          [按需可选]
+11. 跑第一个 feature 前通读 12 章门禁                                        [硬门禁]
 ```
 
 ## 每个 feature 收尾硬门禁

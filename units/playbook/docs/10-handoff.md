@@ -1,6 +1,6 @@
 # 10 — 跨仓交接（Handoff）
 
-> **本章是指针章。** 跨仓交接契约是独立体系，权威在 `~/Documents/lab/handoffs/README.md`（契约版本以该文件为准），配套 CLI：`node ~/Documents/lab/handoffs/handoff.mjs`。本章只说明"Playbook 项目什么时候该接上它、怎么接"。
+> **本章是指针章。** 跨仓/仓内交接契约是独立体系，权威在 `$(lab path handoffs)/README.md`（契约版本以该文件为准），配套 CLI：`baton`（或 `node "$(lab path handoffs)/handoff.mjs"`；Windows PowerShell 用 `$((lab path handoffs))`）。本章只说明"Playbook 项目什么时候该接上它、怎么接"。
 
 ---
 
@@ -26,14 +26,14 @@
 
 ## 3. 接入步骤
 
-1. **读契约**：新项目首次涉及跨仓时，先 Read `~/Documents/lab/handoffs/README.md`。
+1. **读契约**：新项目首次涉及跨仓时，先 Read `$(lab path handoffs)/README.md`。
 2. **确认身份**：
-   - 依赖方（要改的那一侧）：`handoff status --for <target>` 看待办
-   - 发起方（需要改动的那一侧）：裸 `status`
-3. **写交接**：`handoff new`（细则以契约 README 为准）
-4. **转递**：`handoff prompt <ID>` 生成给依赖方的提示词
-5. **闭环**：依赖方完成后发起方 `handoff accept <ID> -n "<验收结论>"`（审计通过；不过则 `handoff reject <ID> -n "<理由>"` 退回）
-6. **硬门禁**：本仓收尾前 `handoff check` 必须 **exit 0**，否则任务不算完成
+   - 依赖方（要改的那一侧）：`baton status --as <target>`（或 `handoff status --for <target>`）看待办
+   - 发起方（需要改动的那一侧）：`baton status --current`
+3. **写交接**：`baton new`（细则以契约 README 为准）
+4. **转递**：`baton forward <ID> --wait`（或 `baton prompt <ID>`）生成给依赖方的提示词
+5. **闭环**：依赖方完成后发起方 `baton accept <ID> -n "<验收结论>"`（审计通过；不过则 `baton reject <ID> -n "<理由>"` 退回）
+6. **硬门禁**：本仓收尾前 `baton check` 必须 **exit 0**，否则任务不算完成
 
 ## 4. 与其他构件的关系
 
@@ -61,11 +61,11 @@
 - **执行方工作单唯一性（防「另建交接」）**：落我 lane 的 handoff 即唯一工作单，按「验收判据」直接动工 + 写 `receipts/<id>-resp.md`；**绝不另 `handoff new` 处理已被交接的工作**，`evidence/` 散落文档（含废弃草稿）不是工作单，不当「开新交接 / 建回执」理由——除非用户显式要求。
 - 引擎已实现 `init` / `--root` / 模式推断 / `check` 门禁；**`handoff install` 已实现**，且契约 **v2.9 起 `STUB_BLOCK` 升为模式感知 v2.1 桩**（先判 `.handoffs/.handoff-hub.json` → 仓内，否则跨仓）。`handoff install` 幂等整块刷新**带 `handoff-stub` 标记**的桩；**手写无标记段只告警、不自动刷**，须人工换成 README「接入桩」段的标准桩。`init` 会写 `.handoffs/README.md`，但**尚未**向仓库 `AGENTS.md` / `CLAUDE.md` 自动注入桩（手动加或跑 `install`）。
 
-详见 `~/Documents/lab/handoffs/PROPOSAL-2026-10-09-intra-repo-mode.md` 与 `README.md §仓内模式`。
+详见 `$(lab path handoffs)/PROPOSAL-2026-10-09-intra-repo-mode.md` 与 `$(lab path handoffs)/README.md`。
 
 ## 落地动作
 
-1. 在根 AGENTS.md 加："涉外部仓库的改动，先 Read `~/Documents/lab/handoffs/README.md`，交接只走 `handoff.mjs` CLI，禁止聊天交接。"
+1. 在根 AGENTS.md 加："涉外部仓库的改动，先 Read `$(lab path handoffs)/README.md`，交接只走 `baton` CLI / MCP，禁止聊天交接。"
 2. 在 [12-gates.md](12-gates.md) 收尾门禁加：`handoff check` exit 0。
 3. 如果本项目本身就是**被依赖方**，把 `handoff status --for <本项目>` 加进定期巡检。
 

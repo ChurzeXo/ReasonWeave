@@ -85,7 +85,7 @@
 □ 回报含「## 不变量触点」节：逐共享面，面名 + 是/否 + 理由
 □ 回报含「## 遗留与路由」节：每项一个主（backlog id / handoff id / 待人类拍板行），或「无」
 ```
-三节的**存在性可机检**（类比 handoff check 硬校验锚节）；模板见 `~/Documents/lab/preflight/templates/wrap-up.md`，方法见 [18 章](18-shift-left.md)。
+三节的**存在性可机检**（类比 handoff check 硬校验锚节）；模板见 `$(lab path preflight)/templates/wrap-up.md`，方法见 [18 章](18-shift-left.md)。
 
 ---
 
@@ -101,7 +101,7 @@
 
 **关键纪律**：即便在 L1，**Agent 也必须把门禁表逐条写出来**，不许写"已通过所有检查"。写不出表格 = 没查。
 
-**门禁要挂到模型动不了的地方（18 章 §8）**：prompt 里写"记得验证"是**请求**，hook / CI 里的 exit code 才是**法律**。自动化项优先落成 `~/Documents/lab/preflight/templates/pre-commit`（提交前跑 `preflight.sh`，未过即阻断）或宿主 Stop hook；详见 18 章。
+**门禁要挂到模型动不了的地方（18 章 §8）**：prompt 里写"记得验证"是**请求**，hook / CI 里的 exit code 才是**法律**。自动化项优先落成 `$(lab path preflight)/templates/pre-commit`（提交前跑 `preflight.sh` / `lab preflight run`，未过即阻断）或宿主 Stop hook；详见 18 章。
 
 ## 反模式：门禁疲劳
 

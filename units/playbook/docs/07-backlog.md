@@ -1,7 +1,7 @@
 # 07 — Backlog 捕获（接线规约）
 
-> **规范真相源已独立**：待办捕获的通用规范（捕获契约 / 记录规则 / 存储格式 / 依赖方铁律 / 回顾节奏）见 [`~/Documents/lab/backlog/README.md`](../../backlog/README.md)。
-> **实现（skill）**：`~/Documents/Skill/backlog-capture/`（已 symlink 至 `~/.workbuddy/skills`、`~/.agents/skills`、`~/.claude/skills`）。
+> **规范真相源已独立**：待办捕获的通用规范（捕获契约 / 记录规则 / 存储格式 / 依赖方铁律 / 回顾节奏）见 [`$(lab path backlog)/README.md`](../../backlog/README.md)。
+> **实现与 CLI**：跨平台 CLI `lab backlog <list|status|show|add>`（位于 `$(lab path backlog)/backlog-cli.mjs`）及 MCP 工具 `backlog_list` / `backlog_triage`。
 > 本手册**只保留 AEF 特有的「接线」**——即 backlog 与 CR / handoff / ADR / spec-kit 的路由边界。
 
 ## AEF 接线规则（铁律）
@@ -12,7 +12,7 @@
 |---|---|
 | **进行中的需求变更**（验收标准/方案要改） | [16-change-control.md](16-change-control.md) 的 CR 流程，**不是 backlog** |
 | 跨仓 / 依赖方要改 | [10-handoff.md](10-handoff.md) |
-| 架构级决策 | [05-adr.md](05-adr.md)（规范见 `~/Documents/lab/adr/`） |
+| 架构级决策 | [05-adr.md](05-adr.md)（规范见 `$(lab path adr)`） |
 | 本次 feature 未完成的任务 | `/speckit.converge` 回写的 `tasks.md` |
 | 产品需求本身 | `group/product/requirements.md` |
 | **其它一切「以后再说」** | `docs/backlogs/`（格式见独立模块） |
@@ -23,8 +23,8 @@
 
 ### 落地动作（AEF 视角）
 
-1. 接入 skill（`~/Documents/Skill/backlog-capture/`）或按独立模块格式手写。
-2. 在根 AGENTS.md 写一句：「识别到越界/待拍板/未来功能时，按 `~/Documents/lab/backlog/README.md` 规范记入 `docs/backlogs/`，不打断、不丢弃。」
+1. 使用 `lab backlog` CLI / MCP `backlog_*` 工具或按独立模块格式写入 `docs/backlogs/`。
+2. 在根 AGENTS.md 写一句：「识别到越界/待拍板/未来功能时，按 `$(lab path backlog)/README.md` 规范记入 `docs/backlogs/`，不打断、不丢弃。」
 3. 在 [12-gates.md](12-gates.md) 收尾门禁加一条：「本次任务发现的越界事项已入 backlog？」
 
 > AEF 原文对应章节：§18 Incremental Change（小改动不重建）、§17 Failure Recovery（待拍板项不阻塞当前执行）、§32 Traceability。

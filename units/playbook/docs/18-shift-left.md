@@ -1,6 +1,6 @@
 # 18 — 收尾才暴露问题（Shift-Left for Agents）
 
-> 本章回答一个现象：**Agent 主线做得不错，但每次任务收尾都"顺带"冒出新问题**，用户感觉"每次做完都还有一件事"，"已完成"的可信度被稀释。本章是根因框架 + 对策；机件在 `~/Documents/lab/preflight/`，接入 playbook 既有章节见 §9。
+> 本章回答一个现象：**Agent 主线做得不错，但每次任务收尾都"顺带"冒出新问题**，用户感觉"每次做完都还有一件事"，"已完成"的可信度被稀释。本章是根因框架 + 对策；机件在 `$(lab path preflight)`，接入 playbook 既有章节见 §9。
 > **状态**：由 `一期一卉花` 仓实战复盘收敛，经多 Agent 讨论 + 事实核验。非 AEF 原文派生，是 AEF 生态的补充。
 
 ## 1. 现象与定位
@@ -88,10 +88,10 @@
 **采纳顺序**：先发**纯增量、零风险**的探针 + 回报形状，跑一轮看是否被流量用到，再决定是否加码；T0/T1/T2 先当**心智模型**，别急着写进脚本。一句话能描述 diff 的改动不必预研——over-planning 本身也是反模式。
 
 **落地动作**：
-1. 按 `~/Documents/lab/preflight/README.md` 接入：`preflight.sh` + `pre-commit` + `wrap-up.md` 三件套（[12 章](12-gates.md) 补三节门禁）。
+1. 按 `$(lab path preflight)/README.md` 接入：`preflight.sh` + `pre-commit` + `wrap-up.md` 三件套（[12 章](12-gates.md) 补三节门禁；后续用 `lab preflight inspect` 检查漂移）。
 2. [11 章](11-evidence.md) 加一条：**findings 进回报前必跑命令**（R4 的 readback）。
 3. [07 章](07-backlog.md) 路由表补第三类「已豁免→出处」。
 4. 门禁先从 L1（Agent 自查 + 出表）起步，成熟后升级到 hook/CI。
 5. 语义层（"分类对不对""算不算真问题"）脚本不做——交回报形状 + 独立上下文复核。
 
-> 关联：本仓 [11 章](11-evidence.md)（DoD/Evidence）、[12 章](12-gates.md)（门禁）、[07 章](07-backlog.md)（路由）、[10 章](10-handoff.md)（跨仓）、[17 章](17-prompts.md)（提示词）；机件 `~/Documents/lab/preflight/`；社区依据见 §8。
+> 关联：本仓 [11 章](11-evidence.md)（DoD/Evidence）、[12 章](12-gates.md)（门禁）、[07 章](07-backlog.md)（路由）、[10 章](10-handoff.md)（跨仓）、[17 章](17-prompts.md)（提示词）；机件 `$(lab path preflight)`；社区依据见 §8。

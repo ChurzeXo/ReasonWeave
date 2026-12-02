@@ -1,6 +1,6 @@
 # 05 — ADR（架构决策记录）· 接线规约
 
-> **规范真相源已独立**：ADR 的通用规范（模板 / 字段 / 状态机 / 编号 / 注入策略 / 三档强度）见 [`~/Documents/lab/adr/README.md`](../../adr/README.md)。
+> **规范真相源已独立**：ADR 的通用规范（模板 / 字段 / 状态机 / 编号 / 注入策略 / 三档强度）见 [`$(lab path adr)/README.md`](../../adr/README.md)。
 > 本手册**只保留 AEF 特有的「接线」规则**——即 ADR 如何与 Constitution、Spec Kit、契约变更、bootstrap 联动。新项目只想用 ADR、不接 AEF 的，直接看独立模块。
 
 ## AEF 接线规则（铁律）
@@ -25,7 +25,7 @@
 
 ## 落地动作（AEF 视角）
 
-1. 用独立模块引导新仓：`bash ~/Documents/lab/adr/scripts/adr-init.sh <dir> <tier>`。
+1. 用独立模块引导新仓：`lab adr <dir> <tier>`（或跨平台 `node "$(lab path adr)/scripts/adr-init.mjs" <dir> <tier>`；Windows PowerShell 用 `$((lab path adr))`）。
 2. 在根 AGENTS.md 写一句："架构级改动必须先有 Accepted/Frozen ADR，编号写进 PR 描述/收尾报告。"
 3. [02-bootstrap.md](02-bootstrap.md) Step 4 列的起步 ADR 先写完。
 4. Unit AGENTS.md 的 Forbidden 段改为"ADR 编号 + 一句话"格式。
