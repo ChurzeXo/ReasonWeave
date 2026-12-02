@@ -946,4 +946,205 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
       sandbox.cleanup();
     }
   });
+
+  it('Test 20: 双会话模型回归 — origin/receiver session_id 互换硬拦截，使用接收方自身 session_id 走通 lane→show→reject→receipt→accept→check', async () => {
+    const sandbox = createSandbox();
+    const savedEnv = {
+      HANDOFF_LANE: process.env.HANDOFF_LANE,
+      BATON_SESSION_ID: process.env.BATON_SESSION_ID,
+      ANTIGRAVITY_CONVERSATION_ID: process.env.ANTIGRAVITY_CONVERSATION_ID,
+      CODEBUDDY_SESSION_ID: process.env.CODEBUDDY_SESSION_ID,
+    };
+    delete process.env.HANDOFF_LANE;
+    delete process.env.BATON_SESSION_ID;
+    delete process.env.ANTIGRAVITY_CONVERSATION_ID;
+    delete process.env.CODEBUDDY_SESSION_ID;
+
+    try {
+      const server = createReasonWeaveMcpServer({ cwd: os.tmpdir() });
+      const originSession = 'aaaa1111-2222-3333-4444-555566667777';
+      const receiverSession = 'bbbb9999-8888-7777-6666-555544443333';
+      const r1Id = `${originSession}-R1`;
+      const r2Id = `${originSession}-R2`;
+
+      // 1. 发起方建单并转递
+      const newResp = await server.handleMessage({
+        jsonrpc: '2.0',
+        id: 301,
+        method: 'tools/call',
+        params: {
+          name: 'baton_new',
+          arguments: {
+            cwd: sandbox.dir,
+            session_id: originSession,
+            to_lane: 'audit',
+            from_lane: 'impl',
+            type: 'task',
+            title: '双会话互换拦截回归测试',
+          },
+        },
+      });
+      assert.equal(newResp.result.isError, false, newResp.result.content[0].text);
+
+      const fwdResp = await server.handleMessage({
+        jsonrpc: '2.0',
+        id: 302,
+        method: 'tools/call',
+        params: {
+          name: 'baton_forward',
+          arguments: { cwd: sandbox.dir, session_id: originSession, ticket_id: r1Id },
+        },
+      });
+      assert.equal(fwdResp.result.isError, false, fwdResp.result.content[0].text);
+
+      // 2. 接收方误传 originSession 提交回执 → 必须硬拦截，状态保持 forwarded
+      const spoofReceipt = await server.handleMessage({
+        jsonrpc: '2.0',
+        id: 303,
+        method: 'tools/call',
+        params: {
+          name: 'baton_receipt',
+          arguments: {
+            cwd: sandbox.dir,
+            session_id: originSession,
+            ticket_id: r1Id,
+            as: 'audit',
+            deliver: true,
+            auto_nonce: true,
+            notes: '## 结论 (Verdict)\n- **结论**：GO\n## 状态\n- ok\n## 证据\n- ok',
+            evidence_note: '误用发起方会话',
+          },
+        },
+      });
+      assert.equal(spoofReceipt.result.isError, true, '误传 originSession 提交 audit 回执必须被拒绝');
+      const r1TextAfterSpoof = fs.readFileSync(path.join(sandbox.dir, '.handoffs', 'handoffs', `${r1Id}.md`), 'utf8');
+      assert.match(r1TextAfterSpoof, /status:\s*forwarded/);
+
+      // 3. 接收方使用自身 receiverSession：lane → show → gate_baton_reject (NO-GO 演进至 -R2)
+      const laneResp = await server.handleMessage({
+        jsonrpc: '2.0',
+        id: 304,
+        method: 'tools/call',
+        params: { name: 'baton_lane', arguments: { cwd: sandbox.dir, session_id: receiverSession, lane: 'audit' } },
+      });
+      assert.equal(laneResp.result.isError, false, laneResp.result.content[0].text);
+
+      const showResp = await server.handleMessage({
+        jsonrpc: '2.0',
+        id: 305,
+        method: 'tools/call',
+        params: { name: 'baton_show', arguments: { cwd: sandbox.dir, session_id: receiverSession, ticket_id: r1Id } },
+      });
+      assert.equal(showResp.result.isError, false, showResp.result.content[0].text);
+
+      const rejectResp = await server.handleMessage({
+        jsonrpc: '2.0',
+        id: 306,
+        method: 'tools/call',
+        params: {
+          name: 'gate_baton_reject',
+          arguments: {
+            cwd: sandbox.dir,
+            session_id: receiverSession,
+            ticket_id: r1Id,
+            as: 'audit',
+            confirmed: true,
+            reason: 'NO-GO Round 1: 缺少边界测试',
+          },
+        },
+      });
+      assert.equal(rejectResp.result.isError, false, rejectResp.result.content[0].text);
+      assert.ok(fs.existsSync(path.join(sandbox.dir, '.handoffs', 'handoffs', `${r2Id}.md`)), '驳回后应演进为 -R2');
+
+      // 4. 发起方整改后用 originSession 重新转递 -R2
+      const fwd2Resp = await server.handleMessage({
+        jsonrpc: '2.0',
+        id: 307,
+        method: 'tools/call',
+        params: {
+          name: 'baton_forward',
+          arguments: { cwd: sandbox.dir, session_id: originSession, ticket_id: r2Id },
+        },
+      });
+      assert.equal(fwd2Resp.result.isError, false, fwd2Resp.result.content[0].text);
+
+      // 5. 接收方用自身 receiverSession 提交 Round 2 通过回执并交付
+      const passReceipt = await server.handleMessage({
+        jsonrpc: '2.0',
+        id: 308,
+        method: 'tools/call',
+        params: {
+          name: 'baton_receipt',
+          arguments: {
+            cwd: sandbox.dir,
+            session_id: receiverSession,
+            ticket_id: r2Id,
+            as: 'audit',
+            deliver: true,
+            auto_nonce: true,
+            notes: '## 结论 (Verdict)\n- **结论**：GO — Round 2 全量实测通过\n## 修复状态\n- 已闭环\n## 验收证据\n- 实测 pass',
+            evidence_note: 'Round 2 独立实测通过',
+          },
+        },
+      });
+      assert.equal(passReceipt.result.isError, false, passReceipt.result.content[0].text);
+
+      // 6. 接收方会话误调 gate_baton_accept 必须被硬拦截
+      const spoofAccept = await server.handleMessage({
+        jsonrpc: '2.0',
+        id: 309,
+        method: 'tools/call',
+        params: {
+          name: 'gate_baton_accept',
+          arguments: {
+            cwd: sandbox.dir,
+            session_id: receiverSession,
+            ticket_id: r2Id,
+            confirmed: true,
+            as: 'impl',
+            notes: '越权自闭环测试',
+          },
+        },
+      });
+      assert.equal(spoofAccept.result.isError, true, 'receiverSession 不得代替发起方闭环工单');
+      const r2TextAfterSpoofAccept = fs.readFileSync(path.join(sandbox.dir, '.handoffs', 'handoffs', `${r2Id}.md`), 'utf8');
+      assert.match(r2TextAfterSpoofAccept, /status:\s*delivered/);
+
+      // 7. 发起方用 originSession 合法验收闭环 + baton_check 通过
+      const okAccept = await server.handleMessage({
+        jsonrpc: '2.0',
+        id: 310,
+        method: 'tools/call',
+        params: {
+          name: 'gate_baton_accept',
+          arguments: {
+            cwd: sandbox.dir,
+            session_id: originSession,
+            ticket_id: r2Id,
+            confirmed: true,
+            as: 'impl',
+            notes: 'Round 2 独立复核通过，验收闭环',
+          },
+        },
+      });
+      assert.equal(okAccept.result.isError, false, okAccept.result.content[0].text);
+
+      const checkResp = await server.handleMessage({
+        jsonrpc: '2.0',
+        id: 311,
+        method: 'tools/call',
+        params: {
+          name: 'baton_check',
+          arguments: { cwd: sandbox.dir, session_id: originSession, ticket_id: r2Id },
+        },
+      });
+      assert.equal(checkResp.result.isError, false, checkResp.result.content[0].text);
+    } finally {
+      for (const [k, v] of Object.entries(savedEnv)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+      sandbox.cleanup();
+    }
+  });
 });
