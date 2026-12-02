@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# preflight 子检查（source: ~/Documents/lab/preflight/）
+# preflight 子检查（source: reasonweave/units/preflight）
 # 放进 .githooks/pre-commit.d/20-preflight，与 review-gate 的 10-review-gate 并列。
 set -uo pipefail
 

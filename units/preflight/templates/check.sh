@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# preflight 收尾回报形状检查（source: ~/Documents/lab/preflight/）
+# preflight 收尾回报形状检查（source: reasonweave/units/preflight）
 #
 # 断言报告的三个锚节存在（## 变动分类 / ## 不变量触点 / ## 遗留与路由），exit 0/1。
 # 只查"形状存在性"（可机检的那部分）；三节内容对不对是语义判断，交独立上下文。

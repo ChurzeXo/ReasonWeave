@@ -1,8 +1,8 @@
 # preflight — 仓库不变量探针 + 提交门禁 + 收尾回报形状
 
 > 本目录是「Agent 收尾才暴露问题」失效模式的**机件单一事实源**，独立于任何具体项目。
-> **方法（为什么）**：见 `~/Documents/lab/playbook/docs/18-shift-left.md` 与本仓 §0。
-> **同范式模块**：`~/Documents/lab/review-gate/`（代码新发现）、`backlog/`、`handoffs/`。
+> **方法（为什么）**：见 `$(lab path playbook)/docs/18-shift-left.md` 与本仓 §0。
+> **同范式模块**：`$(lab path review-gate)`（代码新发现）、`$(lab path backlog)`、`$(lab path handoffs)`。
 > **接入方式**：项目只按 `docs/*.md` 的提示词接入，**不要**把本 README 规范复制到项目仓库（防漂移）。
 
 ## 0. 这是什么 / 为什么独立
@@ -47,6 +47,11 @@ Done 定义错位、结论未验就上报、不变量无单一事实源、发现
 4. `git config core.hooksPath .githooks`（per-repo local，不污染全局；新克隆需重跑）。
 5. 复制 `templates/wrap-up.md` → 项目 `docs/templates/wrap-up.md`，收尾报告照此三节填；复制 `templates/check.sh` → 项目 `scripts/check-wrapup.sh`（收尾自检形状），可挂到宿主 Stop hook（见 §5）。
 6. 根 `AGENTS.md` 加一句指令（见 §8）。
+7. **模板漂移检查与安全预览（macOS / Linux / Windows 通用）**：
+   ```bash
+   lab preflight inspect [--json]          # 只读核对 5 份模板指纹、定制标记与来源版本（自动兼容 CRLF/LF）
+   lab preflight update --dry-run          # 预览待同步项；含项目定制变量或 # CUSTOM 标记的文件绝不静默覆盖
+   ```
 
 ## 4. 收尾回报形状（强制三节，可机检）
 
@@ -95,10 +100,10 @@ Prompt 里写"记得验证"是**请求**；hook 里跑 preflight 才是**法律*
 - `docs/existing-project-prompt.md` —— 粘贴进**现有项目**（可能已有 hook / CI）的接入提示词。
 - `docs/transfers/<repo>.md` —— 分仓定制提示词（按各仓实况写死参数），拿来即转递。
 - 项目只按 prompt 接入；规范细节永远以本 README 为准，项目里只放指针 + 一句指令。
-- 根指令一句示例：「动手前跑 `scripts/preflight.sh`；收尾回报按 `docs/templates/wrap-up.md` 三节填；门禁按 `~/Documents/lab/preflight/README.md` 接入。」
+- 根指令一句示例：「动手前跑 `scripts/preflight.sh`（或 `lab preflight run`）；收尾回报按 `docs/templates/wrap-up.md` 三节填；门禁按 `$(lab path preflight)/README.md` 接入。」
 
 ## 9. 参考
 
-- 方法：`~/Documents/lab/playbook/docs/18-shift-left.md`
-- 同范式模块：`~/Documents/lab/review-gate/`（代码新发现）、`backlog/`、`handoffs/`
+- 方法：`$(lab path playbook)/docs/18-shift-left.md`
+- 同范式模块：`$(lab path review-gate)`（代码新发现）、`$(lab path backlog)`、`$(lab path handoffs)`
 - 社区依据：Google presubmit/global presubmit；"Prompts are requests, hooks are law"；Self-Correction Blind Spot（64.5%）；"Looping Is Not Reliability"（自报 29.5% 风险 → 可见 gate 2.4%）；游玩 §9 未列 URL，详见 18 章出处。

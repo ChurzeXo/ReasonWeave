@@ -1,4 +1,4 @@
-<!-- 收尾回报模板（source: ~/Documents/lab/preflight/）——强制三节，形状可用 check.sh 机检。-->
+<!-- 收尾回报模板（source: reasonweave/units/preflight）——强制三节，形状可用 check.sh 机检。-->
 ## 变动分类
 <!-- 逐条：我引入→已修 | 既有→backlog <id> | 已豁免→出处（三选一，每条必须有主） -->
 

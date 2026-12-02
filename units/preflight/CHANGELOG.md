@@ -1,5 +1,9 @@
 # Changelog — preflight
 
+## [Unreleased] - 2026-12-02
+- **跨平台模板漂移检查器 (`preflight-cli.mjs`)**：新增 `lab preflight inspect [--json]`、`lab preflight update [--dry-run|--apply] [--json]` 与 `lab preflight run`，在校验前自动归一化 `\r\n` → `\n`（消除 Windows CRLF 误报），精确区分 `synced` / `customized` / `drifted` / `missing`，并严格保护定制项（`preserve-custom`）不被覆盖。
+- **动态路径与模板头清理**：将 `README.md` 与 `templates/*` 的 `~/Documents/lab/...` 硬编码替换为 `$(lab path ...)` 与 `reasonweave/units/preflight`。
+
 ## v2.0.0 (2026-12-01)
 - **全仓 Lockstep 版本收口**：随 ReasonWeave 2.0 统一版本号策略，`VERSION.md` 同步对齐至根目录 `package.json`（`v2.0.0`）。
 

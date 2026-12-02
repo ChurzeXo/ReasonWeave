@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 通用 repo 不变量探针（source: ~/Documents/lab/preflight/）
+# 通用 repo 不变量探针（source: reasonweave/units/preflight）
 #
 # 单一命令报出「当前不变量态」，退出码 0（全绿）/ 1（有失败）。
 # 类比 review-gate 的 scan.sh：review-gate 管「代码新发现」，本探针管「仓库不变量」。

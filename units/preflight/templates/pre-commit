@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# pre-commit 门禁分发器（source: ~/Documents/lab/preflight/）——唯一形态
+# pre-commit 门禁分发器（source: reasonweave/units/preflight）——唯一形态
 #
 # git 只允许一个 pre-commit 脚本。本脚本不做事，只按序调用 `.githooks/pre-commit.d/`
 # 下的各检查脚本并聚合退出码（preflight 的 20-preflight、review-gate 的 10-review-gate、…）。
