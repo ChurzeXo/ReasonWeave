@@ -1,4 +1,4 @@
-# OpenGrep 基线扫描忽略清单（通用模板 · source: ~/Documents/lab/review-gate/）
+# OpenGrep 基线扫描忽略清单（通用模板 · source: $(lab path review-gate)）
 #
 # 三层噪音治理的第 1 层：目录/文件级忽略。
 # 规则：只忽略"确定不是源码噪音"的目录；语义级误报交给模板 scan.sh 的

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 通用 OpenGrep pre-commit 回归门禁（source: ~/Documents/lab/review-gate/）
+# 通用 OpenGrep pre-commit 回归门禁（source: $(lab path review-gate)）
 #
 # 仅当基线外出现「新发现」时阻断提交；已写入基线的已知信号放行。
 # 这是"回归篱笆"不是"零误报墙"——正常行号变动不会触发，
