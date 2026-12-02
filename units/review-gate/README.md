@@ -28,20 +28,30 @@
 
 ## 3. 通用安装
 
-### 3.1 一次性（全局，所有项目共用）
+### 3.1 一次性（全局，macOS / Linux / Windows 共用）
 
-- 安装 OpenGrep standalone binary（这是独立二进制，**无需 npm/Python 环境**）：
+- 安装锁定版本的 OpenGrep standalone binary（**无需 npm/Python 环境**，自动匹配 OS 与架构 `darwin-arm64` / `darwin-x64` / `linux-x64` / `linux-arm64` / `win32-x64`，资产清单见 `opengrep-manifest.json`）：
   ```bash
-  curl -L https://github.com/opengrep/opengrep/releases/latest/download/opengrep-darwin-arm64 \
-    -o ~/.local/bin/opengrep && chmod +x ~/.local/bin/opengrep
+  # macOS / Linux / Git Bash（默认锁定版本 v1.30.2，支持 SHA-256 验签与离线缓存）
+  lab review-gate install-opengrep --sha256 <expected-64-hex>
+  # 离线环境：
+  lab review-gate install-opengrep --offline-dir /path/to/cache --require-checksum
+
+  # 安装后自检（打印 engine / version / fallback / 二进制路径）
+  lab review-gate doctor --json
   ```
-  （其它平台/架构见 [releases](https://github.com/opengrep/opengrep/releases)；本机已装则可跳过。）
+  ```powershell
+  # Windows (PowerShell) — 安装至 %LOCALAPPDATA%\ReasonWeave\bin\opengrep.exe
+  lab review-gate install-opengrep --version v1.30.2 --sha256 <expected-64-hex>
+  lab review-gate doctor --json
+  ```
+  （其它高级参数见 `lab review-gate --help`；本机已装或仅使用 Ruff 降级扫描则可跳过。）
 - 本地 review 技能是 WorkBuddy 内置 `code-review-and-quality`，**全局可用，无需安装**。
 
 ### 3.2 每仓（per-repo，现有 / 新建项目都走这套）
 
 1. 复制 `templates/` 三文件：`.semgrepignore` → 项目根；`scan.sh` → 根或 `scripts/`；`pre-commit` → `.githooks/pre-commit`（先 `mkdir -p .githooks`）——**单门禁**时即此形态。
-   - **已有别的 pre-commit 门禁**：git 一仓只允许一个 `.githooks/pre-commit`，**不要「合并/焊入」**既有脚本；改用 **dispatcher 模式**——各门禁作 `.githooks/pre-commit.d/` 子检查（本模块 → `10-review-gate`，既有门禁 → `00-`/`05-`），编排器见 `~/Documents/lab/preflight/templates/pre-commit`。口径与 preflight 统一。
+   - **已有别的 pre-commit 门禁**：git 一仓只允许一个 `.githooks/pre-commit`，**不要「合并/焊入」**既有脚本；改用 **dispatcher 模式**——各门禁作 `.githooks/pre-commit.d/` 子检查（本模块 → `10-review-gate`，既有门禁 → `00-`/`05-`），编排器见 `$(lab path preflight)/templates/pre-commit`（Windows PowerShell 下使用 `Join-Path (lab path preflight) "templates/pre-commit"`）。口径与 preflight 统一。
 2. 按语言栈选 `RULESETS`（见 §4）。
 3. 跑基线：`RULESETS="<预设>" bash scan.sh review-gate/baseline/baseline.json`。
 4. **人工过目基线**：打开产物，逐条判「误报/可接受」（留作已知信号）或「真问题」（先修或记 backlog）。**基线 = 你主动接受的清单，不是自动信任。**
@@ -109,12 +119,12 @@
 - `docs/new-project-prompt.md` —— 粘贴进**新项目** Agent 会话的完整接入提示词。
 - `docs/existing-project-prompt.md` —— 粘贴进**现有项目**（可能已有 lint/CI）的接入提示词。
 - `docs/transfers/<repo>.md` —— **已定制好的分仓提示词**（iggle / prospero / swoop / yiqiyihuihua），参数按各仓实况写死，拿来即转递。
-- **多门禁共存（dispatcher 口径，与 preflight 统一）**：git 一仓只允许一个 `.githooks/pre-commit`。已有原生门禁时**不要「合并/焊入」**，改用 dispatcher：各门禁作 `.githooks/pre-commit.d/` 子检查，编排器见 `~/Documents/lab/preflight/templates/pre-commit`（手改焊死 hook 正是本模块 v1.0.2/v1.0.3 两 bug 的根因模式）。
+- **多门禁共存（dispatcher 口径，与 preflight 统一）**：git 一仓只允许一个 `.githooks/pre-commit`。已有原生门禁时**不要「合并/焊入」**，改用 dispatcher：各门禁作 `.githooks/pre-commit.d/` 子检查，编排器见 `$(lab path preflight)/templates/pre-commit`（手改焊死 hook 正是本模块 v1.0.2/v1.0.3 两 bug 的根因模式）。
 - 项目只按 prompt 接入；规范细节永远以本 README 为准，项目里只放指针 + 一句指令。
-- 根指令一句示例：「静态扫描与提交门禁按 `~/Documents/lab/review-gate/README.md` 接入；改基线前先人工 review。」
+- 根指令一句示例：「静态扫描与提交门禁按 `$(lab path review-gate)/README.md` 接入；改基线前先人工 review。」
 
 ## 9. 参考
 
 - OpenGrep: https://github.com/opengrep/opengrep
 - Tappy 实测: `evidence/opengrep-baseline-20261013/`、`evidence/l2_review_20261013.md`
-- 同范式模块: `~/Documents/lab/backlog/`、`~/Documents/lab/handoffs/`
+- 同范式模块: `$(lab path backlog)`、`$(lab path handoffs)`

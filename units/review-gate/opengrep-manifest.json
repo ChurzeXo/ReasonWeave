@@ -1,0 +1,17 @@
+{
+  "default_version": "v1.30.2",
+  "release_url_template": "https://github.com/opengrep/opengrep/releases/download/{version}/{asset}",
+  "sigstore_extensions": [".sig", ".cert"],
+  "assets": {
+    "darwin-arm64": "opengrep_osx_arm64",
+    "darwin-x64": "opengrep_osx_x86",
+    "linux-x64": "opengrep_manylinux_x86",
+    "linux-arm64": "opengrep_manylinux_aarch64",
+    "win32-x64": "opengrep_windows_x86.exe",
+    "win32-arm64": "opengrep_windows_x86.exe"
+  },
+  "notes": {
+    "win32-arm64": "Runs win32 x64 binary via Windows ARM64 x64 emulation"
+  },
+  "checksums": {}
+}

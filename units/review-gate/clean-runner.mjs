@@ -11,6 +11,7 @@ import path from 'node:path';
 import { execSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { readToolkitVersion } from '../../bin/version.mjs';
+import { doctorReviewGate, installOpenGrep } from './opengrep-installer.mjs';
 
 const SCRIPT_ROOT = path.dirname(fileURLToPath(import.meta.url));
 const REVIEW_GATE_VERSION = readToolkitVersion(SCRIPT_ROOT);
@@ -291,19 +292,92 @@ ${commands.join('\n')}
   }
 }
 
+function getFlagValue(argv, flag) {
+  const idx = argv.indexOf(flag);
+  return idx !== -1 && idx + 1 < argv.length && !argv[idx + 1].startsWith('--') ? argv[idx + 1] : undefined;
+}
+
+function runDoctor(jsonMode) {
+  const report = doctorReviewGate();
+  if (jsonMode) {
+    console.log(JSON.stringify({ review_gate_version: REVIEW_GATE_VERSION, ...report }, null, 2));
+    process.exit(0);
+  }
+  console.log(`\n🛡️  Review Gate 引擎自检 (v${REVIEW_GATE_VERSION} · ${report.platform}/${report.arch}):`);
+  console.log(`  - active engine  : ${report.engine} (fallback=${report.fallback})`);
+  console.log(`  - version        : ${report.version || 'N/A'}`);
+  console.log(`  - opengrep       : ${report.opengrep.available ? `✅ ${report.opengrep.path} (${report.opengrep.version})` : `❌ 未安装 (期望资产: ${report.expected_asset || 'N/A'}, 推荐锁定版本: ${report.pinned_version})`}`);
+  console.log(`  - ruff fallback  : ${report.ruff.available ? `✅ ${report.ruff.path} (${report.ruff.version})` : '未安装'}`);
+  if (report.engine === 'none') {
+    console.log(`\n💡 安装指引: lab review-gate install-opengrep [--version ${report.pinned_version}] [--sha256 <hex>]\n`);
+  } else {
+    console.log();
+  }
+  process.exit(0);
+}
+
+async function runInstallOpenGrep(argv, jsonMode) {
+  const opts = {
+    version: getFlagValue(argv, '--version'),
+    sha256: getFlagValue(argv, '--sha256'),
+    requireChecksum: argv.includes('--require-checksum'),
+    offlineDir: getFlagValue(argv, '--offline-dir'),
+    installDir: getFlagValue(argv, '--install-dir'),
+    assetName: getFlagValue(argv, '--asset-name'),
+    dryRun: argv.includes('--dry-run'),
+  };
+  try {
+    const res = await installOpenGrep(opts);
+    if (jsonMode) {
+      console.log(JSON.stringify(res, null, 2));
+    } else if (res.dry_run) {
+      console.log(`\n🔎 [Dry-Run] OpenGrep 跨平台安装计划:`);
+      console.log(`  - 平台/资产   : ${res.platform}-${res.arch} -> ${res.asset}`);
+      console.log(`  - 锁定版本    : ${res.version}`);
+      console.log(`  - 目标路径    : ${res.target_path}`);
+      console.log(`  - 来源        : ${res.source === 'offline' ? (res.offline_file || 'offline-dir') : res.download_url}`);
+      console.log(`  - SHA-256     : ${res.expected_sha256 || '未提供（建议传入 --sha256 <hex> 或 --require-checksum）'}\n`);
+    } else {
+      console.log(`\n✅ OpenGrep 安装完成: ${res.target_path}`);
+      console.log(`  - 版本/资产   : ${res.version} (${res.asset})`);
+      console.log(`  - SHA-256     : ${res.sha256} (${res.checksum_verified ? '已校验通过' : '仅计算未对比预期值'})\n`);
+    }
+    process.exit(0);
+  } catch (err) {
+    if (jsonMode) {
+      console.error(JSON.stringify({ installed: false, error: err.message }, null, 2));
+    } else {
+      console.error(`❌ OpenGrep 安装失败: ${err.message}`);
+    }
+    process.exit(1);
+  }
+}
+
 function showHelp() {
   console.log(`
-Baton Audit Runner CLI — 双盲审计自动化运行器 (units/review-gate v${REVIEW_GATE_VERSION})
+Baton Audit Runner / Review Gate CLI — 双盲审计与 SAST 引擎管理 (units/review-gate v${REVIEW_GATE_VERSION})
 
 用法:
   baton-audit-runner run <ticket-id> [选项]
       在无上下文隔离环境下自动重跑工单的验收测试命令，直接校验物理 Exit Code。
+  baton-audit-runner doctor [--json]
+      探测当前平台 (macOS/Linux/Windows) 的 OpenGrep 与 Ruff 降级引擎状态。
+  baton-audit-runner install-opengrep [选项]
+      跨平台下载或离线部署锁定版本的 OpenGrep 二进制并执行 SHA-256 校验。
 
-选项:
+run 选项:
   --cmd "<command>"        显式指定要执行的测试命令 (覆盖默认解析)
   --worktree <path>        显式指定物理执行目录 (默认自动探测 .worktrees/<id>)
   --auto-receipt           测试通过后自动生成并落盘符合规范的审计回执文件
   --json                   以 JSON 结构化格式输出测试结果与指标
+
+install-opengrep 选项:
+  --version <tag>          指定锁定版本 (默认读取 opengrep-manifest.json)
+  --sha256 <hex>           校验 64 位 SHA-256 摘要，不匹配立即 fail-closed 阻断
+  --require-checksum       强制要求存在预期校验和
+  --offline-dir <dir>      从本地离线缓存目录复制二进制 (可选读取 <asset>.sha256)
+  --install-dir <dir>      自定义安装目录 (默认 ~/.local/bin 或 %LOCALAPPDATA%\\ReasonWeave\\bin)
+  --dry-run                仅预览平台资产与目标路径，不写磁盘
   --help, -h               显示帮助信息
 
 设计原则:
@@ -326,6 +400,12 @@ switch (command) {
   case 'version':
     console.log(`baton-audit-runner CLI · v${REVIEW_GATE_VERSION} (units/review-gate)`);
     process.exit(0);
+    break;
+  case 'doctor':
+    runDoctor(isJson);
+    break;
+  case 'install-opengrep':
+    await runInstallOpenGrep(args.slice(1), isJson);
     break;
   case 'run':
   case 'check':

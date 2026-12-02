@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# 通用 OpenGrep 基线扫描（可复现 · source: ~/Documents/lab/review-gate/）
+# 通用 OpenGrep 基线扫描（可复现 · source: $(lab path review-gate)）
 #
 # 用法:
 #   bash scan.sh [out.json]
 #   RULESETS="p/default p/rust p/typescript" bash scan.sh   # 按语言栈切换
 #
 # 首次接入项目后跑一次生成基线，之后每次"有意为之接受新发现"时覆盖它。
-# 依赖: ~/.local/bin/opengrep (v1.30.2+ standalone binary)
+# 依赖: ~/.local/bin/opengrep (或 %LOCALAPPDATA%\ReasonWeave\bin\opengrep.exe; 可用 lab review-gate install-opengrep 安装)
 #
 # 三层噪音治理:
 #   1) .semgrepignore      —— 本仓根目录的目录/文件级忽略（复制模板后按项目增删）
