@@ -6,8 +6,15 @@
 
 ---
 
-## [Unreleased] - 2026-12-02 · README 瘦身与 MCP 双会话冷启动指南（未动 STUB_BODY，消费方无需重刷接入桩）
+## [Unreleased] - 2026-12-02 · 轮次演进防串单、防重复驳回、`.bak.md` 过滤与负向唤醒纠偏（未动 STUB_BODY，消费方无需重刷接入桩）
 
+- **P0-1 防跨轮次串单 (`STALE_ROUND_MISMATCH` / `STALE_ROUND_REDIRECT`)**：`resolveTicketId` 在写命令（`reject` / `receipt` / `deliver` / `forward` / `accept` / `reopen` / `cancel` / `archive`）显式传入过期 `-R<M>` 后缀时 Fail-Closed 硬拒绝并提示最新轮次；只读 `show` 自动重定向时在首行打印 `⚠️ STALE_ROUND_REDIRECT`（支持 `--strict-round` 拦截）。
+- **P0-2 禁止对已驳回未整改工单重复 `reject` (`ALREADY_REJECTED_AWAITING_REWORK`)**：移除 `cmdReject` 的 `!isAuditor` 豁免，只要 `status === 'forwarded'` 且 `rejected_at` 非空（尚未被 `baton forward` 清除），所有角色一律 Fail-Closed 拦截，防止空刷轮次。
+- **P0-3 消除 `.bak.md` 假孤儿告警**：`handoff-status.mjs` 过滤 `*.bak.md` 与 `handoff.mjs` 保持一致，`evolveTicketRoundId` 迁移 `.bak.md` 时同步更新内部 `handoff_id`。
+- **P1-4 负向回执唤醒文案纠偏**：`printWaitWakeupSummary` 对 `isPeerRejection` / `needsChange` / `isVerdictRejected` / `isVerdictBlocked` 统一走负向整改分支，严禁打印 `结论: GO` 与 `baton close`。
+- **P1-5 轮次演进归档旧回执 + `forward` 重置 `needs_change` + 最新驳回摘要**：`evolveTicketRoundId` 备份旧轮次回执至 `.handoffs/archive/rounds/` 并更新新回执顶标题；`cmdForward` 清除驳回标记时同步重置 `needs_change: false`；`handoff-status.mjs` 与 `printWaitWakeupSummary` 取最后一条（最新轮次）驳回理由。
+- **P1-6 发起方只读 `show` 零误报**：当 `readOnly === true` 且当前会话即 `origin_session` 并属于 `from_lane` 时，`bindSessionTicket` 识别为发起方只读巡检，不再输出红色 `SESSION_TICKET_LANE_MISMATCH`。
+- **回归测试**：新增 `tests/tappy-round-regression.test.mjs`（P0-1 ~ P1-6 全覆盖）。
 - **精简 [`README.md`](README.md) 顶部历史堆砌**：将原顶部数十段历史变更列表收敛为指向本 `CHANGELOG.md` 的单行指针。
 - **新增按角色冷启动 5 步速查与 MCP 双会话最短可运行示例**：明确发起方/接收方各自使用自身 `session_id`，提供 `baton_lane → baton_show → baton_receipt / gate_baton_reject → baton_check` 端到端 JSON 示例（含 macOS/Linux 与 Windows 路径写法）。
 - **同步更新 `op 参考` 子命令表**：补齐 `baton lane` / `baton wait` / `baton cancel` / `baton archive` 等现行 Baton 能力，移除已废弃的入站回执 `## 转递提示词` 旧约束，保留底部接入桩字节不变。

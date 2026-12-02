@@ -256,7 +256,8 @@ describe('Agent Baton: Audit Receipt & Nonce Lifecycle Test Suite', () => {
     assert.notEqual(newNonce, initialNonce, 'reject 必须轮转并生成新的 audit_nonce');
 
     // impl 执行 forward（如挂起监听），在尚未完成交付前，绝不可误入待 audit 处理
-    const reforwardRes = runBaton(tmpDir, `forward ${id} --no-wait`, { HANDOFF_LANE: 'impl' });
+    const idR2 = id.replace(/-R\d+$/, '-R2');
+    const reforwardRes = runBaton(tmpDir, `forward ${idR2} --no-wait`, { HANDOFF_LANE: 'impl' });
     assert.equal(reforwardRes.status, 0);
 
     const statusAfterReforward = runBaton(tmpDir, 'status --for audit');
@@ -674,14 +675,15 @@ status: draft
       '- 无',
     ].join('\n');
 
-    const receipt1 = runBaton(tmpDir, `receipt ${id} -n "${receiptBody1}" --evidence-paths "index.ts" --deliver --as impl`, { HANDOFF_LANE: '' });
+    const idR2 = `${baseId}-R2`;
+    const receipt1 = runBaton(tmpDir, `receipt ${idR2} -n "${receiptBody1}" --evidence-paths "index.ts" --deliver --as impl`, { HANDOFF_LANE: '' });
     assert.equal(receipt1.status, 0, `第1次整改交付应当成功: ${receipt1.stderr}\n${receipt1.stdout}`);
 
     rContent = fs.readFileSync(rPath2, 'utf-8');
     assert.match(rContent, /第1轮驳回：缺少真机用例/, '模板带有空标题时历史第1轮记录不能被抹除');
 
     // 3. 审计方进行第 2 轮驳回（从 -R2 演进为 -R3）：验证第2轮记录精准追加在 ## 驳回记录 小节内，且在 ## 验收证据 之前
-    const rej2 = runBaton(tmpDir, `reject ${id} -n "第2轮驳回：单元测试未覆盖边界" --as audit`);
+    const rej2 = runBaton(tmpDir, `reject ${idR2} -n "第2轮驳回：单元测试未覆盖边界" --as audit`);
     assert.equal(rej2.status, 0);
 
     const rPath3 = path.join(tmpDir, '.handoffs', 'receipts', `${baseId}-R3-resp.md`);
@@ -709,7 +711,8 @@ status: draft
       '- Result Output: 100% pass',
     ].join('\n');
 
-    const receipt2 = runBaton(tmpDir, `receipt ${id} -n "${receiptBody2}" --evidence-paths "index.ts" --deliver --as impl`, { HANDOFF_LANE: '' });
+    const idR3 = `${baseId}-R3`;
+    const receipt2 = runBaton(tmpDir, `receipt ${idR3} -n "${receiptBody2}" --evidence-paths "index.ts" --deliver --as impl`, { HANDOFF_LANE: '' });
     assert.equal(receipt2.status, 0);
 
     rContent = fs.readFileSync(rPath3, 'utf-8');
@@ -717,7 +720,7 @@ status: draft
     assert.match(rContent, /第2轮驳回：单元测试未覆盖边界/, '第2次整改必须继承第2轮驳回');
 
     // 5. 审计方进行第 3 轮驳回（从 -R3 演进为 -R4）
-    const rej3 = runBaton(tmpDir, `reject ${id} -n "第3轮驳回：发现性能退化" --as audit`);
+    const rej3 = runBaton(tmpDir, `reject ${idR3} -n "第3轮驳回：发现性能退化" --as audit`);
     assert.equal(rej3.status, 0);
 
     const rPath4 = path.join(tmpDir, '.handoffs', 'receipts', `${baseId}-R4-resp.md`);
@@ -987,10 +990,10 @@ status: draft
     // 核心断言：round 必须严格保持为 2（严禁双重计步二次 +1 变成 3）
     // 核心断言：audit_nonce 必须严格保持为驳回时签发的 nonceAfterRej1（严禁再次轮转覆盖导致与提示词错位）
     // 核心断言：rejected_by 和 rejected_at 必须被闭环清空
-    const fwd1 = runBaton(tmpDir, `forward ${idA} --no-wait`, { HANDOFF_LANE: 'impl' });
+    const idA_R2 = idA.replace(/-R\d+$/, '-R2');
+    const fwd1 = runBaton(tmpDir, `forward ${idA_R2} --no-wait`, { HANDOFF_LANE: 'impl' });
     assert.equal(fwd1.status, 0);
 
-    const idA_R2 = idA.replace(/-R\d+$/, '-R2');
     const hFilePath2 = path.join(tmpDir, '.handoffs', 'handoffs', `${idA_R2}.md`);
     const hContent1 = fs.readFileSync(hFilePath2, 'utf8');
     assert.match(hContent1, /round:\s*2/, 'forward 后 round 必须保持为 2，严禁虚增为 3');
@@ -999,7 +1002,7 @@ status: draft
     assert.match(hContent1, /rejected_at:\s*['"]?['"]?\n/, 'forward 必须清空 rejected_at');
 
     // 4. 执行方由于参数修正连续多次调用 baton forward（幂等性验证）：
-    const fwdRetry = runBaton(tmpDir, `forward ${idA} --no-wait`, { HANDOFF_LANE: 'impl' });
+    const fwdRetry = runBaton(tmpDir, `forward ${idA_R2} --no-wait`, { HANDOFF_LANE: 'impl' });
     assert.equal(fwdRetry.status, 0);
 
     const hContentRetry = fs.readFileSync(hFilePath2, 'utf8');
@@ -1008,11 +1011,11 @@ status: draft
 
     // 5. 验证此时使用 reject 签发的 Nonce (nonceAfterRej1) 交付能够完全通过
     fs.writeFileSync(path.join(tmpDir, 'fix.ts'), 'export const fixed = true;');
-    const receiptRes = runBaton(tmpDir, `receipt ${idA} -n "## 结论 (Verdict)\\n- **结论**：PASS\\n## 修复说明\\n- 修复完成" --audit-nonce "${nonceAfterRej1}" --evidence-paths "fix.ts" --deliver --as audit`, { HANDOFF_LANE: 'audit' });
+    const receiptRes = runBaton(tmpDir, `receipt ${idA_R2} -n "## 结论 (Verdict)\\n- **结论**：PASS\\n## 修复说明\\n- 修复完成" --audit-nonce "${nonceAfterRej1}" --evidence-paths "fix.ts" --deliver --as audit`, { HANDOFF_LANE: 'audit' });
     assert.equal(receiptRes.status, 0, `使用 reject 签发的 Nonce 交付必须成功: ${receiptRes.stderr}\n${receiptRes.stdout}`);
 
     // 6. 模拟第 2 次驳回 (reject #2) -> 原地演进为 -R3
-    const rej2 = runBaton(tmpDir, `reject ${idA} -n "第2轮驳回：发现性能回退" --as audit`, { HANDOFF_LANE: 'audit' });
+    const rej2 = runBaton(tmpDir, `reject ${idA_R2} -n "第2轮驳回：发现性能回退" --as audit`, { HANDOFF_LANE: 'audit' });
     assert.equal(rej2.status, 0);
 
     const showAfterRej2 = runBaton(tmpDir, `show ${idA}`);
@@ -1021,10 +1024,10 @@ status: draft
     assert.notEqual(nonceAfterRej2, nonceAfterRej1, '第2次驳回必须签发全新 Round 3 Nonce');
 
     // 7. 再次 forward：依然保持 Round 3 与当前 Nonce
-    const fwd2 = runBaton(tmpDir, `forward ${idA} --no-wait`, { HANDOFF_LANE: 'impl' });
+    const idA_R3 = idA.replace(/-R\d+$/, '-R3');
+    const fwd2 = runBaton(tmpDir, `forward ${idA_R3} --no-wait`, { HANDOFF_LANE: 'impl' });
     assert.equal(fwd2.status, 0);
 
-    const idA_R3 = idA.replace(/-R\d+$/, '-R3');
     const hFilePath3 = path.join(tmpDir, '.handoffs', 'handoffs', `${idA_R3}.md`);
     const hContent2 = fs.readFileSync(hFilePath3, 'utf8');
     assert.match(hContent2, /round:\s*3/, '第2次驳回后 forward 依然严格保持为 Round 3，严禁虚增');
@@ -1051,7 +1054,7 @@ status: draft
     assert.ok(!stAudit1.stdout.includes(`待 audit 处理（1）`) && !stAudit1.stdout.includes(`Pending for audit (1)`), '绝对不可错分至待 audit 处理待办');
 
     // 4. 执行方（或发起方）执行 baton forward（模拟整改后重转或挂起后台监听）
-    const fwdRes = runBaton(tmpDir, `forward ${idA} --no-wait`, { HANDOFF_LANE: 'impl' });
+    const fwdRes = runBaton(tmpDir, `forward ${idA_R2} --no-wait`, { HANDOFF_LANE: 'impl' });
     assert.equal(fwdRes.status, 0);
 
     // 4.1 核心断言：state-journal.jsonl 必须新增一条 op: 'forward' 记录，且具备可追溯性
@@ -1319,7 +1322,7 @@ status: draft
     assert.doesNotMatch(rejectRes.stdout, /\[驳回理由\]/);
 
     // 验证发起方 A 重新出站转递时呈现 Ticket: ...-R2 且无独立 [Task Round] 行
-    const fwdRound2 = runBaton(tmpDir, `forward ${id} --no-wait`, { BATON_AGENT_HOST: 'antigravity', BATON_LANG: 'zh' });
+    const fwdRound2 = runBaton(tmpDir, `forward ${idR2} --no-wait`, { BATON_AGENT_HOST: 'antigravity', BATON_LANG: 'zh' });
     assert.equal(fwdRound2.status, 0);
     const promptRound2 = runBaton(tmpDir, `prompt ${id}`, { BATON_LANG: 'zh' });
     assert.ok(promptRound2.stdout.includes(`Ticket: ${idR2}`), 'Round 2 必须在 Ticket 末尾携带 -R2 后缀');
@@ -1529,16 +1532,16 @@ status: draft
 
     // 3. 发起方 A 重新出站转递，计算并输出 Round 2 完整交接卡片（轮次拼接于 Ticket 末尾 -R2）
     const idR2 = id.replace(/-R\d+$/, '-R2');
-    const fwdRes = runBaton(tmpDir, `forward ${id} --no-wait`, { BATON_AGENT_HOST: 'antigravity', BATON_LANG: 'zh' });
+    const fwdRes = runBaton(tmpDir, `forward ${idR2} --no-wait`, { BATON_AGENT_HOST: 'antigravity', BATON_LANG: 'zh' });
     assert.equal(fwdRes.status, 0);
-    const promptRes = runBaton(tmpDir, `prompt ${id}`, { BATON_LANG: 'zh' });
+    const promptRes = runBaton(tmpDir, `prompt ${idR2}`, { BATON_LANG: 'zh' });
     assert.ok(promptRes.stdout.includes(`Ticket: ${idR2}`), 'Round 2 交接卡片必须将 -R2 拼接至 Ticket');
     assert.ok(!promptRes.stdout.includes('[Task Round]'), '不应再输出单独的 [Task Round] 行');
     assert.match(promptRes.stdout, /@audit Please take handoff \(impl -> audit\):/);
 
     // 4. 接收方 B (audit) 重新复审通过并交付 (GO)
-    const nonce = runBaton(tmpDir, `show ${id} --nonce`).stdout.trim();
-    const deliverRes = runBaton(tmpDir, `receipt ${id} -n "## 状态 / 结论\\n- **结论**：PASS\\n## 说明\\n已全量通过" --deliver --as audit --audit-nonce "${nonce}" --evidence-note "复审全通"`, { BATON_LANG: 'zh' });
+    const nonce = runBaton(tmpDir, `show ${idR2} --nonce`).stdout.trim();
+    const deliverRes = runBaton(tmpDir, `receipt ${idR2} -n "## 状态 / 结论\\n- **结论**：PASS\\n## 说明\\n已全量通过" --deliver --as audit --audit-nonce "${nonce}" --evidence-note "复审全通"`, { BATON_LANG: 'zh' });
     assert.equal(deliverRes.status, 0);
     // 核心断言：audit 交付输出方案 A 标准裁决行（包含请发起方查收审计回执与审计完成信息），严禁输出多行交接卡片，彻底移除“可复制”冗余标题与代码块包裹
     assert.match(deliverRes.stdout, /请 \[impl\] 查收审计回执并闭环工单/);
@@ -2035,7 +2038,7 @@ status: draft
     assert.ok(!promptR2.stdout.includes('[Task Round]'), 'prompt 输出不得再出现独立 [Task Round] 行');
 
     // 执行方在同一会话中连续操作第 2 次 reject (从 R2 -> R3)，验证 session-ticket affinity 跨越 -R2 -> -R3 不报错
-    const deliverR2 = runBaton(tmpDir, `receipt ${r1Id} -n "## 状态 / 结论\\n- **结论**：PASS\\n## 修复说明\\n- 已补齐边界校验" --deliver --auto-nonce --as audit --evidence-note "复核通过"`, {
+    const deliverR2 = runBaton(tmpDir, `receipt ${r2Id} -n "## 状态 / 结论\\n- **结论**：PASS\\n## 修复说明\\n- 已补齐边界校验" --deliver --auto-nonce --as audit --evidence-note "复核通过"`, {
       BATON_SESSION_ID: 'audit-reviewer-session-1',
     });
     assert.equal(deliverR2.status, 0, `同源会话跨越 -R2 交付不应被粘性锁误拦: ${deliverR2.stderr}`);

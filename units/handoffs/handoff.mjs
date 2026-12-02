@@ -904,21 +904,37 @@ function evolveTicketRoundId(curId, nextRound) {
     }
   }
 
-  // 2. 重命名回执文件及备份 receipts/<curId>-resp.md -> receipts/<newId>-resp.md
+  // 2. 归档旧轮次回执快照并迁移 receipts/<curId>-resp.md -> receipts/<newId>-resp.md
   const oldRFile = path.join(R_DIR, `${curId}-resp.md`);
   const newRFile = path.join(R_DIR, `${newId}-resp.md`);
   if (fs.existsSync(oldRFile) && !fs.existsSync(newRFile)) {
     try {
       const rRaw = safeReadFileWithRetry(oldRFile, 'utf8');
+      const roundArchiveDir = path.join(ROOT, 'archive', 'rounds');
+      fs.mkdirSync(roundArchiveDir, { recursive: true });
+      writeAtomic(path.join(roundArchiveDir, `${curId}-resp.md`), rRaw);
       const rFm = readFM(rRaw) || {};
-      writeFM(newRFile, { ...rFm, handoff_id: newId }, stripFM(rRaw));
+      const updatedBody = stripFM(rRaw).replace(
+        new RegExp(`^#\\s*Receipt:\\s*${curId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'm'),
+        `# Receipt: ${newId}`
+      );
+      writeFM(newRFile, { ...rFm, handoff_id: newId }, updatedBody);
       try { fs.unlinkSync(oldRFile); } catch {}
     } catch {}
   }
   const oldBak = path.join(R_DIR, `${curId}-resp.bak.md`);
   const newBak = path.join(R_DIR, `${newId}-resp.bak.md`);
   if (fs.existsSync(oldBak) && !fs.existsSync(newBak)) {
-    try { fs.renameSync(oldBak, newBak); } catch {}
+    try {
+      const bakRaw = safeReadFileWithRetry(oldBak, 'utf8');
+      const bakFm = readFM(bakRaw);
+      if (bakFm && bakFm.handoff_id) {
+        writeFM(newBak, { ...bakFm, handoff_id: newId }, stripFM(bakRaw));
+        try { fs.unlinkSync(oldBak); } catch {}
+      } else {
+        fs.renameSync(oldBak, newBak);
+      }
+    } catch {}
   }
 
   // 3. 迁移 .watch/<curId>.json -> .watch/<newId>.json
@@ -951,12 +967,16 @@ function evolveTicketRoundId(curId, nextRound) {
   return { oldId: curId, newId, evolved: true };
 }
 
-// 智能工单 ID 解析器（支持直接工单 ID、同源基础 ID/旧轮次号向最新轮次演进解析，或通过 conversation_id 反查）
-function resolveTicketId(id) {
+// 智能工单 ID 解析器（支持直接工单 ID、同源基础 ID 自动解析，以及显式旧轮次 -R<M> 拦截/告警）
+function resolveTicketId(id, opts = {}) {
   if (!id) return id;
+  const { strictRound = false, warnOnStaleRedirect = false, op = '' } = opts;
   const clean = String(id).trim().replace(/\.md$/, '').replace(/-resp$/, '');
   const direct = path.join(H_DIR, `${clean}.md`);
   if (fs.existsSync(direct)) return clean;
+
+  const hasExplicitRound = /-R\d+$/i.test(clean);
+
   // 支持通过文件名大小写不敏感、同源基础 ID (-R<N>) 或 conversation_id 双向反查工单 ID
   if (fs.existsSync(H_DIR)) {
     try {
@@ -968,7 +988,7 @@ function resolveTicketId(id) {
           return f.replace(/\.md$/, '');
         }
       }
-      // 2. 同源基础 ID 匹配（如传入裸 UUID 或旧 -R1，自动解析为当前已演进的最新轮次 -R7）
+      // 2. 同源基础 ID 匹配（如传入裸 UUID 或旧 -R1）
       const baseLower = stripRoundSuffix(clean).toLowerCase();
       const roundMatches = [];
       for (const f of files) {
@@ -979,7 +999,19 @@ function resolveTicketId(id) {
       }
       if (roundMatches.length > 0) {
         roundMatches.sort((a, b) => a.round - b.round || a.id.localeCompare(b.id));
-        return roundMatches[roundMatches.length - 1].id;
+        const latestId = roundMatches[roundMatches.length - 1].id;
+        if (hasExplicitRound && latestId.toLowerCase() !== cleanLower) {
+          if (strictRound) {
+            console.error(`❌ [STALE_ROUND_MISMATCH] 显式传入的轮次 [${clean}] 已过期，当前最新轮次为 [${latestId}]。`);
+            console.error(`   为防止跨轮次串单，写操作${op ? ` (${op})` : ''}拒绝自动重定向到最新轮次。`);
+            console.error(`   👉 请改用最新工单编号重试: ${latestId}`);
+            process.exit(1);
+          }
+          if (warnOnStaleRedirect) {
+            console.log(`⚠️ STALE_ROUND_REDIRECT: 请求的旧轮次 [${clean}] 已演进为最新轮次 [${latestId}]，以下展示最新轮次内容（传 --strict-round 可拦截）。`);
+          }
+        }
+        return latestId;
       }
       // 3. 查 frontmatter 中的 conversation_id
       const matches = [];
@@ -1648,6 +1680,10 @@ function bindSessionTicket(ticketId, round = 1, force = false, ticketStatus = ''
     const bindOrigin = getOriginSession(bindFm);
     const isOriginSession = Boolean(curSession && bindOrigin && curSession === bindOrigin);
     if (bindSessionLane && bindTargetLane && bindSessionLane !== bindTargetLane && bindFromLanes.includes(bindSessionLane)) {
+      // P1-6: 发起方会话 (origin_session + from_lane) 执行只读 baton show 巡检时，不输出红色 SESSION_TICKET_LANE_MISMATCH
+      if (readOnly && isOriginSession) {
+        return;
+      }
       const isZh = detectLang() === 'zh';
       console.error(`\n❌ 会话-工单角色不一致拦截 (SESSION_TICKET_LANE_MISMATCH):`);
       console.error(isZh
@@ -2446,7 +2482,7 @@ function cmdAccept(args) {
       : '验收门禁：闭环必须留验收证据（核实依赖方改动 + 本仓适配 + 验证结论），无结论不允许闭环。');
     process.exit(2);
   }
-  const id = resolveTicketId(rawId);
+  const id = resolveTicketId(rawId, { strictRound: true, op: 'accept' });
   const file = path.join(H_DIR, `${id}.md`);
   if (!fs.existsSync(file)) { console.error('找不到交接: ' + file); process.exit(1); }
   assertStatusFresh('accept');
@@ -2681,7 +2717,7 @@ function cmdReject(args) {
     console.error('驳回门禁：审计不通过必须写清驳回理由（缺什么 / 差在哪），无理由不允许退回。');
     process.exit(2);
   }
-  const id = resolveTicketId(rawId);
+  const id = resolveTicketId(rawId, { strictRound: true, op: 'reject' });
   const file = path.join(H_DIR, `${id}.md`);
   if (!fs.existsSync(file)) { console.error('找不到交接: ' + file); process.exit(1); }
   assertStatusFresh('reject');
@@ -2750,9 +2786,9 @@ function cmdReject(args) {
       console.error(`❌ 交接 ${id} 已处于终态 (${st})，不可驳回。`);
       process.exit(1);
     }
-    if (st === 'forwarded' && !isAuditor && hFm?.rejected_by === cur) {
-      console.log(`↩️ ${id} 已由我方驳回退回（待执行方继续改），跳过。`);
-      return;
+    if (st === 'forwarded' && hFm?.rejected_at) {
+      console.error(`❌ [ALREADY_REJECTED_AWAITING_REWORK] 工单 ${id} 已于 ${hFm.rejected_at} 被 (${hFm.rejected_by || '审查方'}) 驳回，正在等待发起方整改并重新 baton forward 派发，禁止重复驳回空刷轮次。`);
+      process.exit(1);
     }
 
     // P0-a（信息面）：reject 前把回执内容门禁发现的问题打出来，辅助审计判定（不阻断——reject 本身即纠正动作）
@@ -2902,7 +2938,7 @@ function cmdReopen(args) {
     console.error('重开门禁：误闭环重开必须写清重开理由（为何追回 / 发现了什么遗漏），无理由不允许重开。');
     process.exit(2);
   }
-  const id = resolveTicketId(rawId);
+  const id = resolveTicketId(rawId, { strictRound: true, op: 'reopen' });
   const file = path.join(H_DIR, `${id}.md`);
   if (!fs.existsSync(file)) { console.error('找不到交接: ' + file); process.exit(1); }
   assertStatusFresh('reopen');
@@ -3018,7 +3054,7 @@ function cmdCancel(args) {
     console.error('作废门禁：必须写明作废/取代理由（例如需求变更、任务已拆分至新单），无理由不允许作废。');
     process.exit(2);
   }
-  const id = resolveTicketId(rawId);
+  const id = resolveTicketId(rawId, { strictRound: true, op: 'cancel' });
   const file = path.join(H_DIR, `${id}.md`);
   if (!fs.existsSync(file)) {
     const archived = findArchivedTicket(id);
@@ -3131,7 +3167,7 @@ function cmdArchive(args) {
   const targets = [];
   if (rawIds.length > 0) {
     for (const rawId of rawIds) {
-      const id = resolveTicketId(rawId);
+      const id = resolveTicketId(rawId, { strictRound: true, op: 'archive' });
       const hFile = path.join(H_DIR, `${id}.md`);
       if (!fs.existsSync(hFile)) {
         const archived = findArchivedTicket(id);
@@ -3397,7 +3433,7 @@ function cmdReceipt(args) {
   for (let i = 0; i < args.length; i++) if (valFlags.includes(args[i])) valueIdx.add(i + 1);
   const rawId = args.find((a, i) => !a.startsWith('-') && !valueIdx.has(i));
   if (!rawId) { console.error('用法: handoff receipt <id> [-n "<回执正文>"] [--deliver|--draft] [--as <lane>] [--needs-change] [--no-needs-change] [--audit-nonce "<nonce>"] [--evidence-paths "a,b"] [--evidence-commits "sha"] [--evidence-repo key] [--evidence-note "..."]'); process.exit(2); }
-  const id = resolveTicketId(rawId);
+  const id = resolveTicketId(rawId, { strictRound: true, op: 'receipt' });
   const hFile = path.join(H_DIR, `${id}.md`);
   if (!fs.existsSync(hFile)) { console.error('找不到交接: ' + hFile); process.exit(1); }
   assertStatusFresh('receipt');
@@ -3658,7 +3694,7 @@ function cmdDeliver(args) {
     console.error('交付语义：由执行方在自检全过、会话收尾时显式提交终态交付，烙印 delivered_at 并通知发起方验收。');
     process.exit(2);
   }
-  const id = resolveTicketId(rawId);
+  const id = resolveTicketId(rawId, { strictRound: true, op: 'deliver' });
   const hFile = path.join(H_DIR, `${id}.md`);
   if (!fs.existsSync(hFile)) { console.error('找不到交接: ' + hFile); process.exit(1); }
   assertStatusFresh('deliver');
@@ -4024,7 +4060,7 @@ async function cmdForward(args) {
     console.error('用法: baton forward <id1> [id2 ...] [--wait] [--async] [--daemon] [--blind]');
     process.exit(2);
   }
-  const ids = rawIds.map(resolveTicketId);
+  const ids = rawIds.map(rid => resolveTicketId(rid, { strictRound: true, op: 'forward' }));
 
   const isZh = detectLang() === 'zh';
 
@@ -4125,6 +4161,9 @@ async function cmdForward(args) {
       if (fm?.rejected_by || fm?.rejected_at) {
         forwardUpdates.rejected_by = '';
         forwardUpdates.rejected_at = '';
+      }
+      if (fm?.needs_change || fm?.needs_iggle_change) {
+        forwardUpdates.needs_change = false;
       }
       const roundFlag = flagValue(args, '--round');
       if (roundFlag && Number(roundFlag) > 0) {
@@ -4270,7 +4309,7 @@ function cmdNonce(args) {
     console.error('查看或重签工单的 Audit Nonce 防伪挑战令牌。');
     process.exit(2);
   }
-  const id = resolveTicketId(rawId);
+  const id = resolveTicketId(rawId, { strictRound: isReissue, op: 'nonce' });
   const file = path.join(H_DIR, `${id}.md`);
   if (!fs.existsSync(file)) {
     console.error('找不到交接: ' + file);
@@ -4306,7 +4345,11 @@ function cmdShow(args) {
   const [rawId] = args.filter(a => !a.startsWith('-'));
   if (!rawId) { console.error('用法: handoff show <id> [--nonce]'); process.exit(2); }
   const isResp = rawId.endsWith('-resp');
-  let id = resolveTicketId(rawId);
+  let id = resolveTicketId(rawId, {
+    strictRound: args.includes('--strict-round'),
+    warnOnStaleRedirect: !args.includes('--strict-round') && !args.includes('--json') && !args.includes('--nonce'),
+    op: 'show',
+  });
   let hFile = isResp ? path.join(R_DIR, `${id}-resp.md`) : path.join(H_DIR, `${id}.md`);
   let archivedHit = null;
   if (!fs.existsSync(hFile)) {
@@ -5375,7 +5418,7 @@ function writeLatestPrompt(promptText, title, ticketId) {
 function cmdPrompt(args) {
   const [rawId] = args.filter(a => !a.startsWith('--'));
   if (!rawId) { console.error('用法: handoff prompt <id>'); process.exit(2); }
-  const id = resolveTicketId(rawId);
+  const id = resolveTicketId(rawId, { warnOnStaleRedirect: true, op: 'prompt' });
   const hFile = path.join(H_DIR, `${id}.md`);
   if (!fs.existsSync(hFile)) { console.error('找不到交接: ' + hFile); process.exit(1); }
   const content = fs.readFileSync(hFile, 'utf8');
@@ -6385,32 +6428,37 @@ function printWaitWakeupSummary(id, hFile, rFile, hFm) {
   const needsChange = Boolean(hFm?.needs_change || hFm?.needs_iggle_change || rFm?.needs_change || rFm?.needs_iggle_change);
 
   const isPeerRejection = isTicketPeerRejected(hFm, rFm);
+  const isNegativeVerdict = Boolean(conclusion && (isVerdictRejected(conclusion) || isVerdictBlocked(conclusion)));
 
-  if (isPeerRejection) {
+  if (isPeerRejection || needsChange || isNegativeVerdict) {
     console.log(`\n==================================================`);
-    console.log(`⚠️ [工单被驳回退回] 对端已驳回工单: ${id}`);
+    console.log(isPeerRejection
+      ? `⚠️ [工单被驳回退回] 对端已驳回工单: ${id}`
+      : `⚠️ [回执未通过 / 需整改唤醒] 交接回执存在阻塞或未通过项: ${id}`);
     console.log(`- 交接文档: ${displayH}`);
     console.log(`- 回执文件: ${displayR}`);
     if (MODE === 'intra-repo') {
-      const rejLane = hFm?.rejected_by || (hFm?.to_lane === 'audit' ? 'audit' : (rFm.from_lane || hFm?.to_lane || 'audit'));
+      const rejLane = hFm?.rejected_by || rFm.from_lane || hFm?.to_lane || 'audit';
       const fromRole = resolveLaneRole(rejLane) || '审核方';
-      console.log(`- 驳回方: 【${fromRole}】(lane: ${rejLane})`);
-    } else {
-      console.log(`- 驳回方: ${hFm?.rejected_by}`);
+      console.log(`- 审核/反馈方: 【${fromRole}】(lane: ${rejLane})`);
+    } else if (hFm?.rejected_by || rFm.authorLabel) {
+      console.log(`- 审核/反馈方: ${hFm?.rejected_by || rFm.authorLabel}`);
     }
     if (hFm?.rejected_at) {
       console.log(`- 驳回时间: ${hFm?.rejected_at}`);
     }
-    const rejM = rText.match(/理由[：:]\s*([^\n]+)/);
-    if (rejM) console.log(`- 驳回理由: ${rejM[1].trim()}`);
+    const rejMatches = [...rText.matchAll(/理由[：:]\s*([^\n]+)/g)];
+    if (rejMatches.length > 0) {
+      console.log(`- 最新驳回理由: ${rejMatches[rejMatches.length - 1][1].trim()}`);
+    }
     if (conclusion) console.log(`- 结论摘要: ${conclusion}`);
-    console.log(`- 需后续改动: ⚠️ 是 (needs_change=true)`);
+    console.log(`- 需后续改动: ⚠️ 是 (needs_change=${needsChange || isNegativeVerdict})`);
     console.log(`==================================================`);
     console.log(`👉 下一步（发起方整改职责）：`);
-    console.log(`1. 查看回执中的驳回理由与证据分析（baton show ${id}）。`);
-    console.log(`2. 按审查意见修复实现代码与测试。`);
-    console.log(`3. 重新送审: baton forward ${id} --wait\n`);
-    notifyInterrupt('yellow', 'Baton 工单被驳回待整改', `工单 ${id} 已被对端驳回退回，请发起方整改！`);
+    console.log(`1. 查看回执中的未通过/驳回理由与证据分析（baton show ${id}）。`);
+    console.log(`2. 按审查意见修复实现代码与测试（若尚未正式驳回，可先核实或执行 baton reject ${id} -n "..."）。`);
+    console.log(`3. 整改完成后重新送审: baton forward ${id} --wait\n`);
+    notifyInterrupt('yellow', 'Baton 工单未通过待整改', `工单 ${id} 回执未通过或已被驳回退回，请发起方整改！`);
     return;
   }
 
@@ -6513,7 +6561,7 @@ async function cmdWait(args) {
     console.error('      baton wait ID-1 ID-2 --all      # 全部任务全量交付后统一平息唤醒 (Join, 默认)');
     process.exit(2);
   }
-  const ids = rawIds.map(resolveTicketId);
+  const ids = rawIds.map(rid => resolveTicketId(rid));
 
   const isDaemon = args.includes('--daemon') || args.includes('-d');
   if (isDaemon && !process.env.BATON_DAEMON) {

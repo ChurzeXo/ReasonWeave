@@ -190,13 +190,13 @@ describe('Baton ADR-0019: 声明式 Role-Action 权能矩阵与会话-工单互�
     assert.match(showRes.stdout, /Round 2/i);
 
     // 4. 执行方同一会话继续承接 Round 2：提交 Round 2 回执并交付
-    const r2Deliver = runBaton(tmpDir, `receipt ${id} -n "## 状态 / 结论\n- **结论**：PASS\n\n第2轮整改完成" --evidence-note "r2 edge tests pass" --deliver --as impl`, {
+    const evolvedId = `${id.replace(/-R\d+$/i, '')}-R2`;
+    const r2Deliver = runBaton(tmpDir, `receipt ${evolvedId} -n "## 状态 / 结论\n- **结论**：PASS\n\n第2轮整改完成" --evidence-note "r2 edge tests pass" --deliver --as impl`, {
       BATON_SESSION_ID: execSession
     });
     assert.equal(r2Deliver.status, 0);
 
     // 5. 校验回执已演进至 -R2-resp.md 并固化了驳回与整改记录
-    const evolvedId = `${id.replace(/-R\d+$/i, '')}-R2`;
     const rPath = path.join(tmpDir, '.handoffs', 'receipts', `${evolvedId}-resp.md`);
     const rContent = fs.readFileSync(rPath, 'utf8');
     assert.match(rContent, /第2轮整改完成/);

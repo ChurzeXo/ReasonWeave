@@ -91,8 +91,8 @@ describe('Dual-session model (P1 · origin_session / assignee_session)', () => {
     const shown = runBaton(tmpDir, `show ${id}`, sEnv);
     assert.equal(shown.status, 0, 'show 必须只读放行');
     const text = shown.stderr + shown.stdout;
-    assert.match(text, /SESSION_TICKET_LANE_MISMATCH/);
-    assert.match(text, /origin_session\/conversation_id/);
+    assert.doesNotMatch(text, /SESSION_TICKET_LANE_MISMATCH/, '发起方只读 show 不得报红色 SESSION_TICKET_LANE_MISMATCH');
+    assert.match(text, /RECEIVER_LANE_MISMATCH/);
     // 核心：工单没有被绑进发起方会话的粘性锁
     assert.equal(sessionData(tmpDir, initiator).bound_ticket || '', '', '发起方会话不得绑定交给 audit 的工单');
   });

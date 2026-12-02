@@ -253,7 +253,7 @@ function listMd(dir) {
 }
 
 const hFiles = listMd(H_DIR);
-const rFiles = listMd(R_DIR);
+const rFiles = listMd(R_DIR).filter(f => !f.endsWith('.bak.md'));
 const hFmMap = new Map();
 const rFmMap = new Map();
 
@@ -535,8 +535,8 @@ function getRejectionSummary(r) {
   if (fs.existsSync(rFile)) {
     try {
       const raw = fs.readFileSync(rFile, 'utf8');
-      const m = raw.match(/理由[：:]\s*([^\n]+)/);
-      if (m) return m[1].trim();
+      const matches = [...raw.matchAll(/理由[：:]\s*([^\n]+)/g)];
+      if (matches.length > 0) return matches[matches.length - 1][1].trim();
     } catch {}
   }
   const events = journalEventsMap.get(r.id);
