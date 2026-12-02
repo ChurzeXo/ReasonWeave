@@ -34,5 +34,5 @@ export function readToolkitVersion(fallbackDir) {
     } catch {}
   }
 
-  return '2.0.0';
+  throw new Error('[reasonweave] Unable to resolve toolkit version: neither package.json nor VERSION.md is readable. Refusing to fall back to a stale hardcoded version.');
 }

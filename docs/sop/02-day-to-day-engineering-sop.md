@@ -39,12 +39,13 @@ baton forward <TICKET-ID> --wait
 ## 阶段二：接单与实测执行（接收方 Worker / Implementer）
 
 ### 1. 接单与会话身份锁 (Inbound & Lane Lock)
-接收端 Agent 收到提示词后，冷启动第一条命令必须为：
+接收端 Agent 收到提示词后，冷启动第一条命令必须为（**优先 MCP `baton_status` / `baton_lane`，显式传 `cwd` 与接收方自有 `session_id`；无 MCP 时 CLI 兜底**）：
 ```bash
 baton status --for <本方角色>
 # 并将当前会话锁定为本方角色 (如 impl)
 baton lane impl
 ```
+- **MCP 等价路径**：`baton_status(cwd=<本仓路径>, session_id=<自有会话ID>)` → `baton_lane(lane="impl", session_id=<自有会话ID>)`；**严禁复用 Ticket ID / `origin_session` 作 `session_id`**。
 - **判定标准**：成功检出待办工单，且会话身份锁生效。
 
 ### 2. 调度微观工程技能库 (Micro-Skills Execution)

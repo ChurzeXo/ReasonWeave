@@ -27,7 +27,9 @@ baton forward <TICKET-ID> --blind --wait
 - **角色锚定 (D2)**：出站提示词卡片自动注入：
   ```text
   [角色锚定] 本会话即为独立审计沙箱，请直接作为审计执行员进行独立测试与核验（切勿触发派单逻辑）
+  Session: 使用你自己的会话 ID（MCP 传 session_id / CLI 用 BATON_SESSION_ID）；工单基础 ID 仅关联发起方 origin_session，严禁复用 Ticket ID 作 session_id。
   [接单指令] baton lane audit
+  MCP: baton_lane(lane="audit", session_id=<自有会话ID>)
   ```
   彻底阻断接收端 Agent（如 ChatGPT）误召回派单技能造成的死锁。
 
@@ -36,11 +38,12 @@ baton forward <TICKET-ID> --blind --wait
 ## 阶段二：独立审计沙箱实测（审计方 Auditor）
 
 ### 1. 接单与身份加锁 (Audit Identity Lock)
-审计端 Agent 读取提示词后，冷启动执行：
+审计端 Agent 读取提示词后，冷启动执行（**优先 MCP `baton_lane` / `baton_status` 并显式传本方自有 `session_id`；无 MCP 时 CLI 兜底**）：
 ```bash
 baton lane audit
 baton status --for audit
 ```
+- **MCP 等价路径**：`MCP: baton_lane(lane="audit", session_id=<自有会话ID>)` → `baton_status(cwd=<本仓路径>, session_id=<自有会话ID>)`；**严禁复用 Ticket ID / `origin_session` 作 `session_id`**。
 - **令牌自动探测**：输出将安全展示系统签发的有效 Audit Nonce。
 
 ### 2. 独立重跑测试套件 (Clean Runner)
@@ -75,6 +78,6 @@ baton-audit-runner run <TICKET-ID> --cmd "npm test"
 
 | 异常现象 | 触发原因 | 标准自愈与破局动作 |
 |---|---|---|
-| 接收方 Agent 误将自己当成派发官拒绝接单 | 接收端召回了全局派单技能 | 在出站提示词中强化 `[角色锚定]`，在接收端强制执行 `baton lane audit` |
+| 接收方 Agent 误将自己当成派发官拒绝接单 | 接收端召回了全局派单技能 | 在出站提示词中强化 `[角色锚定]` 与 `Session:` 自有会话 ID 隔离行，在接收端强制执行 `baton lane audit`（MCP: `baton_lane(lane="audit", session_id=<自有会话ID>)`；严禁复用 Ticket ID 作 session_id） |
 | `cmdReceipt` 报 Nonce 不匹配 | 工单经历过驳回整改，Nonce 发生轮转 | 运行 `baton show <ID> --nonce` 提取最新令牌，或使用 `--auto-nonce` 自动对齐 |
 | 审计端遭遇环境限制（如 socket 权限） | 容器沙箱缺少内核特权 | 运行 `baton reject <ID> -n "宿主环境权限限制阻断测试" --by audit` 退回发起方 |

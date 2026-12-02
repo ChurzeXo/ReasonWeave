@@ -6,12 +6,23 @@
 
 ---
 
-> **v2.1.4 补丁（2026-12-02 · 补齐 P0/P1 在常驻接入桩层的同类残留 · 已动 STUB_BODY，消费方需重刷接入桩）**：
+## [2.1.5] - 2026-12-02 · 全仓多维度体检后的系统性加固 · 已动 STUB_BODY，消费方需重刷接入桩
+
+> **背景**：v2.1.4 发布后对全仓做多维度复查，发现「功能代码全绿但门禁假绿 + 文档/派单卡一致性残留」。本版一次性根治，重点是把「全绿」变回可信。
+
+> 1. **发布门禁假绿根治**：① `baton link --check` / `baton check` / `baton install` 从「只扫 cwd 根」改为共用 `discoverStubCarriers()` 有界递归发现，`units/handoffs/{AGENTS,CLAUDE,README}.md` 三份随包发布的旧桩（`1363bd6e`）不再被漏检；② `lab doctor` 新增 `[Lockstep 版本一致性]` 真比对（10 个 Unit VERSION.md vs package.json），CLI 执行失败不再反报 `✅ 就绪`，任一不一致 exit 1；③ `.github/workflows/publish-package.yml` 在 publish 前插入 `npm pack --dry-run` / `baton link --check` / `lab doctor` 三道硬门禁；④ `bin/version.mjs` 去掉 `return '2.0.0'` 静默降级，改为显式抛错。
+> 2. **事故同类残留补齐**：跨仓 `cmdPrompt` 派单卡补 `Session:` 隔离行与 `MCP-first: baton_lane(...)` 行（仓内分支 v2.1.2 已修，跨仓分支此前漏改）；STUB 中文「全局唯一统一」旧语义残影改为「仅关联发起方会话」；根四文档 / CONSUMER-PROMPTS / AGENT-GUIDE / 3 份 SOP / `.handoffs/README.md` 全面对齐双会话模型与 MCP 优先策略；工具数 21/18 残留统一为 22。
+> 3. **核心逻辑边界加固**：① `resolveExecutionLane` 新增「无 lane 锁 + `--as <to_lane>` + 当前会话即 `origin_session`」硬锚，堵住实测确认的单会话伪装交付绕过（保留原有 `禁止发起方 (x) 伪装为目标方 (y) 交付` 文案与既有断言）；② `claimAssigneeSession` 从硬门禁之前移至之后，失败回执不再永久占用 `assignee_session`；③ `cmdReopen` 清空 `assignee_session` / `assignee_lane`（与 reject 对齐）；④ `cmdShow` 通过 `bindSessionTicket(..., readOnly=true)` 成为真正只读（含 `--json`）；⑤ 跨仓 `show --json` 白名单补双会话字段、跨仓 `check --fix` 补 `origin_session` 回填；⑥ `check --fix` 的 `conversation_id` 改为从工单 ID 反推归属并与 `origin_session`/当前会话核对，不再用「执行 check 的当前会话」兜底固化错误归属；⑦ `cmdAccept` / `assertSessionAffinity` 统一用 `getOriginSession()`，前缀匹配收紧为严格相等（保留 `-R<N>` 同族兼容），消除 `sess-a`/`sess-ab` 互认；⑧ `withTicketLock` 超时由 fail-open 改 fail-closed，并支持同进程可重入（receipt → cmdDeliver 嵌套），`process.on('exit')` 兜底清理残留锁目录。
+> 4. **MCP 参数校验**：`baton_lane` 的 `session_id` 改为必填（`minLength:1` + `pattern:^\S` + handler 空值显式 `InvalidParams`），`lane` 加 `enum: [impl, audit, arch]`，`lane` + `clear` 冲突给出歧义提示；`rw-mcp inspect` 补齐每工具 `inputSchema` / `annotations` 输出，兑现文档承诺。
+> 5. **回归**：新增 `tests/v215-hardening.test.mjs` 7 用例（无 lane 绕过拦截 / 正常接单无误伤 / show 只读 / 失败回执不认领 / reopen 释放 / 前缀收紧 / 嵌套锁不死锁）；`npm test` 全量绿灯；`baton link --check` 在修复前能正确报出三份旧桩漂移（RC=1），修复后全绿。
+> 6. **Lockstep 同步**：package.json + 10 个 Unit VERSION.md + 主文档版本镜像 2.1.4→2.1.5。STUB SHA 变更（`de1803a8` → `347996c6`），已重刷仓内 + 全局载体，并同步全部下游消费方。
+
+## [2.1.4] - 2026-12-02 · 补齐 P0/P1 在常驻接入桩层的同类残留 · 已动 STUB_BODY，消费方需重刷接入桩
 > 1. **接入桩 MCP 工具清单补 `baton_lane`**：P0 已在 MCP Server 注册 `baton_lane` 工具（`task-bridge.mjs`），但 STUB 双语模板的「MCP 双桥优先策略」工具列举仍漏列该工具——接单方读到的常驻指南会误以为切身份只能走 CLI，正是本次事故的认知缺口。中英双语清单均在 `baton_new` 后补入 `baton_lane`，并在能力描述中加「锁定会话身份（接单第一步）」/「receivers must use their own session ID」。
 > 2. **消除「工单基础 ID 即为会话 ID」矛盾措辞**：该句与 P1 双会话解耦（工单基础 ID 仅关联 `origin_session`，不参与接单方身份判定）直接冲突，会继续诱导接单方复用 Ticket ID 作 session_id。中英双语改为「工单基础 ID 关联发起方会话（即 origin_session），接收方须用自身会话 ID」。
 > 3. **Lockstep 同步**：package.json + 10 个 Unit VERSION.md + INSTALL/使用说明/README/CONSUMER-PROMPTS 版本镜像 2.1.3→2.1.4。STUB SHA 变更，已重刷仓内 + 全局载体。
 
-> **v2.1.3 补丁（2026-12-01 · P1 双会话模型根治「impl 身份随工单 ID 继承」· 未动 STUB_BODY，消费方无需重刷接入桩）**：
+## [2.1.3] - 2026-12-01 · P1 双会话模型根治「impl 身份随工单 ID 继承」· 未动 STUB_BODY，消费方无需重刷接入桩
 > 1. **工单新增 `origin_session` / `assignee_session` 字段**：建单时固化 `origin_session`（发起方会话，语义独立于工单基础 ID），`assignee_session` 留空；`forward` 对存量工单幂等补齐 `origin_session`，`check --fix` 从 `conversation_id` 回填；`cmdReject` 轮次演进时清空 `assignee_session` 供新接单方重认。`conversation_id` 语义与工单 ID 体系完全不变，历史工单 `getOriginSession()` fallback 到 `conversation_id`，行为零漂移。
 > 2. **接单方认领执行会话**：`claimAssigneeSession` 在 receipt/deliver 写入 `assignee_session` + `assignee_lane` 并记流水；发起方会话永不认领，已被其他会话认领则不覆盖。`show` 字段白名单与 `assertSessionAffinity` 统一切到 `getOriginSession()`。
 > 3. **绑定侧角色一致性硬校验（SESSION_TICKET_LANE_MISMATCH）**：`bindSessionTicket` 在绑定前比对「会话 lane vs 工单 to_lane」，若会话已锁为发起方 lane 而工单派给其他 lane，拒绝写入粘性锁并打印可操作指引（含误用 `origin_session/conversation_id` 的专属诊断）。`--force-ticket` 为显式人工切单保留放行。这补上了事故链条的最后一环——此前 P0 只在 show/receipt 侧提示与拦截，绑定动作仍会把错误身份固化成粘性锁。
@@ -19,7 +30,7 @@
 
 ---
 
-> **v2.1.2 补丁（2026-12-01 · 根治 audit 接单方误用 `conversation_id` 作 session_id 导致回执被身份门禁硬拦 · 已动 STUB_BODY，消费方需重刷接入桩）**：
+## [2.1.2] - 2026-12-01 · 根治 audit 接单方误用 `conversation_id` 作 session_id 导致回执被身份门禁硬拦 · 已动 STUB_BODY，消费方需重刷接入桩
 > 1. **派单卡片显式隔离会话 ID 与工单 ID**：`cmdPrompt` 生成的提示卡片新增 `Session: Use YOUR OWN agent session ID ... NEVER reuse the Ticket ID above` 独立行，并追加 `MCP-first: baton_lane(...) then baton_show`（保留原 `Action: baton lane <to_lane> && baton show <id>` 行精确不变，兼容既有断言）；中英 STUB 模板同步，已跑 `baton install --project/--global` 幂等刷新全载体。
 > 2. **接单身份预检（read-only 提示，不阻断 show）**：`cmdShow` 在 banner 后检测 `会话有效 lane ≠ 工单 to_lane` 且会话身份属于 `from_lane` 时打印 `RECEIVER_LANE_MISMATCH` 对照表，直接给出 `baton lane <to_lane>` / `baton_lane` 修复路径，把冲突暴露在接单第一步而非 receipt 阶段。
 > 3. **门禁文案可操作化**：`CROSS_LANE_IMPERSONATION_BLOCKED` 在检测到 `当前会话 ID == 工单 conversation_id` 时追加"你正在使用发起方会话"诊断与独立会话修复步骤；保留原有"禁止发起方伪装"硬锚文案不变，兼容既有测试。

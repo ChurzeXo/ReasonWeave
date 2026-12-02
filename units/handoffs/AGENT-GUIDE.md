@@ -80,10 +80,13 @@ CLI 已有 60 分钟新鲜度门禁（receipt/deliver/accept 时拦）和 check 
    [角色锚定] <若为审计工单(to_lane=audit)自动附带：本会话即为独立审计沙箱，请直接作为审计执行员进行独立测试与核验（切勿触发派单逻辑）>
    [任务主题] <主题>
    [任务轮次] Round <round>（第 <round> 轮复审）
-   [工单编号] [<conversation_id>]
+   [工单编号] [<工单基础 ID>-R<round>]
    [工单路径] <交接路径>
+   Session: 使用你自己的会话 ID（MCP 传 session_id / CLI 用 BATON_SESSION_ID）；工单基础 ID 仅关联发起方 origin_session，严禁复用上方 Ticket ID 作 session_id，否则会触发身份锁冲突。
    [接单指令] baton lane <to_lane>
+   MCP-first: baton_lane(lane="<to_lane>", session_id=<自有会话ID>) 再 baton_show(ticket_id="<工单基础 ID>-R<round>", session_id=<自有会话ID>)
    ```
+   > **MCP 优先路径（双会话模型）**：已挂载 `reasonweave` MCP 时，查单 / 锁定会话身份 / 读单一律优先调用 `baton_status` / `baton_lane` / `baton_show`，并显式传入 `cwd` 与接收方自有 `session_id`（严禁传 Ticket ID 或 `origin_session`）；无 MCP 时才用 `baton <op>` CLI 兜底。
 
 ## 宿主后台任务与监听续办协议（Host Task & Autonomous Resumption Protocol · v2.42.0 强制）
 

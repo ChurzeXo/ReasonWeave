@@ -97,6 +97,8 @@ async function main() {
     console.log(`\n🔍 ReasonWeave MCP Server (v${version}) 已注册工具:\n`);
     for (const [name, tool] of server.tools.entries()) {
       console.log(`  • ${name}: ${tool.description}`);
+      console.log(`      inputSchema: ${JSON.stringify(tool.inputSchema ?? { type: 'object', properties: {} })}`);
+      console.log(`      annotations: ${JSON.stringify(tool.annotations ?? null)}`);
     }
     console.log(`\n  已注册能力: Tools (${server.tools.size} 项), Tasks (原生支持), Skills (${server.skills.size} 项), Elicitation (协议确认门禁)\n`);
     if (server.skills.size > 0) {

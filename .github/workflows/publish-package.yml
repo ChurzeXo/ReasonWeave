@@ -29,6 +29,15 @@ jobs:
       - name: Run Test Suite
         run: npm test
 
+      - name: Verify package contents
+        run: npm pack --dry-run
+
+      - name: Verify stub carriers
+        run: node units/handoffs/handoff.mjs link --check
+
+      - name: Verify Lockstep version consistency
+        run: node bin/lab.mjs doctor
+
       - name: Publish to npm
         run: npm publish --access public
         env:

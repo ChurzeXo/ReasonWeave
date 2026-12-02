@@ -525,15 +525,27 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
     '锁定或查看当前会话的 Baton 身份（接单第一步；接收方 MUST 用工单目标 lane 锁定，如 audit）。派单提示中的 Action: baton lane <lane> 在 MCP 侧通过本工具执行。',
     {
       type: 'object',
+      required: ['session_id'],
       properties: {
         cwd: CWD_PROP,
-        session_id: SESSION_PROP,
-        lane: { type: 'string', description: '要锁定的身份 (如 impl / audit / arch)；不传则查看当前会话身份状态' },
+        session_id: {
+          type: 'string',
+          description: '当前 Agent 自身的会话 ID (必填，用于会话身份锁隔离；切勿复用工单 ID)',
+          minLength: 1,
+          pattern: '^\\S',
+        },
+        lane: { type: 'string', enum: ['impl', 'audit', 'arch'], description: '要锁定的身份 (如 impl / audit / arch)；不传则查看当前会话身份状态' },
         clear: { type: 'boolean', description: '清除当前会话身份锁 (--clear)' },
         json: { type: 'boolean', description: '以 JSON 结构化输出当前身份状态 (--json)' },
       },
     },
     async (args) => {
+      if (typeof args.session_id !== 'string' || !args.session_id.trim()) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: 'InvalidParams: baton_lane requires a non-empty session_id (your own agent session ID; never reuse the ticket ID).' }],
+        };
+      }
       const cwd = resolveBridgeCwd(args, bridgeOptions);
       const cliArgs = ['lane'];
       if (args.clear) cliArgs.push('--clear');
@@ -541,8 +553,11 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
       if (args.json) cliArgs.push('--json');
 
       const res = runBatonCli(cliArgs, { cwd, env: buildBatonEnv(args) });
+      const text = args.clear && args.lane
+        ? `⚠️ lane ignored because clear=true\n${res.stdout}`
+        : res.stdout;
       return {
-        content: [{ type: 'text', text: res.stdout }],
+        content: [{ type: 'text', text }],
         isError: res.exitCode !== 0,
       };
     },

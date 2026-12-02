@@ -1088,9 +1088,26 @@ function writeAtomic(file, content) {
   }
 }
 
+/** 同进程已持有的工单锁（支持 receipt → cmdDeliver 嵌套重入，避免自锁死） */
+const HELD_TICKET_LOCKS = new Set();
+
+// v2.1.5：CLI 的错误路径大量使用 process.exit(1)，它会绕过 withTicketLock 的 finally，
+// 残留 .locks/<id>.lock 目录；在 fail-closed 语义下会让该工单的所有后续写操作死锁。
+// 注册 exit 钩子兜底清理本进程持有的锁（'exit' 事件仍会触发，同步 fs 操作安全）。
+process.on('exit', () => {
+  if (!HELD_TICKET_LOCKS.size) return;
+  for (const lockId of HELD_TICKET_LOCKS) {
+    try { fs.rmdirSync(path.join(ROOT, '.locks', `${lockId}.lock`)); } catch {}
+  }
+  HELD_TICKET_LOCKS.clear();
+});
+
 /** 工单级原子文件锁，防止并发读改写导致状态覆盖撕裂 */
 function withTicketLock(id, fn) {
   if (!id) return fn();
+  // v2.1.5：同进程嵌套调用（receipt 的 shouldDeliver 分支会同步调用 cmdDeliver）
+  // 直接复入执行，不再尝试二次 mkdir 抢锁（否则 fail-closed 会自锁死）。
+  if (HELD_TICKET_LOCKS.has(id)) return fn();
   const locksDir = path.join(ROOT, '.locks');
   try { if (!fs.existsSync(locksDir)) fs.mkdirSync(locksDir, { recursive: true }); } catch {}
   const lockDir = path.join(locksDir, `${id}.lock`);
@@ -1123,9 +1140,20 @@ function withTicketLock(id, fn) {
     }
   }
 
+  // P2 · v2.1.5：超时未拿到锁时绝不放行写操作（原实现 fail-open 会撕裂并发读改写）。
+  // 原子锁的意义即「拿不到就不写」；失败时明确报错而非静默并发执行。
+  if (!acquired) {
+    console.error(`❌ 工单锁获取超时 (TICKET_LOCK_TIMEOUT): [${id}] 在 ${maxWaitMs}ms 内无法取得原子锁。`);
+    console.error(`   👉 可能有另一进程正在写该工单，或存在超过 ${8000}ms 未清理的陈旧锁目录 ${lockDir}。`);
+    console.error(`   请稍后重试；确认无并发写入后可手动删除该锁目录。本次写操作已终止（未产生任何副作用）。`);
+    process.exit(1);
+  }
+
+  HELD_TICKET_LOCKS.add(id);
   try {
     return fn();
   } finally {
+    HELD_TICKET_LOCKS.delete(id);
     if (acquired) {
       try { fs.rmdirSync(lockDir); } catch {}
     }
@@ -1436,13 +1464,19 @@ function assertSessionAffinity(fm, op, id, args = []) {
   if (!curSession || curSession === 'global' || curSession.startsWith('ppid-')) {
     return;
   }
-  // 归属会话权威源：origin_session（P1 双会话模型）> conversation_id（存量兼容）> 工单 ID
-  const ticketSession = getOriginSession(fm) || id;
+  // 归属会话权威源：origin_session（P1 双会话模型）> conversation_id（存量兼容）。
+  // v2.1.5：移除 `|| id` 兜底（原写法使 !ticketSession 分支恒不可达，且会把工单 ID
+  // 误当归属会话）；无归属信息的极存量工单按「无法确定归属」放行，避免错拦。
+  const ticketSession = getOriginSession(fm);
   // 若工单并非在某个特定真实会话中创建（例如纯终端/ppid/global），允许被当前真实会话接管处理
   if (!ticketSession || ticketSession === 'global' || ticketSession.startsWith('ppid-')) {
     return;
   }
-  if (ticketSession && curSession !== ticketSession && !ticketSession.startsWith(curSession) && !curSession.startsWith(ticketSession)) {
+  // v2.1.5：前缀匹配过宽会让 sess-a 与 sess-ab 互认（身份越权）。改为严格相等，
+  // 仅额外容忍「带 -R<N> 轮次后缀」的同族 ID（stripRoundSuffix），保证轮次演进兼容。
+  const sameSession = curSession === ticketSession
+    || stripRoundSuffix(curSession) === stripRoundSuffix(ticketSession);
+  if (!sameSession) {
     const isZh = detectLang() === 'zh';
     if (isZh) {
       console.error(`\n❌ 跨会话操作硬门禁拦截 (CROSS_SESSION_MUTATION_BLOCKED):`);
@@ -1583,17 +1617,19 @@ function assertTicketAffinity(ticketId, op, args = []) {
 }
 
 /** 绑定或自动递增当前会话与工单的亲和锁 */
-function bindSessionTicket(ticketId, round = 1, force = false, ticketStatus = '') {
+function bindSessionTicket(ticketId, round = 1, force = false, ticketStatus = '', readOnly = false) {
   if (!ticketId) return;
   const curSession = getSessionId();
   if (!curSession || curSession === 'global' || curSession.startsWith('ppid-')) {
     return;
   }
   if (!force && ticketStatus && isTerminalStatus(ticketStatus)) {
-    releaseStaleBoundTicketIfTerminal({ silent: true });
+    if (!readOnly) releaseStaleBoundTicketIfTerminal({ silent: true });
     return;
   }
-  releaseStaleBoundTicketIfTerminal({ silent: true });
+  // P1 · v2.1.5：readOnly 供 cmdShow 使用——保留角色一致性预检（只读告警），
+  // 但绝不写会话粘性锁，使 show / show --json 成为真正的只读操作。
+  if (!readOnly) releaseStaleBoundTicketIfTerminal({ silent: true });
   const sessData = getSessionData();
   const normTarget = String(ticketId).trim();
   const r = Number(round) || 1;
@@ -1630,6 +1666,7 @@ function bindSessionTicket(ticketId, round = 1, force = false, ticketStatus = ''
     }
   }
 
+  if (readOnly) return; // v2.1.5：只读预检不写会话文件
   if (force || !sessData.bound_ticket || isSameFamily) {
     setSessionData({
       bound_ticket: normTarget,
@@ -1719,6 +1756,27 @@ function resolveExecutionLane(asInput, ctx = {}) {
 
   // 2. 会话身份锁与利益冲突门禁：
   if (reqLane) {
+    // 双会话模型硬锚（P1 · v2.1.5 修复）：身份判定不能只依赖「会话 lane 锁」。
+    // 实测发现：发起方建单后若不显式 lane、直接从 draft 态用 --as <to_lane> 提交回执，
+    // 因 sessionLane 为空，下方利益冲突门禁整段被跳过，--as 会直接给发起方会话赋上 to_lane 锁，
+    // 导致 delivered_by_session 被写成发起方会话、独立审计制衡被绕过。
+    // 因此只要「当前会话 ID === 工单 origin_session」，无论是否已锁 lane，
+    // 一律禁止以接收方身份 (to_lane) 撰写回执 / 交付。
+    if (!sessionLane && (op === 'deliver' || op === 'receipt') && targetToLane && reqLane === targetToLane && fromLanes.length) {
+      let ticketOrigin = '';
+      try {
+        const tf = ticketId ? path.join(H_DIR, `${ticketId}.md`) : '';
+        if (tf && fs.existsSync(tf)) ticketOrigin = getOriginSession(readFM(fs.readFileSync(tf, 'utf8')));
+      } catch {}
+      const curSess = getSessionId();
+      const realSession = curSess && curSess !== 'global' && !curSess.startsWith('ppid-');
+      if (realSession && ticketOrigin && curSess === ticketOrigin) {
+        console.error(`❌ 跨角色伪装拦截 (CROSS_LANE_IMPERSONATION_BLOCKED): 当前会话 [${curSess}] 是该工单的发起方会话 (origin_session)，严禁以接收方 ${targetToLane} 身份撰写回执或交付！`);
+        console.error(`   👉 这是 AEF 宪法级门禁（禁止自我闭环 / 独立审计制衡）。接收方请使用自己的会话 ID：MCP 传 session_id=<你自己的会话> / CLI 用 BATON_SESSION_ID，先执行 baton lane ${targetToLane}（MCP: baton_lane）再 show / receipt。`);
+        console.error(`   👉 切勿复用工单 Ticket ID 作为 session_id，也切勿使用 --force-session / --force-ticket 绕过。`);
+        process.exit(1);
+      }
+    }
     // 利益冲突硬门禁（Anti-Self-Closing Guarantee）：
     // 若当前会话此前已绑定为发起方 (fromLane)，执行敏感交付命令（deliver / receipt 且正向或 --deliver）时，严禁伪装为 toLane
     if (sessionLane && sessionLane !== reqLane) {
@@ -2408,7 +2466,7 @@ function cmdAccept(args) {
 
     // 1. 会话级自审自闭环拦截（单会话防人格分裂与冒充 · ADR-0018）：
     // 若当前会话是完成该工单交付的会话（且与原发起会话不同），严禁自审自结
-    if (deliveredBySession && currentSess && deliveredBySession === currentSess && fm?.conversation_id !== currentSess) {
+    if (deliveredBySession && currentSess && deliveredBySession === currentSess && getOriginSession(fm) !== currentSess) {
       console.error(detectLang() === 'zh'
         ? `❌ [单会话角色漂移拦截 (SESSION_SELF_CLOSE_BLOCKED)] 当前会话 (session=${currentSess}) 是该工单的交付执行方！\n   👉 终态验收闭环（accept/close）必须由发起方独立实测后执行，严禁在执行方会话内自审自闭环！`
         : `❌ [Session Self-Close Blocked (SESSION_SELF_CLOSE_BLOCKED)] Current session (${currentSess}) delivered this ticket. Acceptance must be performed by initiator!`);
@@ -2881,7 +2939,11 @@ function cmdReopen(args) {
       cancelled_by: '',
       cancel_reason: '',
       reopened_at: now,
-      needs_change: true
+      needs_change: true,
+      // P1 · v2.1.5：重开与 reject 对齐，释放上一轮接单方身份，
+      // 否则新审计会话会被 claimAssigneeSession 判定「已被他人认领」而永久无法接单。
+      assignee_session: '',
+      assignee_lane: ''
     };
     if (MODE === 'intra-repo' && String(fm.to_lane || '').toLowerCase() === 'audit') {
       updateReopen.audit_nonce = generateAuditNonce(id);
@@ -3365,7 +3427,7 @@ function cmdReceipt(args) {
       }
     }
     bindSessionTicket(id, hFm?.round || 1, args.includes('--force-ticket') || process.env.BATON_FORCE_TICKET === '1', st);
-    claimAssigneeSession(id, hFm, cur);
+    // claimAssigneeSession 已移至全部硬门禁之后（v2.1.5）：避免失败回执提前认领 assignee_session。
     // 状态转换合法性内联（v2.6；v2.12.5 放开 draft）：draft/forwarded → received。
     if (st === 'draft') {
       console.log(`ℹ️ ${id} 仍为 draft（发起方未跑可选标记 forward）→ 直接登记回执（draft → received）。`);
@@ -3506,6 +3568,9 @@ function cmdReceipt(args) {
       }
     }
 
+    // P1 · v2.1.5：认领接单方会话必须在全部硬门禁（终态 / 内容 / tool_profile / Audit Nonce）之后、
+    // 真正写盘之前。此前放在门禁之前会让「被拒收的回执」也永久占用 assignee_session。
+    claimAssigneeSession(id, hFm, cur);
     const evFM = evidenceFM(evidenceFlags);
     if (MODE === 'intra-repo') {
       // 仓内回执：方向由 frontmatter 的 from_lane / to_lane 决定，不写跨仓专属字段；date 补齐（与骨架五字段一致）
@@ -3623,7 +3688,7 @@ function cmdDeliver(args) {
     const cur = resolveExecutionLane(asInput, { fromLane: hFm?.from_lane, toLane: hFm?.to_lane, op: 'deliver', ticketId: id });
     assertRoleCommandAllowed('deliver', cur, hFm);
     bindSessionTicket(id, hFm?.round || 1, args.includes('--force-ticket') || process.env.BATON_FORCE_TICKET === '1', st);
-    claimAssigneeSession(id, hFm, cur);
+    // claimAssigneeSession 已移至全部交付硬门禁之后（v2.1.5）。
     if (MODE === 'intra-repo') {
       const toLane = String(hFm?.to_lane || '').toLowerCase();
       const fromLane = String(hFm?.from_lane || '').toLowerCase();
@@ -3740,6 +3805,8 @@ function cmdDeliver(args) {
       process.exit(1);
     }
 
+    // P1 · v2.1.5：认领接单方会话置于交付全部门禁（身份 / 结论 / needs_change / Nonce / 签章 / 内容）之后。
+    claimAssigneeSession(id, hFm, cur);
     const nowISO = new Date().toISOString();
     const currentSess = getSessionId();
     // 写入回执 frontmatter
@@ -4277,7 +4344,8 @@ function cmdShow(args) {
     console.log(fm.audit_nonce);
     return;
   }
-  bindSessionTicket(id, fm?.round || 1, false, fm?.status || (archivedHit ? 'archived' : ''));
+  // v2.1.5：show 是接单第一步的只读预检，绝不能写会话粘性锁（含 --json 路径）。
+  bindSessionTicket(id, fm?.round || 1, false, fm?.status || (archivedHit ? 'archived' : ''), true);
   const asLane = flagValue(args, '--as') || flagValue(args, '--by');
   const curLane = resolveExecutionLane(asLane, { fromLane: fm?.from_lane, toLane: fm?.to_lane, op: 'show', ticketId: id });
   if (curLane && !args.includes('--json')) {
@@ -4326,7 +4394,7 @@ function cmdShow(args) {
         : ['handoff_id', 'needs_change', 'needs_iggle_change', 'from_repo', 'to_repo', 'date', 'delivered_at'])
     : (MODE === 'intra-repo'
         ? ['mode', 'project', 'from_lane', 'to_lane', 'conversation_id', 'origin_session', 'assignee_session', 'assignee_lane', 'workspace', 'timing', 'type', 'status', 'round', 'tool_profile', 'needs_change', 'audit_nonce', 'blind', 'reject_count', 'created', 'rejected_at', 'rejected_by', 'delivered_at', 'accepted_at', 'reopened_at', 'closed']
-        : ['target', 'type', 'status', 'conversation_id', 'round', 'tool_profile', 'needs_change', 'needs_iggle_change', 'reject_count', 'created', 'rejected_at', 'rejected_by', 'delivered_at', 'accepted_at', 'reopened_at', 'closed']);
+        : ['target', 'type', 'status', 'conversation_id', 'origin_session', 'assignee_session', 'assignee_lane', 'from_lane', 'to_lane', 'round', 'tool_profile', 'needs_change', 'needs_iggle_change', 'reject_count', 'created', 'rejected_at', 'rejected_by', 'delivered_at', 'accepted_at', 'reopened_at', 'closed']);
   for (const k of keys) {
     if (fm && fm[k] !== undefined && fm[k] !== '') {
       if (k === 'tool_profile') {
@@ -4412,7 +4480,7 @@ const STUB_BODY_ZH = `### Agent Baton (Handoff) 接入桩（轻量韧性版 · �
 
 **核心守卫与身份（强制）**
 - **物理工作区边界**：会话严格绑定当前宿主工作区，严禁跨仓 cd 操作外部代码；跨仓请输出交接提示词引导人类在目标仓 Agent 会话中派发。
-- **一单到底与互斥粘性锁（强制 · v2.47.0）**：工单基础 ID 关联发起方会话（全局唯一统一，即 origin_session），接收方须用自身会话 ID；物理 ID 与文件名默认以 \`-R1\` 起步并随轮次原地演进（\`<conversation_id>-R<round>\`）。同一接单会话严格绑定同源工单家族（一单到底），严禁跨工单越界写操作（CROSS_TICKET_CONTAMINATION_BLOCKED）；任务主题全生命周期保持一致。
+- **一单到底与互斥粘性锁（强制 · v2.47.0）**：工单基础 ID 仅关联发起方会话（即 origin_session），接收方须用自身会话 ID；物理 ID 与文件名默认以 \`-R1\` 起步并随轮次原地演进（\`<conversation_id>-R<round>\`）。同一接单会话严格绑定同源工单家族（一单到底），严禁跨工单越界写操作（CROSS_TICKET_CONTAMINATION_BLOCKED）；任务主题全生命周期保持一致。
 - **严禁跨会话处理工单（最高宪法级隔离）**：工单全程严格绑定发起会话；严禁跨会话处理/推进/闭环外部工单（\`forward\`/\`accept\`/\`reopen\` 仅限原发起会话执行；接收方接单必须显式带工单编号，严禁从全局待办中盲目抢单）。
 - **命令形态与显式身份**：一律 \`baton <op>\` 或 \`handoff <op>\`。全面支持 \`--as <lane>\` 显式声明身份，同一会话无缝切换多工单。
 - **MCP 双桥优先策略（已挂载 reasonweave MCP 时强制优先）**：查单/建单/锁定会话身份（接单第一步）/读单/回执/交付/验收/证据与动态技能（\`baton_status\` / \`baton_new\` / \`baton_lane\` / \`baton_show\` / \`baton_receipt\` / \`baton_deliver\` / \`gate_baton_accept\` / \`gate_baton_reject\` / \`evidence_attach\` / \`backlog_triage\` / \`reasonweave_skills_*\`）**一律优先调用 MCP 工具**，传入显式 \`cwd\`（当前仓路径）与 \`session_id\`；CLI（\`baton <op>\`）作无 MCP 兜底，或用于开启宿主后台长时唤醒监听（\`baton forward <id> --wait\`）。
@@ -4565,14 +4633,52 @@ function inspectStubDrift(content) {
   return { hasStub: false, ok: true };
 }
 
+/**
+ * 有界递归发现工作区内的「真接入桩载体」（v2.1.5 · 堵住 link --check 子目录盲区）。
+ * 精确条件：标准载体文件名 + 含完整 marker 区块。历史工单/归档/ADR/CHANGELOG 里
+ * 仅引用 `stub:sha256:` 字面量的文件不会被误判，运行态目录统一跳过。
+ */
+function discoverStubCarriers(root, maxDepth = 4) {
+  const carrierNames = new Set(['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'README.md', 'CODEBUDDY.md']);
+  // 注意：不能按目录名跳过 'handoffs'，否则 units/handoffs/ 整个被跳过。
+  // 精确性由 carrierNames + 完整 marker 区块保证；历史工单/回执文件名不在白名单内。
+  const skipDirs = new Set([
+    'node_modules', '.git', '.worktrees', '.workbuddy', 'dist', 'build', 'coverage',
+    '.handoffs', 'evidence', '.locks', '.sessions', '.secrets', '.watch', '.code-review-graph'
+  ]);
+  const found = [];
+  function walk(dir, depth) {
+    if (depth > maxDepth) return;
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const ent of entries) {
+      const p = path.join(dir, ent.name);
+      if (ent.isDirectory()) {
+        if (!skipDirs.has(ent.name)) walk(p, depth + 1);
+        continue;
+      }
+      if (!ent.isFile() || !carrierNames.has(ent.name)) continue;
+      try {
+        const c = fs.readFileSync(p, 'utf8');
+        if (c.includes(STUB_BEGIN) || c.includes('<!-- handoff-stub:v2.0 begin -->')) found.push(p);
+      } catch {}
+    }
+  }
+  walk(root, 0);
+  return found;
+}
+
 function checkStubCarrier() {
   const home = process.env.HOME || '';
   const cdir = process.cwd();
-  const targets = [
+  // v2.1.5：从「只看 cwd 根」改为「有界递归发现」，确保 units/handoffs/ 等子目录
+  // 内随包发布的载体也纳入校验（此前三份 1363bd6e 旧桩被完全漏检，造成全绿假象）。
+  const targets = [...new Set([
+    ...discoverStubCarriers(cdir),
     path.join(cdir, 'AGENTS.md'),
     path.join(cdir, 'CLAUDE.md'),
     path.join(cdir, 'README.md'),
-  ];
+  ])];
   if (home) {
     targets.push(path.join(home, '.claude/CLAUDE.md'));
     targets.push(path.join(home, '.config/opencode/AGENTS.md'));
@@ -4741,6 +4847,25 @@ function cmdCheckCross(args = []) {
     if (fm.delivered_by_lane && !fm.delivered_at) {
       problems.push(`[交接] 悬空字段：有 delivered_by_lane(${fm.delivered_by_lane}) 但缺 delivered_at: ${f}`);
     }
+
+    // P2 · v2.1.5：跨仓模式与仓内 cmdCheckIntra 对齐，--fix 时从 conversation_id 回填 origin_session。
+    // 绝不覆盖已有值；无 conversation_id 时跳过并告警，绝不用当前会话兜底固化错误归属。
+    if (isFix && !fm.origin_session) {
+      // 与仓内对齐：优先 conversation_id，其次从工单 ID 反推并与当前会话核对；
+      // 无法确认则告警跳过，绝不用当前会话兜底固化错误归属。
+      const inferred = stripRoundSuffix(id);
+      const cur = getSessionId();
+      const realCur = cur && cur !== 'global' && !cur.startsWith('ppid-');
+      const backfill = String(fm.conversation_id || '').trim()
+        || (inferred && realCur && inferred === cur ? inferred : '');
+      if (backfill) {
+        setFM(p, { origin_session: backfill });
+        logStateJournal(id, 'repair', { note: 'Backfill missing origin_session (cross-repo)', origin_session: backfill });
+        console.log(`🔧 已补齐缺失的 origin_session: ${id} → ${backfill}`);
+      } else {
+        console.log(`⚠️ ${id} 无可靠归属来源，无法安全回填 origin_session（已跳过，不用当前会话兜底）`);
+      }
+    }
   }
   let rAll = fs.existsSync(R_DIR) ? fs.readdirSync(R_DIR).filter(f => f.endsWith('.md') && !f.endsWith('.bak.md')) : [];
   if (targetId) {
@@ -4862,19 +4987,39 @@ function cmdCheckIntra(args = []) {
       console.log(`🔧 已安全补发缺失的 Audit Nonce: ${id} → ${fixedNonce}`);
     }
 
+    // P2 · v2.1.5：缺 conversation_id 时，优先从工单 ID 反推归属（v2.47.0 起
+    // 工单基础 ID = 发起方会话 ID），而非用「执行 check 的当前会话」兜底——后者会把
+    // auditor/impl 会话固化成归属，导致真实发起方被 CROSS_SESSION_MUTATION_BLOCKED 拦死。
+    // 仅当反推值能与 origin_session 或当前会话核对一致时才写入（防止 legacy/timestamp
+    // 格式 ID 被误当会话）；无法确认时告警跳过，绝不猜。
+    let backedConv = '';
     if (isFix && !fm.conversation_id) {
-      const fixedConv = getSessionId();
-      setFM(p, { conversation_id: fixedConv });
-      logStateJournal(id, 'repair', { note: 'Backfill missing conversation_id', conversation_id: fixedConv });
-      console.log(`🔧 已安全补齐缺失的 conversation_id: ${id} → ${fixedConv}`);
+      const inferred = stripRoundSuffix(id);
+      const cur = getSessionId();
+      const realCur = cur && cur !== 'global' && !cur.startsWith('ppid-');
+      const origin = getOriginSession(fm);
+      const confirmed = inferred && (inferred === origin || (realCur && inferred === cur));
+      if (confirmed) {
+        setFM(p, { conversation_id: inferred });
+        logStateJournal(id, 'repair', { note: 'Backfill missing conversation_id from ticket ID', conversation_id: inferred });
+        console.log(`🔧 已安全补齐缺失的 conversation_id: ${id} → ${inferred}`);
+        backedConv = inferred;
+        fm.conversation_id = inferred;
+      } else {
+        console.log(`⚠️ ${id} 缺 conversation_id：工单 ID 无法反推可靠归属，已跳过回填（不用当前会话兜底）。请人工核实后补写。`);
+      }
     }
 
     // P1 双会话模型：存量工单补齐 origin_session（取 conversation_id，绝不覆盖已有值）
     if (isFix && !fm.origin_session) {
-      const fixedOrigin = getOriginSession(fm) || getSessionId();
-      setFM(p, { origin_session: fixedOrigin });
-      logStateJournal(id, 'repair', { note: 'Backfill missing origin_session', origin_session: fixedOrigin });
-      console.log(`🔧 已安全补齐缺失的 origin_session: ${id} → ${fixedOrigin}`);
+      const fixedOrigin = getOriginSession(fm) || backedConv;
+      if (fixedOrigin) {
+        setFM(p, { origin_session: fixedOrigin });
+        logStateJournal(id, 'repair', { note: 'Backfill missing origin_session', origin_session: fixedOrigin });
+        console.log(`🔧 已安全补齐缺失的 origin_session: ${id} → ${fixedOrigin}`);
+      } else {
+        console.log(`⚠️ ${id} 缺 origin_session 且无可靠来源可回填，已跳过（不用当前会话兜底）。请人工核实后补写。`);
+      }
     }
 
     // tool_profile 严格核验 (ADR-0012 §2.6 / ADR-0009 反假接线)
@@ -5279,7 +5424,7 @@ function cmdPrompt(args) {
       : `baton show ${promptId}`;
 
     // 会话身份引导（P0 · 防止接单方复用工单 conversation_id 触发身份锁冲突）：
-    // v2.47.0 起工单基础 ID = 发起方会话 ID，提示词中的 Ticket 号即发起方会话。
+    // v2.47.0 起工单基础 ID 关联发起方会话（origin_session），提示词中的 Ticket 号即发起方会话标识。
     // 接单方若误将其作 session_id，会继承发起方 lane（通常是 impl），导致 receipt --as audit
     // 被 CROSS_LANE_IMPERSONATION_BLOCKED 硬拦。必须在派单卡片显式隔离这两个 ID。
     const sessionLine = 'Session: Use YOUR OWN agent session ID (MCP `session_id` / CLI `BATON_SESSION_ID`). NEVER reuse the Ticket ID above — it is the initiator\'s session ID and will lock you into the wrong lane.\n';
@@ -5403,13 +5548,22 @@ function cmdPrompt(args) {
   }
   const crossGuardLine = crossGuardParts.length > 0 ? `Guard: ${crossGuardParts.join(' | ')}\n` : '';
   const crossFromLabel = crossFm.repo || crossFm.from_lane || 'initiator';
+  const crossToLane = String(crossFm.to_lane || '').toLowerCase().trim();
+
+  // 会话身份引导（P0 · 与仓内分支对齐）：跨仓派单卡同样必须隔离「工单基础 ID」与
+  // 「接收方自有会话 ID」，否则接收方复用 Ticket ID 作 session_id 会继承发起方 lane，
+  // 导致 receipt/deliver 被 CROSS_LANE_IMPERSONATION_BLOCKED 硬拦（本次事故根因）。
+  const crossSessionLine = 'Session: Use YOUR OWN agent session ID (MCP `session_id` / CLI `BATON_SESSION_ID`). NEVER reuse the Ticket ID above — it binds the initiator session (origin_session) and will lock you into the wrong lane.\n';
+  const crossMcpActionLine = crossToLane
+    ? `MCP-first: baton_lane(lane="${crossToLane}", session_id=<your-own-session-id>) then baton_show\n`
+    : 'MCP-first: baton_status / baton_show with an explicit <your-own-session-id> (CLI fallback: baton lane <lane>)\n';
 
   const promptCardText = [
     `@${targetLabel} Please take handoff (${crossFromLabel} -> ${targetLabel}):`,
     `Topic: ${cleanTitle}`,
     `Ticket: ${promptId}`,
     `File: ${display}`,
-    `${crossGuardLine}Action: handoff show ${promptId}`,
+    `${crossGuardLine}${crossSessionLine}Action: handoff show ${promptId}\n${crossMcpActionLine}`,
   ].join('\n');
   const chosenPromptText = promptCardText;
   writeLatestPrompt(chosenPromptText, cleanTitle, id);
@@ -5450,6 +5604,9 @@ function cmdInstall(args) {
   const home = process.env.HOME;
   const targets = [];
   if (!args.includes('--global')) {
+    // v2.1.5：与 checkStubCarrier 共用发现逻辑——子目录内随包发布的载体
+    // （如 units/handoffs/AGENTS.md）必须一并刷新，否则 install 修不了 check 报出的漂移。
+    for (const p of discoverStubCarriers(process.cwd())) targets.push(p);
     for (const f of ['AGENTS.md', 'CLAUDE.md']) targets.push(path.join(process.cwd(), f));
     if (fs.existsSync(path.join(process.cwd(), 'GEMINI.md'))) {
       targets.push(path.join(process.cwd(), 'GEMINI.md'));
@@ -5588,20 +5745,24 @@ function cmdLink(args) {
       const res = inspectShimStatus({ binName, dir, engine });
       console.log(res.message);
     }
-    const checkTargets = ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'README.md']
-      .map(f => path.join(process.cwd(), f))
-      .filter(f => fs.existsSync(f));
+    // v2.1.5：从「cwd 根 4 文件硬编码」改为有界递归发现——子目录内随包发布的
+    // 载体（units/handoffs/AGENTS.md 等）同样纳入，杜绝「全绿但有三份旧桩」的假绿。
+    const checkTargets = [...new Set([
+      ...discoverStubCarriers(process.cwd()),
+      ...['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'README.md'].map(f => path.join(process.cwd(), f)),
+    ])].filter(f => fs.existsSync(f));
     let stubChecked = 0;
     for (const t of checkTargets) {
       const content = fs.readFileSync(t, 'utf8');
       const res = inspectStubDrift(content);
       if (!res.hasStub) continue;
       stubChecked++;
+      const label = path.relative(process.cwd(), t) || path.basename(t);
       if (res.ok) {
         const tag = res.sha ? `stub:sha256:${res.sha}` : `legacy v${res.version}`;
-        console.log(`✅ [桩指纹一致] ${path.basename(t)}: ${tag} (引擎 v${BATON_VERSION})`);
+        console.log(`✅ [桩指纹一致] ${label}: ${tag} (引擎 v${BATON_VERSION})`);
       } else {
-        console.error(`❌ [桩内容漂移] ${path.basename(t)}: ${res.reason}！`);
+        console.error(`❌ [桩内容漂移] ${label}: ${res.reason}！`);
         ok = false;
       }
     }

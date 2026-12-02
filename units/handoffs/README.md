@@ -6,7 +6,7 @@
 > 不属于任何代码仓库；交接不出 iggle 仓库、回执不进 iggle 仓库（仍守 `AGENTS.md` 协作边界：依赖 agent 绝不改 iggle 文件）。
 > **契约版本 v2.0.0（2026-12-01 · ReasonWeave Lockstep）**：本文件是交接契约的**唯一真相源**——所有行为规则、命名规范、状态机只以这里为准；全仓自 `v2.0.0` 起采用统一 Lockstep 版本号（`package.json` SSOT），各仓库 AGENTS.md / 记忆文件只允许放指针桩并由 `stub:sha256` 内容指纹解耦校验。
 > **v2.0.0 变更（2026-12-01 · 全仓统一 Lockstep 版本 & 接入桩内容指纹解耦 · 动 STUB_BODY ⇒ 各载体须重跑 baton install）**：① 全仓所有 Unit 与 CLI 通过 `bin/version.mjs` 统一读取根 `package.json`（`v2.0.0`），并同步对齐全部 `units/*/VERSION.md`；② 移除 `STUB_BODY` 标题中的静态版本号，改为仅随正文规则变动的 `stub:sha256` 内容指纹（`inspectStubDrift`），后续纯非桩模块迭代升级不再误报消费方「桩版本漂移」。
-> **v2.50.0 变更（2026-12-01 · 接入桩升级为 MCP 双桥优先策略 · 动 STUB_BODY ⇒ 各载体须重跑 baton install）**：结合 `units/mcp-server v0.2.4`（全部 18 个工具补全 `ToolAnnotations`），在中英文接入桩的守卫条目、入站流程（查单/读单/回执/退回/自检）与出站流程（建单/恢复续办）全面引入“已挂载 `reasonweave` MCP 时一律优先调用 MCP 并显式传入 `cwd` 与 `session_id`”，将 CLI 收敛为无 MCP 兜底及宿主后台长监听（`baton forward <id> --wait`）。
+> **v2.50.0 变更（2026-12-01 · 接入桩升级为 MCP 双桥优先策略 · 动 STUB_BODY ⇒ 各载体须重跑 baton install）**：结合 `units/mcp-server` 历史版本 v0.2.4（当时 18 项工具补全 `ToolAnnotations`；当前为 22 项），在中英文接入桩的守卫条目、入站流程（查单/读单/回执/退回/自检）与出站流程（建单/恢复续办）全面引入“已挂载 `reasonweave` MCP 时一律优先调用 MCP 并显式传入 `cwd` 与 `session_id`”，将 CLI 收敛为无 MCP 兜底及宿主后台长监听（`baton forward <id> --wait`）。
 > **v2.49.0 变更（2026-12-01 · 接入桩增补 MCP Dual-Bridge 协同指引 · 动 STUB_BODY ⇒ 各载体须重跑 baton install）**：配合 `units/mcp-server v0.2.3` 内部 Bridge 全参数补齐，在 `STUB_BODY_ZH` / `STUB_BODY_EN` 增加轻量级 MCP 双桥路由条目：已挂载 `reasonweave` MCP 时可调用 `baton_*` / `gate_*` / `evidence_*` / `backlog_*` 并显式透传 `cwd` 与 `session_id`，同时保留宿主后台任务执行 `baton forward <id> --wait` 保障长时间阻塞唤醒。
 > **v2.48.0 变更（2026-12-01 · 出站交接卡片重构为去方括号流向极简风格 · 方案 A 无缩进 · 动 STUB_BODY ⇒ 各载体须重跑 baton install）**：动因——人类操作员反馈原 `[Initiator] [impl]` / `[Ticket ID] [uuid]` 等双重方括号与三处拆散的角色行视觉杂乱：①**Option A 无缩进交接卡片**：`cmdPrompt` 仓内与跨仓卡片统一重构为首行流向宣言 `@<to_lane> Please take handoff (<from_lane> -> <to_lane>):` + 无缩进纯净键值行 `Topic:` / `Ticket:` / `File:` / （按需）`Guard:` / `Action:`，直接提供可执行的冷启动命令 `baton lane <to_lane> && baton show <id>`；②**防反向卡片清洗对称适配**：抽取 `stripReverseOutboundPrompt` 统一覆盖新旧两代出站提示词卡片识别与清洗；③**全载体接入桩与文档同步升级至 v2.48.0**。
 > **v2.47.0 变更（2026-12-01 · 工单 ID 原生拼接轮次 `-R1 .. -RN`、原地演进防断链、出站卡片纯化移除独立 `[Task Round]` 行 · 动 STUB_BODY ⇒ 各载体须重跑 baton install）**：动因——人类操作员反馈希望将轮次直接拼接到工单 ID 尾部（形如 `d33d8c72-b6da-4bdc-9416-430213b59c60-R7`，默认从 `-R1` 起步），使文件与提示词卡片一眼辨识当前所处轮次，消除独立 `[Task Round]` 行的视觉冗余：①**工单 ID 原生拼接 `-R1` 与原地演进**：`baton new` 默认统一生成 `<base_id>-R1`（包含 session/timestamp/legacy 全格式）；`baton reject` 递增轮次及 `forward --round <N>` 时通过 `evolveTicketRoundId` 原地原子重命名工单文件、回执文件、`.watch` 注册表及 `.sessions` 粘性锁至 `<base_id>-R<N>`；②**防断链智能解析与会话亲和兼容**：`resolveTicketId` 自动支持以裸基础 ID 或历史 `-R1` 反向解析当前最新演进轮次；`assertTicketAffinity` 与 `bindSessionTicket` 基于 `stripRoundSuffix` 实施同源家族粘性锁定；`cmdWait` 在轮询循环中感知文件演进后无缝迁移追踪句柄，彻底消除改名断链；③**出站提示词卡片纯化**：移除独立的 `[Task Round] Round X` 行，将轮次统一合并入 `[Ticket ID] [<id>-R<round>]`；④**修订最高宪法 T5 与全载体刷新**：同步修订 `constitution.md` T5 条款及全载体接入桩至 `v2.47.0`。
@@ -18,6 +18,7 @@
 > **v2.40.0 变更（2026-11-24 · 自主双盲审计分诊协议 · 动态维度裁剪与防多单堆叠 · 跨技术栈硬门禁自适应 · 动 STUB_BODY ⇒ 各载体须重跑 baton install）**：动因——用户反馈在发起多维度双盲审计时，不同消费仓（Android/Kotlin, Rust, Python, Go, TypeScript）需求与语言栈各异，用户难以每次繁琐输入多维检查要求；且 Agent 经常误解意图，将 ABCD 4 份工单粗暴堆叠进同一个提示词代码块，造成接收方认领混乱与格式坍缩。本版本确立「自主双盲审计分诊协议」与极简口令交互机制：①**自主双盲审计分诊协议（Autonomous Double-Blind Triage Protocol）**：确立极简触发词 `“发起双盲审计”`，Agent 接收后自动执行 4 步认知分诊（环境与构建体系感知 $\to$ Diff 爆炸半径分析 $\to$ 2~4 维正交判据动态裁剪 $\to$ 工单数量裁决），彻底杜绝把维度设计与拆单决策推给人类；②**工单形态黄金法则（一单多维矩阵 vs 物理分流）**：95% 场景默认采用「一单多维矩阵工单」，保持会话 ID 与工单 ID 单一事实源，末尾仅输出单张标准卡片，杜绝 ABCD 堆砌；仅在 5% 涉及物理角色隔离（如黑盒红队 vs 架构方）时才切分子工单，且强制使用清晰隔离的多卡片结构；③**全链路物理双盲与自动监听整合**：单工单原子执行 `baton forward <id> --blind --wait`，强制触发思维链/自辩物理脱敏（`--blind`）与后台秒级唤醒探针（`--wait`）；④**规约与载体全量同步升级至 v2.40.0**。
 > **v2.39.0 变更（2026-11-23 · 避免交接角色漂移 · 纯化入站单行裁决提示词 · 去除冗余标题与代码块 · 动 STUB_BODY ⇒ 各载体须重跑 baton install）**：动因——用户反馈在 WorkBuddy 等客户端作为接收方/审计方提交回执或驳回时，经常被 CLI 输出诱导自创“可复制的裁决提示词（如需手动补发）：”及代码块，或在角色流转中产生顺从性角色漂移。在全自动事件总线唤醒架构下，彻底消除手动转递与格式冗余：①**全链路避免角色漂移（Anti-Role-Drift Dynamic Role Resolution）**：`cmdReject` 全面引入动态自然工程师角色解析（`resolveLaneRole`）：由当前驳回者真实身份（`cur`）与目标接收方（`from_lane` 或 `to_lane`）动态拼装裁决行，彻底杜绝非 audit 角色或非 impl 目标场景下写死“审计完成”与“工单已退回实现方”；②**纯化入站回执与裁决收尾（Pure Inbound Single-Line Verdict Prompt）**：`cmdReject` 与 `printReceiptDeliveryLine` 彻底移除 `📋 可复制裁决提示词` 与 `📋 可复制交付提示词` 标题及 ` ```text ` 代码块包裹；CLI 改为打印纯净的状态收尾指引（`ℹ️ 裁决收尾 / 交付收尾（接收方回复末尾仅单行纯文本，无需标题与代码块）`），从源头上杜绝 LLM 模仿与脑补；③**清理单一事实源模板（`RESPONSE-TEMPLATE.md`）**：彻底删除模板末尾旧版的 `## 转递提示词 (Baton Pass Prompt)`，对齐仓内自动唤醒无需转递节的既定契约，消除双份冲突；④**接入桩（`STUB_BODY_ZH` / `STUB_BODY_EN`）严格定义单行且严禁角色切换**：接入桩第 5 条明确注明：接收方必须严格保持本方执行/审计角色，严禁角色漂移；末尾仅输出单行纯文本，无需标题，无需代码块；⑤**版本与载体同步刷新至 v2.39.0**。
 > **v2.36.0 变更（2026-11-17 · 全局会话 ID 与工单 ID 合一 · 根除双 ID 分裂混淆 · 严禁跨会话处理工单硬门禁 · 动 STUB_BODY ⇒ 各载体须重跑 baton install）**：动因——用户指出工单目前存在两个 ID（物理工单 ID 形如 `TAPPY-20261117-0807`，关联会话 ID 形如 `4e34646a-74c7-4f1e-b56f-81f49698e9d0`），下游消费方与 Agent 极易产生理解与操作混淆。用户明确指示：全局只保留会话 ID，工单 ID 必须为会话 ID，且严禁跨会话处理工单。①**工单 ID 统一为会话 ID（Unified Conversation ID as Ticket ID）**：核心统一——AI 会话环境下新建仓内工单，直接使用活跃会话 ID（`conversation_id`）作为工单物理 ID 与文件名（`.handoffs/handoffs/<conversation_id>.md`，回执为 `.handoffs/receipts/<conversation_id>-resp.md`）；同一会话若存在多工单，自动追加 `-01`、`-02` 序号保持全局唯一；提示词卡片与 CLI 输出中，`[工单编号]` 与 `[工单路径]` 严格 100% 对应会话 ID 文件名，彻底消灭双 ID 分裂；②**跨会话处理物理硬门禁（Anti-Cross-Session Hard Gate）**：严禁跨会话处理/推进/闭环外部工单——发起方推进（`forward`）、闭环（`accept`/`close`）、重开（`reopen`）严格校验会话亲和性，仅限原发起会话执行；异源会话强行操作将被 `CROSS_SESSION_MUTATION_BLOCKED` 拦截（退出码 1）；终端人工维护可通过 `--force-session` 或 `BATON_FORCE_SESSION=1` 显式豁免；③**全生命周期生态兼容（100% Backward Compatibility）**：`INTRA_ID_RE` 与 `INTRA_RESP_RE` 正则升级支持 UUID/会话 ID 格式及历史时间戳格式；`resolveTicketId` 持续支持历史工单反查与无感兼容；④**接入桩与全套单测升级至 v2.36.0**。
+> 注：v2.1.2+ 双会话模型已废止此语义——工单基础 ID 仅关联发起方 origin_session，接收方须用自身会话 ID。
 > **v2.35.2 变更（2026-11-17 · 入站回执/裁决提示词极简化 · 消除接收方出站卡片倒错 · 出站发起方专属 Round 轮次统筹 · 动 STUB_BODY ⇒ 各载体须重跑 baton install）**：动因——用户反馈在发起方 A 与接收方/审计方 B 协同过程中，B 在提交回执或裁决驳回时，CLI 打印与 Agent 生成的提示词格式与发起方出站交接卡片（`请 [实现方] 接单... [任务主题] ... [工单编号] ...`）完全一致，导致多窗口协作中主客颠倒混淆；且接收方不应扮演发起方统筹交接卡片。①**入站回执与裁决提示词极简化（Inbound Concise Verdict Prompt）**：接收方（B）在执行 `baton reject` 或终态 `deliver` 时，不再输出多行出站交接卡片，纯化为单行极简裁决提示词：驳回输出 `审计完成，裁决 NO-GO（工单已退回实现方进入 Round <N>）`；通过输出 `审计完成，裁决 GO`（普通开发交付输出 `交付完成，回执已就绪`）；②**出站发起方专属 Round 轮次统筹（Outbound Round SSOT）**：明确职责划界——多行结构化交接卡片与后续整改 Round 轮次推进专属发起方（A）在重新转递出站时唯一统筹与呈现；`baton forward` 新增支持 `--round <N>` 显式微调覆盖；③**门禁与体检兼容（check & LINE_RE）**：`LINE_RE` 扩展支持单行裁决语法，`baton check` 自动放行；接入桩入站工作流规范同步确立；④**接入桩与全套单测升级至 v2.35.2**。
 > **v2.35.1 补丁（2026-11-17 · 跨会话监听多实例安全共存与孤儿精准抑制 · 根除跨窗口监听自动关闭缺陷 · 会话亲和性监听注册表）**：动因——用户反馈在窗口 A（会话 A）开启工单监听后，随后在窗口 B（会话 B）也开启同一工单或协同监听时，窗口 A 的监听进程会被窗口 B 自动杀掉关闭。根因：v2.29.2 引入的孤儿守护抑制机制缺乏会话归属感知，以单一 PID 覆盖并在启动时无脑向旧活跃进程发送 `SIGTERM`，误将外部合法窗口当做旧孤儿强杀。①**会话亲和性监听注册表（Session-Aware Multi-Instance Registry）**：`.watch/<id>.json` 全面扩展 `session_id`、`conversation_id` 及 `watchers: [...]` 多实例列表；各窗口按独立会话标识注册；`cmdWait` 启动时打印当前会话亲和 ID 及跨会话监听提示；②**孤儿守护抑制范围严格收敛（Safe Intra-Session Cleanup Only）**：仅当检测到同一会话（同一 `session_id` / `conversation_id`）内重新开启监听时，才认定为本窗口历史残留旧孤儿执行接管并发送 `SIGTERM`，防止自身发热；跨会话/跨窗口监听绝对严禁强杀，保留存活进程并加入多端协同监听，基于本地文件系统事件总线（`fs.watch`）安全共存并广播唤醒；③**多实例安全退出与注册表维护（Graceful Multi-Watcher Cleanup）**：任一监听窗口唤醒或退出时，仅从 `watchers` 中剔除自身 PID；若外部会话窗口仍在存活监听，更新注册表指针并保持文件完好；仅当所有窗口全部退出后才注销 `.watch/<id>.json`；④**全套体检适配与回归单测（Test 34）**：`reportUnwatchedPending`、`getActiveUnwatchedDebt` 与 `handoff-status` 全面适配 `watchers` 多实例存活检测；新增单测 34 覆盖真实子进程多会话共存防杀与同会话孤儿接管。
 > **v2.35.0 变更（2026-11-16 · 新版工单 ID 引擎 `<PROJECT>-YYYYMMDD-HHMM` · 一单到底禁止轮次变单 · 任务主题母题恒定 · 会话亲和性机制 Session Affinity 防多窗口串扰 · 提示词工单编号收敛为 conversation_id · 驳回理由落盘工单消除提示词噪音 · 动 STUB_BODY ⇒ 各载体须重跑 baton install）**：动因——用户反馈存量工单 ID（如 `audit-20261115-06-task`）以 lane/target 开头导致下游角色倒错、且同日序号重置容易撞车视觉混淆；多轮流转中任务主题频遭 Agent 误打补丁导致主题漂移；多会话/多窗口并发下因工单缺少会话归属标记，泛化指令易导致 Agent 贪婪匹配外部会话待办造成严重串扰。①**新版工单 ID 引擎（Timestamp Project Identifier）**：默认生成 `<PROJECT>-YYYYMMDD-HHMM` 格式 ID（若并发冲突自动追加 `-01` 等序列号），中立无角色偏见、抗撞车；跨仓与仓内正则全面扩展兼容存量历史工单；支持通过 `--legacy-id` / `BATON_LEGACY_ID=1` / `id_format: "legacy"` 回退老格式；②**一单到底（Single Ticket Lifecycle）**：工单 ID 定下后全程唯一恒定，所有轮次（Round 1..N）与驳回整改均在原单原位流转，严禁新建单或变异 ID；③**任务主题母题恒定（Task Topic Invariance）**：核心实现 `sanitizeTaskTopic`：在出站提示词生成（`cmdPrompt`）与驳回整改提示词（`cmdReject`）层强力清洗剥离任何轮次噪音（如 `· Round 2`、`[Round 2]`、`修复xxx` 补丁等），保持 `[任务主题]` 在全生命周期中 100% 恒定；④**会话亲和性机制（Session Affinity · RFC 四支柱）**：工单 Frontmatter 强制扩展 `conversation_id` 固化发起会话；转递提示词中 `[工单编号]` 统一展示为 `[<conversation_id>]` 消除冗余独立行；`baton status` 视图书写 `[本对话]` 与 `[外部对话: <id前8位>]` 亲和性标记并新增 `--current` / `--mine` 会话过滤；接入桩 Core Guards 增加「会话亲和性守卫」，严禁 Agent 越界抢单；⑤**驳回整改纯化与理由落盘（SSOT）**：驳回提示词卡片彻底剥离 `[驳回角色]` 与 `[驳回理由]`，纯化为标准接单卡片；驳回理由通过 `insertRejectionEntry` 精准写入工单 `handoffs/<id>.md` 的 `## 驳回记录` 小节及回执，实现单一事实源（SSOT）；⑥**智能工单 ID 解析器（resolveTicketId）**：所有 CLI 子命令全面支持以 `conversation_id` 作为入参，双向智能反查；⑦**宪法入规与接入桩升级**：最高工程宪法追加 `T5 — 工单全生命周期单一定位与主题恒定` 与 `T6 — 会话亲和性与上下文隔离防串扰`；接入桩全面升级至 `v2.35.0`，指纹重新签发。
@@ -440,28 +441,48 @@ Agent 发现待处理任务的规范行为：
 
 <!-- handoff-stub:v2.1 begin -->
 <!-- generated — do not edit -->
-<!-- stub:sha256:1363bd6e -->
-### Agent Baton (Handoff) 接入桩（轻量韧性版 · 细则以 $(lab path handoffs)/README.md 契约 v2.31.1 为准）
+<!-- stub:sha256:347996c6 -->
+### Agent Baton (Handoff) 接入桩（轻量韧性版 · 细则以 $(lab path handoffs)/README.md 契约为准）
 
 **核心守卫与身份（强制）**
 - **物理工作区边界**：会话严格绑定当前宿主工作区，严禁跨仓 cd 操作外部代码；跨仓请输出交接提示词引导人类在目标仓 Agent 会话中派发。
-- **命令形态与显式身份**：一律 `baton <op>` 或 `handoff <op>`。全面支持 `--as <lane>` 显式声明执行身份，同一会话内可无缝切换角色并发处理多工单。
-- **确定性自愈**：校验细节（Nonce、证据路径、数据一致性）由 CLI 运行时精准拦截；若命令报错，末尾 100% 打印可直接复制的一键自愈命令，按提示执行即可恢复。
+- **一单到底与互斥粘性锁（强制 · v2.47.0）**：工单基础 ID 仅关联发起方会话（即 origin_session），接收方须用自身会话 ID；物理 ID 与文件名默认以 `-R1` 起步并随轮次原地演进（`<conversation_id>-R<round>`）。同一接单会话严格绑定同源工单家族（一单到底），严禁跨工单越界写操作（CROSS_TICKET_CONTAMINATION_BLOCKED）；任务主题全生命周期保持一致。
+- **严禁跨会话处理工单（最高宪法级隔离）**：工单全程严格绑定发起会话；严禁跨会话处理/推进/闭环外部工单（`forward`/`accept`/`reopen` 仅限原发起会话执行；接收方接单必须显式带工单编号，严禁从全局待办中盲目抢单）。
+- **命令形态与显式身份**：一律 `baton <op>` 或 `handoff <op>`。全面支持 `--as <lane>` 显式声明身份，同一会话无缝切换多工单。
+- **MCP 双桥优先策略（已挂载 reasonweave MCP 时强制优先）**：查单/建单/锁定会话身份（接单第一步）/读单/回执/交付/验收/证据与动态技能（`baton_status` / `baton_new` / `baton_lane` / `baton_show` / `baton_receipt` / `baton_deliver` / `gate_baton_accept` / `gate_baton_reject` / `evidence_attach` / `backlog_triage` / `reasonweave_skills_*`）**一律优先调用 MCP 工具**，传入显式 `cwd`（当前仓路径）与 `session_id`；CLI（`baton <op>`）作无 MCP 兜底，或用于开启宿主后台长时唤醒监听（`baton forward <id> --wait`）。
+- **会话身份锁与凭证防伪**：支持 `baton lane <lane>` 锁定会话身份；环境绑定优先级 `HANDOFF_LANE` > `baton lane` > `--as <lane>`；审计交付必须持有 `audit.token` 密码学签章，禁止发起方跨角色自我闭环。
+- **确定性自愈**：校验细节（Nonce、证据路径、数据一致性）由 CLI 运行时精准拦截；若命令报错，末尾 100% 打印可直接复制的一键自愈命令。
 
 **入站工作流（接单 · 交付 · 退回）**
-1. **查待办**：运行 `baton status --as <本方 lane|target>`（直取本方未闭环待办工单，或全量 `baton status`）。
-2. **读工单**：运行 `baton show <id>`，根据验收判据改动本 lane 范围代码并实测。
-3. **交付或退回（实测为唯一准绳）**：
-   - **实测通过**：照抄 `$(lab path handoffs)/RESPONSE-TEMPLATE.md` 骨架 → 运行 `baton receipt <id> -n "<正文>" --deliver --as <本方 lane> --evidence-paths "<真实文件路径>"`（审计工单附 `--audit-nonce "<nonce>"` 或同工作区授权下使用 `--auto-nonce` 自动绑定最新令牌；红队用例严格遵循 NO_DISPATCH / NO_COMPLETE / COMPLETE 三态标准）。
-   - **实测未过（NO-GO/受阻）**：享有【无条件安全下车通道】，直接运行 `baton reject <id> -n "<驳回理由/缺失条件>" --as <本方 lane>` 退回整改（中间受阻回执亦可直接无阻碍登记）。
-4. **收尾自检**：运行 `baton check [id]`（若有数据漂移可加 `--fix` 自动修复）。
+1. **查待办**：优先调用 MCP `baton_status`（传 `cwd`/`session_id`/`as`/`current: true`），无 MCP 时运行 `baton status --as <本方 lane|target> --current`（或全局 `baton status --current`）。
+2. **读工单**：优先调用 MCP `baton_show`（传 `cwd`/`session_id`/`ticket_id`），无 MCP 时运行 `baton show <id>`，根据验收判据改动本 lane 范围代码并实测。
+3. **交付或退回（实测为唯一准绳 · 必须推进状态 · 必须写成 Markdown）**：
+   - **格式铁律**：无论是开单还是回执，必须严格使用标准 Markdown 格式（.md），严禁写成无结构的纯文本（.txt）！
+   - **实测通过**：严格遵循 `$(lab path handoffs)/RESPONSE-TEMPLATE.md` 骨架撰写回执（包含状态/结论锚节与明确结论）→ 优先调用 MCP `baton_receipt`（传 `deliver: true, cwd, session_id, as, evidence_paths`；审计可附 `auto_nonce: true` / `audit_nonce`）或运行 CLI `baton receipt <id> -n "<正文>" --deliver --as <本方 lane> --evidence-paths "<路径>"`（审计工单附 `--audit-nonce "<nonce>"` 或 `--auto-nonce`；红队用例严格遵循 NO_DISPATCH / NO_COMPLETE / COMPLETE 三态标准；**严禁只写 Markdown 文件不翻状态**，必须通过 MCP/CLI 推进工单状态至 delivered！）。
+   - **实测未过（NO-GO/受阻）**：审计方/授权审查方（如 `audit` / `arch` / `sec` 等）享有安全下车通道，优先调用 MCP `gate_baton_reject`/`baton_reject`（或 CLI `baton reject <id> -n "<理由/差异在哪>" --as <本方 lane>`）退回整改；普通执行方若受阻/缺失条件，优先调用 MCP `baton_receipt`（或 CLI `baton receipt <id> -n "<缺失条件/受阻理由>" --evidence-note "<说明>" --as <本方 lane>`）登记受阻回执由发起方核实并处理。
+4. **收尾自检**：优先调用 MCP `baton_check`（传 `cwd`/`session_id`）或运行 CLI `baton check [id]`（若有数据漂移可加 `--fix` 自动修复）。
+5. **入站回复收尾（简洁单行裁决 · 严禁角色漂移 · 方案 A 权威标准）**：接收方受 CLI 物理权限白名单锁定，硬拦截 close/forward/prompt；接收方必须严格保持本方执行/审计角色，严禁切换为发起方角色；**严禁反向输出 `## Baton Pass Prompt` 卡片或调用 `baton close` 越权闭环**；最终回复人类的最末尾仅输出单行纯文本（无需标题，无需代码块，严禁多行出站卡片）：
+   - 审计驳回：`请 [<目标角色>] 按驳回记录修订并重新交付 [<工单编号>]：<回执路径>（Round <轮次> · NO-GO · <一句话驳回原因>）`
+   - 审计通过：`请 [<发起角色>] 查收审计回执并闭环工单 [<工单编号>]：<回执路径>（Round <轮次> · GO · <一句话通过总结>）`
+   - 普通交付：`请 [<审查角色>] 查收交付回执并独立实测 [<工单编号>]：<回执路径>（Round <轮次> · DELIVERED · <一句话完成摘要>）`
+   （兼容极简格式：`审计完成，裁决 NO-GO / GO / 交付完成，回执已就绪`；后续 Round 轮次由发起方在出站重新转递时统筹计算并派发）。
 
-**出站工作流（派发 · 监听）**
-1. **建单与转递**：`baton new <target|lane> <type> "<标题>"`，填写正文后执行 `baton forward <id> --wait`（多单并发可使用 `baton forward <id> --async` 解耦，派发后运行 `baton wait <id1> <id2> ... --all` 聚合监听；交付完成并平息后自动唤醒验收）。
-2. **回复收尾（交接提示词规范）**：出站回复最末块必须固定为独立代码块，方便人类一键复制给接收方 Agent（其后无任何正文）：
-   ## 交接提示词
+**出站工作流（派发 · 监听 · 严禁漏开监听）**
+1. **建单与转递（单工单原子闭环 · 99%场景）**：优先调用 MCP `baton_new`（传 `cwd`/`session_id`/`to_lane`/`type`/`title`）或 CLI `baton new <target|lane> <type> "<标题>"`，填写正文后直接作为宿主后台任务（如 `WaitMsBeforeAsync: 500`）运行 `baton forward <id> --wait`（双盲审计附加 `--blind` 脱敏思考自辩；单工单严禁使用 `--async` 拆分两步！**派发后必须挂起监听，严禁漏开监听**）。
+2. **多单并发派发（仅限一次性派发多单）**：`baton forward <id1> <id2> ... --async`，派发后必须立即作为后台任务运行 `baton wait <id1> <id2> ... --all` 聚合监听平账（严禁将多单提示词混杂在同一个代码块内）。
+3. **宿主任务与降级监听纪律（强制 · v2.42.0）**：
+   - **严禁将普通 shell `session_id` 当作自动唤醒保证**：`exec_command` 返回的 `session_id` 仅为普通终端会话，宿主无反应式自主唤醒机制；仅在确认宿主具备真正的任务完成事件驱动唤醒能力（如 Antigravity `run_command` 的 `WaitMsBeforeAsync`）时，才可宣称监听已自动接管。
+   - **非反应式宿主降级协议**：在不支持后台任务完成自主唤醒的宿主中，必须在提示词前向人类明示「降级监听：只监听、不自动续办」，说明执行方交付后人类只需发送任意消息/按回车唤起本会话；
+   - **会话恢复自动续办纪律**：任何会话恢复交互时，必须先通过 MCP `baton_status`（传 `cwd`/`session_id`/`current: true`）或 CLI `baton status --current` 核查，识别到 `delivered` 状态后自动进入 `show → 独立实测复核 → accept/reject`（验收闭环优先 `gate_baton_accept`），严禁要求用户重述已交付事实或粘贴回执！
+4. **出站回复收尾（交接提示词规范）**：出站由发起方统一计算与推进 Round 轮次；回复最末块必须固定为独立代码块，方便人类一键复制给接收方 Agent（其后无任何正文）：
+   ## Baton Pass Prompt
    ```text
-   请【<目标角色>】接单 [<ID>]：<交接路径>（<主题>）
+   @<to_lane> Please take handoff (<from_lane> -> <to_lane>):
+   Topic: <Title>
+   Ticket: <conversation_id>-R<round>
+   File: <Path>
+   Session: 使用你自己的会话 ID（MCP 传 session_id / CLI 用 BATON_SESSION_ID），切勿复用上方 Ticket ID——它是发起方会话 ID，会导致身份锁冲突。
+   Action: baton lane <to_lane> && baton show <conversation_id>-R<round>（MCP 优先：baton_lane(lane=<to_lane>, session_id=<你自己的会话ID>) 再 baton_show）
    ```
 
 详见 `$(lab path handoffs)/AGENT-GUIDE.md` 获取完整版 Preflight。

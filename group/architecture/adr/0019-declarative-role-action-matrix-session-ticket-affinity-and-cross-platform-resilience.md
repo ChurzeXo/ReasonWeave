@@ -107,8 +107,14 @@ ReasonWeave 的 Agent Baton 是面向多 Agent 协同的去中心化工程中枢
 | **独立回归测试套件** | ✅ 已实现 | `units/handoffs/tests/role-action-affinity.test.mjs`、`audit-receipt.test.mjs`、`receiver-lane-preflight.test.mjs`、`dual-session-model.test.mjs` |
 | **接单身份引导 (MCP `baton_lane` + 派单 Session 声明 + 预检)** | ✅ 已实现 (P0) | `units/mcp-server/src/bridges/task-bridge.mjs` (`baton_lane`)、`handoff.mjs` (`cmdPrompt` / `cmdShow` 预检 / `resolveExecutionLane` 文案) |
 | **双会话模型 (origin_session / assignee_session 解耦)** | ✅ 已实现 (P1) | `handoff.mjs` (`getOriginSession` / `claimAssigneeSession` / `bindSessionTicket` 角色一致性校验) |
+| **发布门禁防假绿 (pack / link --check / doctor 三道硬门禁)** | ✅ 已实现 (v2.1.5) | `.github/workflows/publish-package.yml` (publish 前三门禁)、`bin/lab.mjs` (`doctor` 真比对 10 个 Unit 版本且失败累计退出码)、`bin/version.mjs` (禁止静默降级到硬编码版本) |
+| **接入桩载体有界递归发现 (子目录漏检根治)** | ✅ 已实现 (v2.1.5) | `handoff.mjs` (`discoverStubCarriers()` 供 `cmdInstall` / `checkStubCarrier` / `cmdLink --check` 共用；`link --check` 从 cwd 根 4 文件硬编码改为递归发现，覆盖仓内 7 个真载体) |
+| **核心逻辑边界加固 (锁 / 只读 / 认领 / reopen / 归属)** | ✅ 已实现 (v2.1.5) | `handoff.mjs` (`withTicketLock` fail-closed + 同进程可重入 + `process.on('exit')` 清理；`cmdShow` 只读 `bindSessionTicket(readOnly=true)`；`claimAssigneeSession` 后移至硬门禁之后；`cmdReopen` 清空 `assignee_session` / `assignee_lane`；`cmdAccept` / `assertSessionAffinity` 改用 `getOriginSession()` 且前缀匹配收紧为严格相等 + `-R<N>` 同族) |
+| **v2.1.5 加固回归测试套件** | ✅ 已实现 (v2.1.5) | `units/handoffs/tests/v215-hardening.test.mjs` (无 lane 绕过硬拦 / 正常接单无误伤 / show 只读 / 失败回执不认领 / reopen 释放 / 前缀收紧 / 嵌套锁不死锁，7 项) |
 
 > 状态校准说明（v2.49.0）：上表前 6 项原文长期标注「⏳ 待实现」，但代码与测试均已落地并经门禁验证，属于文档滞后，本次据实修正。后 2 项为 v2.48.0（P0）与 v2.49.0（P1）针对「接单方复用工单 conversation_id 继承发起方 lane 导致回执被拦」事故新增的能力，详见 `receipts/` 对应审计工单与 `units/handoffs/CHANGELOG.md`。
+>
+> 状态校准说明（v2.1.5 · 全仓多维度体检）：末 4 项针对「反复修仍漏」的**元问题**——此前发布门禁为假绿（`link --check` 不扫子目录、`lab doctor` 不比对版本且 exec 失败仍报绿、publish workflow 无硬门禁），使旧桩与版本漂移能一路带病发版。v2.1.5 将三道校验改为 publish 前的硬门禁，补齐 handoffs 核心边界，并把 `scripts/sync-all-consumers.mjs` 的成功判定改为以 `install + link --check` 实测结果为准（不再凭命令未抛异常宣称成功）。本节仅据实更新 Implementation Status；§2 Decision 与 §4 Invariants 的冻结内容未改。详见 `units/handoffs/CHANGELOG.md` 与 `units/mcp-server/CHANGELOG.md` 的 `[2.1.5]` 条目。
 
 ---
 

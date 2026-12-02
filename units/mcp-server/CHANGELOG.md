@@ -2,6 +2,13 @@
 
 All notable changes to this unit will be documented in this file.
 
+## [2.1.5] - 2026-12-02
+
+### Changed
+- `task-bridge.mjs` · `baton_lane` 参数校验加固：`session_id` 改为必填（`minLength: 1` / `pattern: ^\S` / handler 对空值返回明确 `InvalidParams`），`lane` 补 `enum: [impl, audit, arch]`，`lane` + `clear` 同时传入时输出歧义提示（clear 优先语义不变）。工具名、annotations、`IDEMPOTENT_WRITE_LOCAL` 保持不变。
+- `mcp-server.mjs` · `inspect` 补齐每工具 `inputSchema` 与 `annotations` 输出，兑现帮助文案与 README/CONSUMER-PROMPTS 的承诺；汇总行 `Tools (22 项), ... Skills (4 项)` 不变。
+- 版本随全仓 Lockstep 同步 2.1.4 → 2.1.5；其余 2.1.3 / 2.1.4 变更发生在 handoffs 单元，详见 `units/handoffs/CHANGELOG.md`。
+
 ## [2.1.2] - 2026-12-01
 
 ### Added

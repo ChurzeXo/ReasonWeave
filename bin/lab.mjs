@@ -272,6 +272,7 @@ function doctor() {
 
   // 5. 核心 Unit CLI 完备性检查
   console.log('\n  [Toolkit 内部 CLI 完备性]');
+  let failures = 0;
   const internalCli = [
     { name: 'baton (handoffs)', path: path.join(UNITS_DIR, 'handoffs', 'handoff.mjs'), verArg: '--version' },
     { name: 'lab-orphan (orphan)', path: path.join(UNITS_DIR, 'orphan', 'bin', 'lab-orphan.mjs'), verArg: '--version' },
@@ -283,6 +284,7 @@ function doctor() {
   ];
   for (const item of internalCli) {
     if (!fs.existsSync(item.path)) {
+      failures++;
       console.log(`  ❌ \x1b[31m${item.name.padEnd(28)}\x1b[0m: 文件缺失 (${item.path})`);
       continue;
     }
@@ -294,13 +296,49 @@ function doctor() {
         }).toString().trim().split('\n')[0];
         console.log(`  ✅ \x1b[32m${item.name.padEnd(28)}\x1b[0m: ${out}`);
       } catch {
-        console.log(`  ✅ \x1b[32m${item.name.padEnd(28)}\x1b[0m: 就绪 (${item.path})`);
+        failures++;
+        console.log(`  ❌ \x1b[31m${item.name.padEnd(28)}\x1b[0m: 执行失败 (${item.path} ${item.verArg})`);
       }
     } else {
       console.log(`  ✅ \x1b[32m${item.name.padEnd(28)}\x1b[0m: 就绪 (${item.path})`);
     }
   }
-  console.log();
+
+  // 6. Lockstep 版本一致性检查 (各 Unit VERSION.md 必须与根 package.json / LAB_VERSION 对齐)
+  console.log('\n  [Lockstep 版本一致性]');
+  const unitVersionFiles = [];
+  try {
+    for (const entry of fs.readdirSync(UNITS_DIR, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const vPath = path.join(UNITS_DIR, entry.name, 'VERSION.md');
+      if (fs.existsSync(vPath)) unitVersionFiles.push({ unit: entry.name, vPath });
+    }
+  } catch (err) {
+    failures++;
+    console.log(`  ❌ \x1b[31m${'units/ 扫描'.padEnd(28)}\x1b[0m: 无法读取 (${err.message})`);
+  }
+  for (const { unit, vPath } of unitVersionFiles) {
+    try {
+      const firstLine = fs.readFileSync(vPath, 'utf8').split('\n')[0];
+      const m = firstLine.match(/v?(\d+\.\d+\.\d+)/);
+      if (!m) {
+        failures++;
+        console.log(`  ❌ \x1b[31m${unit.padEnd(28)}\x1b[0m: VERSION.md 首行缺少版本号 (${firstLine.trim()})`);
+      } else if (m[1] !== LAB_VERSION) {
+        failures++;
+        console.log(`  ❌ \x1b[31m${unit.padEnd(28)}\x1b[0m: v${m[1]} ≠ LAB_VERSION v${LAB_VERSION}`);
+      }
+    } catch (err) {
+      failures++;
+      console.log(`  ❌ \x1b[31m${unit.padEnd(28)}\x1b[0m: 读取失败 (${err.message})`);
+    }
+  }
+
+  if (failures > 0) {
+    console.log(`\n  ❌ doctor 自检发现 ${failures} 项失败 (CLI 完备性 / 版本一致性)，退出码 1。\n`);
+    process.exit(1);
+  }
+  console.log(`\n  ✅ 版本一致性通过 (v${LAB_VERSION}, ${unitVersionFiles.length} 个 Unit)\n`);
 }
 
 function migrate(targetDir, isDryRun) {

@@ -1,6 +1,8 @@
 # Changelog - spec-guard (drift-gate)
 
-## [2.0.0] - 2026-12-01
+> **归档编排说明（历史归档）**：本文件按功能版本时间线归档，其中存在两处 `[2.0.0]` 旧条目——`2026-12-01` 为全仓 Lockstep 版本收口记录、`2026-11-14` 为 2.0.0 功能首发记录；前者排在 `2026-11-27` 的 `[2.2.2]` 之前属历史编排错位，并非版本号递增顺序。以下重复 / 日期错乱的旧条目均标注「（历史归档）」，内容逐字保留、不删不改；当前版本一律以根 `package.json` 的 Lockstep SSOT 为准。
+
+## [2.0.0] - 2026-12-01（历史归档）
 
 ### Changed
 - **全仓 Lockstep 版本收口**：通过 `bin/version.mjs` 统一读取根目录 `package.json`（`v2.0.0`），`VERSION.md` 同步对齐 `v2.0.0`。
@@ -57,7 +59,7 @@
 - **Git 提交门禁片全面升级 (`templates/pre-commit.d/15-spec-guard`)**：
   - 将未实现的 `check --incremental` 升级为 `check --full --strict`，杜绝非 strict 恒 Exit 0 导致的装饰性空壳门禁。
 
-## [2.0.0] - 2026-11-14
+## [2.0.0] - 2026-11-14（历史归档 · 功能首发记录，与上方 12-01 的 Lockstep 收口条目同号但语义不同）
 
 ### Added
 - **实测数据自述凭据与机器信任根对账引擎 (`core/telemetry_authenticator.mjs`)**：
