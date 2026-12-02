@@ -5,16 +5,13 @@ import {
   extractTicketIdFromOutput,
   resolveBridgeCwd,
   resolveUnitBinary,
+  SESSION_PROP,
   TOOL_ANNOTATIONS,
 } from '../core/bridge-utils.mjs';
 
 const CWD_PROP = {
   type: 'string',
   description: '目标项目根目录路径 (全局 MCP 模式下建议显式传入当前仓路径，默认 process.cwd())',
-};
-const SESSION_PROP = {
-  type: 'string',
-  description: '当前对话/会话 ID，用于透传 BATON_SESSION_ID 满足 T5/T6 会话亲和与隔离门禁',
 };
 
 /**
@@ -528,24 +525,14 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
       required: ['session_id'],
       properties: {
         cwd: CWD_PROP,
-        session_id: {
-          type: 'string',
-          description: '当前 Agent 自身的会话 ID (必填，用于会话身份锁隔离；切勿复用工单 ID)',
-          minLength: 1,
-          pattern: '^\\S',
-        },
+        session_id: SESSION_PROP,
         lane: { type: 'string', enum: ['impl', 'audit', 'arch'], description: '要锁定的身份 (如 impl / audit / arch)；不传则查看当前会话身份状态' },
         clear: { type: 'boolean', description: '清除当前会话身份锁 (--clear)' },
         json: { type: 'boolean', description: '以 JSON 结构化输出当前身份状态 (--json)' },
       },
     },
     async (args) => {
-      if (typeof args.session_id !== 'string' || !args.session_id.trim()) {
-        return {
-          isError: true,
-          content: [{ type: 'text', text: 'InvalidParams: baton_lane requires a non-empty session_id (your own agent session ID; never reuse the ticket ID).' }],
-        };
-      }
+      // v2.1.6：session_id 校验统一由 buildBatonEnv/assertSessionId 集中执行（见 bridge-utils.mjs）
       const cwd = resolveBridgeCwd(args, bridgeOptions);
       const cliArgs = ['lane'];
       if (args.clear) cliArgs.push('--clear');

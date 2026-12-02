@@ -2,6 +2,21 @@
 
 All notable changes to this unit will be documented in this file.
 
+## [2.1.6] - 2026-12-02
+
+### Changed
+- **SESSION_PROP 收口为单一事实源**：`session_id` schema 定义从 `task-bridge.mjs`（11 工具）与 `gate-bridge.mjs`（3 工具）各自的本地副本，收口到 `core/bridge-utils.mjs` 的共享导出（含 `minLength: 1` / `pattern: ^\S` / 防复用工单 ID 指引文案）；`baton_lane` 的内联定义同样复用共享常量。一处修改、15 个会话亲和工具同时生效（`gate_orphan_clean` 桥接 lab-orphan，不属此类）。
+- **集中式运行时硬拦截（根治静默降级）**：`buildBatonEnv()` 统一调用新增的 `assertSessionId()`——显式传入空串 / 全空白 / 非字符串 → 抛 `SessionIdError` 拒绝（不再静默忽略）；未传入且宿主无 `BATON_SESSION_ID` 注入 → 拒绝（不再让 CLI 兜底成 `ppid-*` 假会话）；宿主显式注入时保留合法回退。因 MCP `tools/call` 不执行 JSON Schema 校验，这是唯一真正生效的拦截层。
+- `core/server.mjs` · `tools/call` 异常分支对 `SessionIdError`（`code: INVALID_SESSION_ID`）返回干净的 `InvalidParams` 指引文本，不带堆栈噪音；其余异常行为不变。
+- `baton_lane` handler 内的前置空值校验移除（由 `buildBatonEnv` 集中执行，避免双份文案漂移）；`tools/call` 对该工具的错误响应语义不变。
+
+### Added
+- `tests/mcp-server.test.mjs` 新增 3 个回归用例：① 缺失/空串/全空白/非字符串 `session_id` 被 `baton_status` / `baton_lane` / `gate_baton_accept` 统一拒绝且错误为干净 `InvalidParams` 指引；② `tools/list` 中全部带 `session_id` 的桥接工具（≥14 个）schema 均带 `minLength`/`pattern` 与「严禁复用工单」指引；③ 宿主注入 `BATON_SESSION_ID` 时未传参数可合法回退。原有 `baton_status` 用例补显式 `session_id`（旧可选契约已废止）。
+
+### Migration Notes（破坏性契约变更 · MCP 参数收紧）
+- MCP 侧 `session_id` 从可选收紧为**必填**（宿主已注入 `BATON_SESSION_ID` 的部署不受影响）。一直按文档「显式传 `session_id`」操作的消费方 Agent **零感知**；漏传的调用将从「静默回退 CLI 会话」变为收到明确 `InvalidParams` 错误指引——这是预期行为，不是回归。
+- 工具名、工具数（22）、annotations、桩指纹（`stub:sha256:347996c6`，本版未动 `STUB_BODY`）均不变。
+
 ## [2.1.5] - 2026-12-02
 
 ### Changed

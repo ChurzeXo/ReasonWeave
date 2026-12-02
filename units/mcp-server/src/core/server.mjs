@@ -222,6 +222,13 @@ export class McpServer {
               isError: Boolean(output?.isError),
             });
           } catch (handlerErr) {
+            // v2.1.6：session_id 校验失败（SessionIdError）返回干净的 InvalidParams 指引，不带堆栈噪音
+            if (handlerErr?.code === 'INVALID_SESSION_ID') {
+              return createResponse(id, {
+                content: [{ type: 'text', text: handlerErr.message }],
+                isError: true,
+              });
+            }
             return createResponse(id, {
               content: [
                 {

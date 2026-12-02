@@ -4,6 +4,7 @@ import {
   execUnitCli,
   resolveBridgeCwd,
   resolveUnitBinary,
+  SESSION_PROP,
   TOOL_ANNOTATIONS,
 } from '../core/bridge-utils.mjs';
 import { verifyOrRequestElicitation } from '../core/elicitation-helper.mjs';
@@ -11,10 +12,6 @@ import { verifyOrRequestElicitation } from '../core/elicitation-helper.mjs';
 const CWD_PROP = {
   type: 'string',
   description: '目标项目根目录路径 (全局 MCP 模式下建议显式传入当前仓路径，默认 process.cwd())',
-};
-const SESSION_PROP = {
-  type: 'string',
-  description: '当前对话/会话 ID，用于透传 BATON_SESSION_ID 满足 T5/T6 隔离门禁',
 };
 
 /**

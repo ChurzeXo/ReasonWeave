@@ -6,6 +6,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { createReasonWeaveMcpServer, getVersion } from '../mcp-server.mjs';
+import { SESSION_PROP, assertSessionId, SessionIdError } from '../src/core/bridge-utils.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -145,7 +146,7 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
         method: 'tools/call',
         params: {
           name: 'baton_status',
-          arguments: { as: 'impl' },
+          arguments: { as: 'impl', session_id: 'mcp-test-session-001' },
         },
       };
 
@@ -155,6 +156,118 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
       assert.ok(Array.isArray(resp.result.content));
       assert.match(resp.result.content[0].text, /0 open item/i);
     } finally {
+      sandbox.cleanup();
+    }
+  });
+
+  it('Session Prop 收口 (v2.1.6): assertSessionId 单元直测（trim 规范化 / 三类拒绝 / 宿主回退）', () => {
+    // 合法值（含首尾空白，应 trim 规范化）
+    assert.equal(assertSessionId({ session_id: '  sess-42  ' }), 'sess-42');
+    // 宿主回退：参数缺失但 env 注入
+    assert.equal(assertSessionId({}, { BATON_SESSION_ID: ' host-sess ' }), 'host-sess');
+    // 三类拒绝
+    for (const bad of ['', '   ', 123, null]) {
+      assert.throws(
+        () => assertSessionId({ session_id: bad }),
+        (e) => e instanceof SessionIdError && e.code === 'INVALID_SESSION_ID' && /InvalidParams: session_id/.test(e.message)
+      );
+    }
+    // 双缺失拒绝（含明确指引文案）
+    assert.throws(
+      () => assertSessionId({}, {}),
+      (e) => /refusing to silently fall back/.test(e.message)
+    );
+    // SESSION_PROP 单一事实源结构断言
+    assert.equal(SESSION_PROP.type, 'string');
+    assert.equal(SESSION_PROP.minLength, 1);
+    assert.equal(SESSION_PROP.pattern, '^\\S');
+    assert.ok(SESSION_PROP.description.includes('严禁复用工单'));
+  });
+
+  it('Session Prop 收口 (v2.1.6): 缺失/空串/全空白 session_id 被 14 个 Baton 工具统一拒绝', async () => {
+    const sandbox = createSandbox();
+    try {
+      const server = createReasonWeaveMcpServer({ cwd: sandbox.dir });
+      // 代表性工具覆盖两个 bridge 的共享路径：task-bridge 与 gate-bridge（均经 buildBatonEnv）
+      const probeTools = [
+        { name: 'baton_status', arguments: {} },
+        { name: 'baton_status', arguments: { session_id: '' } },
+        { name: 'baton_status', arguments: { session_id: '   ' } },
+        { name: 'baton_lane', arguments: { lane: 'audit' } },
+        { name: 'baton_lane', arguments: { lane: 'audit', session_id: '  ' } },
+      ];
+      for (const p of probeTools) {
+        const resp = await server.handleMessage({
+          jsonrpc: '2.0',
+          id: 90,
+          method: 'tools/call',
+          params: { name: p.name, arguments: p.arguments },
+        });
+        assert.equal(resp.result.isError, true, `${p.name} ${JSON.stringify(p.arguments)} 应被拒绝`);
+        assert.match(resp.result.content[0].text, /InvalidParams: session_id/);
+        // 干净错误：不带堆栈噪音
+        assert.doesNotMatch(resp.result.content[0].text, /at .*\(/);
+      }
+      // gate-bridge 同样被集中拦截（未确认时 Elicitation 先行，故用 confirmed+缺 session 验证）
+      const gateResp = await server.handleMessage({
+        jsonrpc: '2.0',
+        id: 91,
+        method: 'tools/call',
+        params: { name: 'gate_baton_accept', arguments: { ticket_id: 'FAKE-20260101-01-task-R1', confirmed: true } },
+      });
+      assert.equal(gateResp.result.isError, true);
+      assert.match(gateResp.result.content[0].text, /InvalidParams: session_id/);
+
+      // 合法 session_id 正常通过（非字符串也应被拒）
+      const nonStr = await server.handleMessage({
+        jsonrpc: '2.0',
+        id: 92,
+        method: 'tools/call',
+        params: { name: 'baton_status', arguments: { session_id: 12345 } },
+      });
+      assert.equal(nonStr.result.isError, true);
+      assert.match(nonStr.result.content[0].text, /InvalidParams: session_id/);
+    } finally {
+      sandbox.cleanup();
+    }
+  });
+
+  it('Session Prop 收口 (v2.1.6): tools/list 中全部 baton_*/gate_* 工具 schema 均带 minLength 与 pattern', async () => {
+    const server = createReasonWeaveMcpServer();
+    const resp = await server.handleMessage({ jsonrpc: '2.0', id: 95, method: 'tools/list' });
+    const bridged = resp.result.tools.filter(
+      (t) => (t.name.startsWith('baton_') || t.name.startsWith('gate_')) && t.inputSchema?.properties?.session_id
+    );
+    // 12 个 baton_* + 3 个 gate_baton_* = 15 个会话亲和工具（gate_orphan_clean 桥接 lab-orphan，不属此类）
+    assert.ok(bridged.length >= 14, `应至少 14 个带 session_id 的 Baton 桥接工具，实际 ${bridged.length}`);
+    for (const t of bridged) {
+      const sid = t.inputSchema.properties.session_id;
+      assert.ok(sid, `${t.name} 缺 session_id 属性`);
+      assert.equal(sid.minLength, 1, `${t.name} session_id 缺 minLength`);
+      assert.equal(sid.pattern, '^\\S', `${t.name} session_id 缺 pattern`);
+      assert.ok(
+        typeof sid.description === 'string' && sid.description.includes('严禁复用工单'),
+        `${t.name} session_id description 应包含「严禁复用工单」指引`
+      );
+    }
+  });
+
+  it('Session Prop 收口 (v2.1.6): 宿主注入 BATON_SESSION_ID 时未传参数可合法回退', async () => {
+    const sandbox = createSandbox();
+    const prev = process.env.BATON_SESSION_ID;
+    process.env.BATON_SESSION_ID = 'host-injected-session-xyz';
+    try {
+      const server = createReasonWeaveMcpServer({ cwd: sandbox.dir });
+      const resp = await server.handleMessage({
+        jsonrpc: '2.0',
+        id: 96,
+        method: 'tools/call',
+        params: { name: 'baton_status', arguments: { as: 'impl' } },
+      });
+      assert.equal(resp.result.isError, false, '宿主已注入 BATON_SESSION_ID 应合法回退');
+    } finally {
+      if (prev === undefined) delete process.env.BATON_SESSION_ID;
+      else process.env.BATON_SESSION_ID = prev;
       sandbox.cleanup();
     }
   });
