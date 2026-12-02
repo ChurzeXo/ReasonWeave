@@ -78,6 +78,27 @@ function flagValue(args, name) {
   }
   return undefined;
 }
+/**
+ * Extract positional arguments while skipping option flags and their values.
+ * Handles both `--flag value` and `--flag=value`.
+ */
+function extractPositionalArgs(args, valFlags = []) {
+  const valSet = new Set(valFlags);
+  const out = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === '--') {
+      out.push(...args.slice(i + 1));
+      break;
+    }
+    if (a.startsWith('-')) {
+      if (!a.includes('=') && valSet.has(a)) i++;
+      continue;
+    }
+    out.push(a);
+  }
+  return out;
+}
 function resolveRoot(args) {
   // 1. 显式 --root <path> / --root=<path>（须含 .handoff-hub.json）
   const rv = flagValue(args, '--root');
@@ -2213,10 +2234,16 @@ function setFM(file, patch) {
 }
 
 function cmdNew(args) {
+  if (args.includes('--help') || args.includes('-h')) {
+    console.log(MODE === 'intra-repo'
+      ? '用法（仓内模式）: baton new <lane> <type> <标题...> [--as <lane>] [--from <lane>] [--workspace same|separate|worktree] [--profile full|readonly] [--id-format session|timestamp|legacy]'
+      : '用法: baton new <target> <type> <标题...> [--id-format session|timestamp|legacy]');
+    process.exit(0);
+  }
   assertWorkspaceJail('new');
   if (MODE === 'intra-repo') return cmdNewIntra(args);
   // ── 跨仓模式（逐字保留旧行为）──
-  const [target, type, ...rest] = args;
+  const [target, type, ...rest] = extractPositionalArgs(args, ['--id-format']);
   if (!target || !type) { console.error('用法: handoff new <target> <type> <标题...>'); process.exit(2); }
   if (!TARGETS.has(target.toLowerCase())) { console.error(`target 必须是 ${[...TARGETS].join(' / ')}`); process.exit(2); }
   if (!TYPES.has(type.toLowerCase())) { console.error(`type 必须是 ${[...TYPES].join(' / ')}`); process.exit(2); }
@@ -2283,8 +2310,9 @@ function cmdNew(args) {
 // 仓内模式：new <lane> <type> "<标题>" —— lane = 接收通道（= 回执撰写方 = 文件名前缀）
 function cmdNewIntra(args) {
   assertWorkspaceJail('new');
-  const [lane, type, ...rest] = args;
-  if (!lane || !type) { console.error('用法（仓内模式）: handoff new <lane> <type> <标题...>'); process.exit(2); }
+  const pos = extractPositionalArgs(args, ['--workspace', '-ws', '--profile', '--from', '-from', '--as', '-as', '--by', '--id-format']);
+  const [lane, type, ...restClean] = pos;
+  if (!lane || !type) { console.error('用法（仓内模式）: handoff new <lane> <type> <标题...> [--as <lane>] [--from <lane>] [--workspace worktree]'); process.exit(2); }
   const lanes = new Set((HUB_CONFIG.lanes || []).map(s => String(s).toLowerCase()));
   if (lanes.size && !lanes.has(lane.toLowerCase())) {
     console.error(`lane 必须是 ${[...lanes].join(' / ')}（来自 .handoff-hub.json）`);
@@ -2299,31 +2327,10 @@ function cmdNewIntra(args) {
   if (!types.has(type.toLowerCase())) { console.error(`type 必须是 ${[...types].join(' / ')}`); process.exit(2); }
   const l = lane.toLowerCase();
   const ty = type.toLowerCase();
-  let ws = HUB_CONFIG.workspace_default || 'same';
-  let fromLane = '';
-  let toolProfile = 'full';
-  const restClean = [];
-  for (let i = 0; i < rest.length; i++) {
-    if ((rest[i] === '--workspace' || rest[i] === '-ws') && rest[i + 1]) {
-      const candidate = rest[i + 1].toLowerCase();
-      if (['same', 'separate', 'worktree'].includes(candidate)) {
-        ws = candidate;
-      }
-      i++;
-    } else if (rest[i] === '--profile' && rest[i + 1]) {
-      toolProfile = rest[i + 1].toLowerCase();
-      i++;
-    } else if (rest[i].startsWith('--profile=')) {
-      toolProfile = rest[i].slice('--profile='.length).toLowerCase();
-    } else if ((rest[i] === '--from' || rest[i] === '-from' || rest[i] === '--as' || rest[i] === '-as') && rest[i + 1]) {
-      fromLane = rest[i + 1].toLowerCase();
-      i++;
-    } else if (rest[i].startsWith('--from=') || rest[i].startsWith('--as=')) {
-      fromLane = rest[i].split('=')[1].toLowerCase();
-    } else {
-      restClean.push(rest[i]);
-    }
-  }
+  const wsCandidate = (flagValue(args, '--workspace') || flagValue(args, '-ws') || '').toLowerCase();
+  const ws = ['same', 'separate', 'worktree'].includes(wsCandidate) ? wsCandidate : (HUB_CONFIG.workspace_default || 'same');
+  const toolProfile = (flagValue(args, '--profile') || 'full').toLowerCase();
+  let fromLane = (flagValue(args, '--from') || flagValue(args, '-from') || flagValue(args, '--as') || flagValue(args, '-as') || flagValue(args, '--by') || '').toLowerCase();
   // 权威身份级联推导（ADR-0016）：
   // --from/--as > HANDOFF_LANE > getSessionLane() > default_initiator_lane (impl)
   if (!fromLane) fromLane = (process.env.HANDOFF_LANE || '').toLowerCase().trim();
@@ -2464,16 +2471,13 @@ function assertCloseDirection(id, fm, args) {
  * 发起方收回执即审计，通过则一次闭环（不再有单独的 close 步骤），不过则 reject 退回。
  * `close` 保留为 accept 同义别名（历史交接文档大量写「handoff close」，迁移平滑）。 */
 function cmdAccept(args) {
-  const noteIdx = args.indexOf('-n');
-  const note = noteIdx !== -1 ? args[noteIdx + 1]?.trim() : undefined;
-  const byIdx = args.indexOf('--by');
-  const asIdx = args.indexOf('--as');
-  const asLane = asIdx !== -1 ? args[asIdx + 1]?.trim() : (byIdx !== -1 ? args[byIdx + 1]?.trim() : undefined);
-  const skipIdx = new Set();
-  if (noteIdx !== -1) { skipIdx.add(noteIdx); skipIdx.add(noteIdx + 1); }
-  if (byIdx !== -1) { skipIdx.add(byIdx); skipIdx.add(byIdx + 1); }
-  if (asIdx !== -1) { skipIdx.add(asIdx); skipIdx.add(asIdx + 1); }
-  const rawId = args.find((a, i) => !a.startsWith('-') && !skipIdx.has(i));
+  if (args.includes('--help') || args.includes('-h')) {
+    console.log('用法: baton accept <id> -n "<验收结论>" [--as <lane> | --by <lane>] [--prune-worktree]（close 为同义别名）');
+    process.exit(0);
+  }
+  const note = (flagValue(args, '-n') || flagValue(args, '--reason'))?.trim();
+  const asLane = (flagValue(args, '--as') || flagValue(args, '-as') || flagValue(args, '--by'))?.trim();
+  const [rawId] = extractPositionalArgs(args, ['-n', '--reason', '--as', '-as', '--by']);
   if (!rawId || !note) {
     console.error('用法: handoff accept <id> -n "<验收结论>" [--as <lane>]（close 为同义别名）');
     // 2026-10-18 修：仓内没有「依赖方 / 本仓适配」概念（双方是同仓 lane），责任描述按模式分支
@@ -2699,19 +2703,16 @@ function stripReverseOutboundPrompt(note) {
  * 驳回理由追加进回执文件「驳回记录」节（回执是执行方产物，驳回是发起方反馈，落同一文件便于对账）；
  * 状态翻 forwarded 表达「待执行方继续改」。 */
 function cmdReject(args) {
-  const noteIdx = args.indexOf('-n');
-  const rawNote = noteIdx !== -1 ? args[noteIdx + 1]?.trim() : undefined;
+  if (args.includes('--help') || args.includes('-h')) {
+    console.log('用法: baton reject <id> -n "<驳回理由>" [--as <lane> | --by <lane>]');
+    process.exit(0);
+  }
+  const rawNote = (flagValue(args, '-n') || flagValue(args, '--reason'))?.trim();
   let note = rawNote !== undefined ? rawNote.replace(/\\r\\n/g, '\n').replace(/\\n/g, '\n') : undefined;
   note = stripReverseOutboundPrompt(note);
-  const byIdx = args.indexOf('--by');
-  const asIdx = args.indexOf('--as');
-  const byArg = byIdx !== -1 ? args[byIdx + 1]?.trim() : undefined;
-  const asArg = asIdx !== -1 ? args[asIdx + 1]?.trim() : undefined;
-  const skipIdx = new Set();
-  if (noteIdx !== -1) { skipIdx.add(noteIdx); skipIdx.add(noteIdx + 1); }
-  if (byIdx !== -1) { skipIdx.add(byIdx); skipIdx.add(byIdx + 1); }
-  if (asIdx !== -1) { skipIdx.add(asIdx); skipIdx.add(asIdx + 1); }
-  const rawId = args.find((a, i) => !a.startsWith('-') && !skipIdx.has(i));
+  const byArg = flagValue(args, '--by')?.trim();
+  const asArg = (flagValue(args, '--as') || flagValue(args, '-as'))?.trim();
+  const [rawId] = extractPositionalArgs(args, ['-n', '--reason', '--as', '-as', '--by']);
   if (!rawId || !note) {
     console.error('用法: handoff reject <id> -n "<驳回理由>" [--as <lane> | --by <lane>]');
     console.error('驳回门禁：审计不通过必须写清驳回理由（缺什么 / 差在哪），无理由不允许退回。');
@@ -2923,16 +2924,13 @@ function cmdReject(args) {
 
 /** 审计重开（reopen · P1-5）：针对误闭环工单提供安全追回通道，消除永久假绿灯 */
 function cmdReopen(args) {
-  const noteIdx = args.indexOf('-n');
-  const note = noteIdx !== -1 ? args[noteIdx + 1]?.trim() : undefined;
-  const asIdx = args.indexOf('--as');
-  const byIdx = args.indexOf('--by');
-  const asLane = asIdx !== -1 ? args[asIdx + 1]?.trim() : (byIdx !== -1 ? args[byIdx + 1]?.trim() : undefined);
-  const skipIdx = new Set();
-  if (noteIdx !== -1) { skipIdx.add(noteIdx); skipIdx.add(noteIdx + 1); }
-  if (asIdx !== -1) { skipIdx.add(asIdx); skipIdx.add(asIdx + 1); }
-  if (byIdx !== -1) { skipIdx.add(byIdx); skipIdx.add(byIdx + 1); }
-  const rawId = args.find((a, i) => !a.startsWith('-') && !skipIdx.has(i));
+  if (args.includes('--help') || args.includes('-h')) {
+    console.log('用法: baton reopen <id> -n "<重开理由>" [--as <lane> | --by <lane>]');
+    process.exit(0);
+  }
+  const note = (flagValue(args, '-n') || flagValue(args, '--reason'))?.trim();
+  const asLane = (flagValue(args, '--as') || flagValue(args, '-as') || flagValue(args, '--by'))?.trim();
+  const [rawId] = extractPositionalArgs(args, ['-n', '--reason', '--as', '-as', '--by']);
   if (!rawId || !note) {
     console.error('用法: baton reopen <id> -n "<重开理由>" [--as <lane>]');
     console.error('重开门禁：误闭环重开必须写清重开理由（为何追回 / 发现了什么遗漏），无理由不允许重开。');
@@ -3039,16 +3037,13 @@ function resolveInitiatorLaneForOp(op, asLane, fm, id) {
 
 /** 工单作废（cancel）：为未闭环但不再推进/被取代的工单提供显式终态 */
 function cmdCancel(args) {
-  const noteIdx = args.indexOf('-n');
-  const reasonFlag = flagValue(args, '--reason');
-  const note = (noteIdx !== -1 ? args[noteIdx + 1]?.trim() : undefined) || reasonFlag?.trim();
-  const asLane = flagValue(args, '--as') || flagValue(args, '--by');
-  const valFlags = ['-n', '--reason', '--as', '--by'];
-  const skipIdx = new Set();
-  for (let i = 0; i < args.length; i++) {
-    if (valFlags.includes(args[i])) { skipIdx.add(i); skipIdx.add(i + 1); }
+  if (args.includes('--help') || args.includes('-h')) {
+    console.log('用法: baton cancel <id> -n "<作废理由>" [--as <lane> | --by <lane>] [--prune-worktree]');
+    process.exit(0);
   }
-  const rawId = args.find((a, i) => !a.startsWith('-') && !skipIdx.has(i));
+  const note = (flagValue(args, '-n') || flagValue(args, '--reason'))?.trim();
+  const asLane = (flagValue(args, '--as') || flagValue(args, '-as') || flagValue(args, '--by'))?.trim();
+  const [rawId] = extractPositionalArgs(args, ['-n', '--reason', '--as', '-as', '--by']);
   if (!rawId || !note) {
     console.error('用法: baton cancel <id> -n "<作废理由>" [--as <lane>] [--prune-worktree]');
     console.error('作废门禁：必须写明作废/取代理由（例如需求变更、任务已拆分至新单），无理由不允许作废。');
@@ -3130,20 +3125,19 @@ function parseOlderThanMs(rawVal) {
 
 /** 物理归档（archive）：将终态工单（closed / cancelled）连同回执迁入 archive/YYYY-MM/ 冷归档目录 */
 function cmdArchive(args) {
+  if (args.includes('--help') || args.includes('-h')) {
+    console.log('用法: baton archive <id1> [id2 ...] [-n "<归档说明>"] [--as <lane>] [--dry-run]');
+    console.log('   或: baton archive --older-than <天数|时长，如 7d> [--status closed,cancelled] [--dry-run]');
+    process.exit(0);
+  }
   assertWorkspaceJail('archive');
-  const noteIdx = args.indexOf('-n');
-  const reason = (noteIdx !== -1 ? args[noteIdx + 1]?.trim() : undefined) || flagValue(args, '--reason')?.trim();
-  const asLane = flagValue(args, '--as') || flagValue(args, '--by');
+  const reason = (flagValue(args, '-n') || flagValue(args, '--reason'))?.trim();
+  const asLane = flagValue(args, '--as') || flagValue(args, '-as') || flagValue(args, '--by');
   const olderThanRaw = flagValue(args, '--older-than');
   const statusFilterRaw = flagValue(args, '--status');
   const isDryRun = args.includes('--dry-run');
 
-  const valFlags = ['-n', '--reason', '--as', '--by', '--older-than', '--status'];
-  const skipIdx = new Set();
-  for (let i = 0; i < args.length; i++) {
-    if (valFlags.includes(args[i])) { skipIdx.add(i); skipIdx.add(i + 1); }
-  }
-  const rawIds = args.filter((a, i) => !a.startsWith('-') && !skipIdx.has(i));
+  const rawIds = extractPositionalArgs(args, ['-n', '--reason', '--as', '-as', '--by', '--older-than', '--status']);
 
   if (!rawIds.length && olderThanRaw === undefined) {
     console.error('用法: baton archive <id1> [id2 ...] [-n "<归档说明>"] [--as <lane>] [--dry-run]');
@@ -3409,15 +3403,18 @@ function printReceiptDeliveryLine(rFile, needsChange, isDelivered = false) {
 }
 
 function cmdReceipt(args) {
+  if (args.includes('--help') || args.includes('-h')) {
+    console.log('用法: baton receipt <id> [-n "<回执正文>"] [--deliver|--draft] [--as <lane>] [--needs-change] [--no-needs-change] [--audit-nonce "<nonce>"] [--auto-nonce] [--evidence-paths "a,b"] [--evidence-commits "sha"] [--evidence-repo key] [--evidence-note "..."]');
+    process.exit(0);
+  }
   const explicitDeliver = args.includes('--deliver');
   const isDraft = args.includes('--draft');
   const hasNeedsChange = args.includes('--needs-change');
   const hasNoNeedsChange = args.includes('--no-needs-change');
   const isAutoNonce = args.includes('--auto-nonce');
   const auditNonceInput = flagValue(args, '--audit-nonce');
-  const asInput = flagValue(args, '--as') || flagValue(args, '--by');
-  const noteIdx = args.indexOf('-n');
-  const rawNote = noteIdx !== -1 ? args[noteIdx + 1]?.trim() : undefined;
+  const asInput = flagValue(args, '--as') || flagValue(args, '-as') || flagValue(args, '--by');
+  const rawNote = flagValue(args, '-n')?.trim();
   let note = rawNote !== undefined ? rawNote.replace(/\\r\\n/g, '\n').replace(/\\n/g, '\n') : undefined;
   note = stripReverseOutboundPrompt(note);
   // evidence flags（P0-c）：CLI 传入可核验证据，落进 frontmatter 供门禁/check 校验
@@ -3428,10 +3425,7 @@ function cmdReceipt(args) {
     note: flagValue(args, '--evidence-note'),
   };
   // 稳健取 id：跳过「带值 flag」的值位（-n 与 evidence 系列），避免把 flag 值误当 id
-  const valFlags = ['-n', '--evidence-commits', '--evidence-paths', '--evidence-repo', '--evidence-note', '--audit-nonce', '--as', '--by'];
-  const valueIdx = new Set();
-  for (let i = 0; i < args.length; i++) if (valFlags.includes(args[i])) valueIdx.add(i + 1);
-  const rawId = args.find((a, i) => !a.startsWith('-') && !valueIdx.has(i));
+  const [rawId] = extractPositionalArgs(args, ['-n', '--evidence-commits', '--evidence-paths', '--evidence-repo', '--evidence-note', '--audit-nonce', '--as', '-as', '--by']);
   if (!rawId) { console.error('用法: handoff receipt <id> [-n "<回执正文>"] [--deliver|--draft] [--as <lane>] [--needs-change] [--no-needs-change] [--audit-nonce "<nonce>"] [--evidence-paths "a,b"] [--evidence-commits "sha"] [--evidence-repo key] [--evidence-note "..."]'); process.exit(2); }
   const id = resolveTicketId(rawId, { strictRound: true, op: 'receipt' });
   const hFile = path.join(H_DIR, `${id}.md`);
@@ -3680,15 +3674,15 @@ function cmdReceipt(args) {
 
 /** 执行方显式终态交付（deliver）：会话收尾且自检全过时宣布完成交付并落印 delivered_at，推进为 delivered 态 */
 function cmdDeliver(args) {
-  const noteIdx = args.indexOf('-n');
-  const rawNote = noteIdx !== -1 ? args[noteIdx + 1]?.trim() : undefined;
+  if (args.includes('--help') || args.includes('-h')) {
+    console.log('用法: baton deliver <id> [-n "<交付补充说明>"] [--as <lane>]');
+    process.exit(0);
+  }
+  const rawNote = flagValue(args, '-n')?.trim();
   let note = rawNote !== undefined ? rawNote.replace(/\\r\\n/g, '\n').replace(/\\n/g, '\n') : undefined;
   note = stripReverseOutboundPrompt(note);
-  const asInput = flagValue(args, '--as') || flagValue(args, '--by');
-  const valFlags = ['-n', '--evidence-commits', '--evidence-paths', '--evidence-repo', '--evidence-note', '--as', '--by'];
-  const valueIdx = new Set();
-  for (let i = 0; i < args.length; i++) if (valFlags.includes(args[i])) valueIdx.add(i + 1);
-  const rawId = args.find((a, i) => !a.startsWith('-') && !valueIdx.has(i));
+  const asInput = flagValue(args, '--as') || flagValue(args, '-as') || flagValue(args, '--by');
+  const [rawId] = extractPositionalArgs(args, ['-n', '--evidence-commits', '--evidence-paths', '--evidence-repo', '--evidence-note', '--as', '-as', '--by']);
   if (!rawId) {
     console.error('用法: baton deliver <id> [-n "<交付补充说明>"] [--as <lane>]');
     console.error('交付语义：由执行方在自检全过、会话收尾时显式提交终态交付，烙印 delivered_at 并通知发起方验收。');
@@ -4343,8 +4337,12 @@ function cmdOpen(args) {
 
 /** 审计防伪挑战令牌管理 (baton nonce <id> [--reissue]) */
 function cmdNonce(args) {
+  if (args.includes('--help') || args.includes('-h')) {
+    console.log('用法: baton nonce <id> [--reissue] [--as <lane>]');
+    process.exit(0);
+  }
   const isReissue = args.includes('--reissue') || args.includes('--rotate') || args.includes('-r');
-  const rawId = args.find(a => !a.startsWith('-'));
+  const [rawId] = extractPositionalArgs(args, ['--as', '-as', '--by']);
   if (!rawId) {
     console.error('用法: baton nonce <id> [--reissue]');
     console.error('查看或重签工单的 Audit Nonce 防伪挑战令牌。');
@@ -4383,7 +4381,11 @@ function cmdNonce(args) {
  * 为什么只列元数据 + 节标题 + 首行：收/写/收回执前只需要「这份交接讲什么、该谁动」，
  * 不必为判断是否相关而吞掉整篇正文（P2 Path 定向：LLM 只读该份的摘要，仍按需 read 全文）。 */
 function cmdShow(args) {
-  const [rawId] = args.filter(a => !a.startsWith('-'));
+  if (args.includes('--help') || args.includes('-h')) {
+    console.log('用法: baton show <id> [--nonce] [--strict-round] [--json] [--as <lane>]');
+    process.exit(0);
+  }
+  const [rawId] = extractPositionalArgs(args, ['--as', '-as', '--by']);
   if (!rawId) { console.error('用法: handoff show <id> [--nonce]'); process.exit(2); }
   const isResp = rawId.endsWith('-resp');
   let id = resolveTicketId(rawId, {
@@ -4818,7 +4820,11 @@ function sanitizeTaskTopic(rawTitle) {
 }
 
 function cmdCheck(args = []) {
-  const rawId = args.find(a => !a.startsWith('-'));
+  if (args.includes('--help') || args.includes('-h')) {
+    console.log('用法: baton check [<id>] [--fix] [--as <lane>]');
+    process.exit(0);
+  }
+  const [rawId] = extractPositionalArgs(args, ['--as', '-as', '--by']);
   const targetId = resolveTicketId(rawId);
   const resolvedArgs = (targetId && targetId !== rawId)
     ? args.map(a => a === rawId ? targetId : a)
@@ -4844,7 +4850,7 @@ function cmdCheck(args = []) {
 function cmdCheckCross(args = []) {
   const problems = [];
   const isFix = args.includes('--fix');
-  const targetId = args.find(a => !a.startsWith('-'));
+  const [targetId] = extractPositionalArgs(args, ['--as', '-as', '--by']);
   let hAll = fs.existsSync(H_DIR) ? fs.readdirSync(H_DIR).filter(f => f.endsWith('.md')) : [];
   if (targetId) {
     const cleanId = targetId.replace(/\.md$/, '').replace(/-resp$/, '');
@@ -4984,7 +4990,7 @@ function cmdCheckCross(args = []) {
 function cmdCheckIntra(args = []) {
   const problems = [];
   const isFix = args.includes('--fix');
-  const targetId = args.find(a => !a.startsWith('-'));
+  const [targetId] = extractPositionalArgs(args, ['--as', '-as', '--by']);
   const lanes = new Set((HUB_CONFIG.lanes || []).map(s => String(s).toLowerCase()));
   const targets = new Set((HUB_CONFIG.targets || []).map(s => String(s).toLowerCase()));
   const types = new Set([...(HUB_CONFIG.types || []), ...INTRA_TYPES].map(s => String(s).toLowerCase()));
@@ -5457,7 +5463,11 @@ function writeLatestPrompt(promptText, title, ticketId) {
 }
 
 function cmdPrompt(args) {
-  const [rawId] = args.filter(a => !a.startsWith('--'));
+  if (args.includes('--help') || args.includes('-h')) {
+    console.log('用法: baton prompt <id> [--as <lane>]');
+    process.exit(0);
+  }
+  const [rawId] = extractPositionalArgs(args, ['--as', '-as', '--by']);
   if (!rawId) { console.error('用法: handoff prompt <id>'); process.exit(2); }
   const id = resolveTicketId(rawId, { warnOnStaleRedirect: true, op: 'prompt' });
   const hFile = path.join(H_DIR, `${id}.md`);

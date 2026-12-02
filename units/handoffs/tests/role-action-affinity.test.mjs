@@ -403,4 +403,36 @@ describe('Baton ADR-0019: 声明式 Role-Action 权能矩阵与会话-工单互�
     }
   });
 
+  test('Case 10: 所有核心子命令前置 --as <lane> 不误判为位置参数，且 --help 均返回 Exit 0', () => {
+    const tmpDir = createTestRepo('baton-flag-pos-');
+    try {
+      for (const sub of ['new', 'show', 'accept', 'reject', 'reopen', 'cancel', 'archive', 'receipt', 'deliver', 'forward', 'wait', 'nonce', 'check', 'prompt']) {
+        const h = runBaton(tmpDir, `${sub} --help`);
+        assert.equal(h.status, 0, `${sub} --help 应返回 0，实际 ${h.status}: ${h.stderr}`);
+      }
+
+      // 1. baton new --as coordinator impl task "..."
+      const newRes = runBaton(tmpDir, 'new --as coordinator impl task "前置 --as 建单"', {
+        BATON_SESSION_ID: 'sess-c10-init',
+      });
+      assert.equal(newRes.status, 0, newRes.stderr);
+      const id = extractTicketId(newRes.stdout);
+
+      // 2. baton show --as arch <id>
+      const showRes = runBaton(tmpDir, `show --as arch ${id}`, {
+        BATON_SESSION_ID: 'sess-c10-init',
+      });
+      assert.equal(showRes.status, 0, showRes.stderr);
+      assert.match(showRes.stdout, new RegExp(id));
+
+      // 3. baton check --as coordinator <id>
+      const checkRes = runBaton(tmpDir, `check --as coordinator ${id}`, {
+        BATON_SESSION_ID: 'sess-c10-init',
+      });
+      assert.doesNotMatch(checkRes.stderr, /找不到交接文件:\s*coordinator\.md/);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
 });
