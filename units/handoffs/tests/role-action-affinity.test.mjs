@@ -378,4 +378,29 @@ describe('Baton ADR-0019: 声明式 Role-Action 权能矩阵与会话-工单互�
     }
   });
 
+  test('Case 9: baton forward --wait --as <lane> 与 forward --help 契约对齐（不将 <lane> 误判为工单 ID）', () => {
+    const tmpDir = createTestRepo('baton-fwd-as-');
+    try {
+      const helpRes = runBaton(tmpDir, 'forward --help');
+      assert.equal(helpRes.status, 0, helpRes.stderr);
+      assert.match(helpRes.stdout, /--as <lane>/);
+
+      const newRes = runBaton(tmpDir, 'new impl task "测试 forward --wait --as" --from coordinator', {
+        BATON_SESSION_ID: 'sess-c9-init',
+      });
+      assert.equal(newRes.status, 0, newRes.stderr);
+      const id = extractTicketId(newRes.stdout);
+
+      // forward --wait --as coordinator 不应把 coordinator 当成第二个工单 ID 报找不到交接文档
+      const fwdRes = runBaton(tmpDir, `forward ${id} --wait --as coordinator --timeout 1s --settle 0s`, {
+        BATON_SESSION_ID: 'sess-c9-init',
+      });
+      assert.doesNotMatch(fwdRes.stderr, /找不到交接文档|coordinator\.md/);
+      assert.match(fwdRes.stdout, /已标记转递/);
+      assert.match(fwdRes.stdout, /等待|监听|wait/i);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
 });

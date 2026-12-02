@@ -6,7 +6,13 @@
 
 ---
 
-## [Unreleased] - 2026-12-02 · 轮次演进防串单、防重复驳回、`.bak.md` 过滤与负向唤醒纠偏（未动 STUB_BODY，消费方无需重刷接入桩）
+## [2.2.1] - 2026-12-02 · 修复 `baton forward --wait --as <lane>` 误判 `<lane>` 为工单 ID 及 `forward --help` 缺失 `--as` 说明（未动 STUB_BODY，消费方无需重刷接入桩）
+
+- **修复 `baton forward --wait --as <lane>` 报错**：`cmdForward` 透传 `waitArgs` 时剥离 forward 专属参数（`--as` / `-as` / `--by` / `--round` 及其值与 `rawIds`），同时在 `cmdWait` 的 `valFlags` 中补齐 `--as` / `-as` / `--by` / `--round`，彻底消除监听子命令将 `<lane>` 误判为工单编号导致的报错退出。
+- **修复 `baton forward --help` / `baton wait --help`**：支持直接返回 Exit 0 并输出完整选项说明（含 `--as <lane>`、`--round <N>`、`--no-wait`、`--timeout`、`--settle`），同步在 `baton --help` 总览中补充 `[--as <lane>]`。
+- **回归测试**：在 `units/handoffs/tests/role-action-affinity.test.mjs` 新增 Case 9 覆盖 `baton forward --help` 与 `baton forward --wait --as <lane>`。
+
+## [2.2.0] - 2026-12-02 · 轮次演进防串单、防重复驳回、`.bak.md` 过滤与负向唤醒纠偏（未动 STUB_BODY，消费方无需重刷接入桩）
 
 - **P0-1 防跨轮次串单 (`STALE_ROUND_MISMATCH` / `STALE_ROUND_REDIRECT`)**：`resolveTicketId` 在写命令（`reject` / `receipt` / `deliver` / `forward` / `accept` / `reopen` / `cancel` / `archive`）显式传入过期 `-R<M>` 后缀时 Fail-Closed 硬拒绝并提示最新轮次；只读 `show` 自动重定向时在首行打印 `⚠️ STALE_ROUND_REDIRECT`（支持 `--strict-round` 拦截）。
 - **P0-2 禁止对已驳回未整改工单重复 `reject` (`ALREADY_REJECTED_AWAITING_REWORK`)**：移除 `cmdReject` 的 `!isAuditor` 豁免，只要 `status === 'forwarded'` 且 `rejected_at` 非空（尚未被 `baton forward` 清除），所有角色一律 Fail-Closed 拦截，防止空刷轮次。

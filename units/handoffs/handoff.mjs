@@ -4045,19 +4045,50 @@ function getActiveUnwatchedDebt() {
 }
 
 async function cmdForward(args) {
+  if (args.includes('--help') || args.includes('-h')) {
+    const isZh = detectLang() === 'zh';
+    if (isZh) {
+      console.log(`用法: baton forward <id1> [id2 ...] [--wait] [--async] [--daemon] [--blind] [--as <lane>] [--round <N>] [--no-wait] [--timeout <dur>] [--settle <dur>]
+
+选项:
+  --as <lane>         显式声明发起方角色身份（如 coordinator / impl / arch）
+  --wait, -w          标记转递后在当前终端/宿主后台挂起监听，回执到达时唤醒
+  --async             多工单并发派发（仅限 >1 份工单，随后需运行 baton wait ...）
+  --daemon, -d        非托管交互终端下脱钩后台守护监听
+  --blind, -b         物理双盲脱敏（派发至 audit 时脱敏思维链与主观自辩）
+  --round <N>         显式指定/演进工单轮次
+  --no-wait           显式声明本次无需挂起监听
+  --timeout <dur>     监听超时时长（透传至 wait）
+  --settle <dur>      回执到达后的平息缓冲期（透传至 wait）`);
+    } else {
+      console.log(`Usage: baton forward <id1> [id2 ...] [--wait] [--async] [--daemon] [--blind] [--as <lane>] [--round <N>] [--no-wait] [--timeout <dur>] [--settle <dur>]
+
+Options:
+  --as <lane>         Explicitly declare initiator lane identity (e.g., coordinator / impl / arch)
+  --wait, -w          Mark forwarded and block/listen for delivery wakeup
+  --async             Concurrent batch dispatch (requires >1 tickets, follow with baton wait)
+  --daemon, -d        Detached background daemon listener (interactive terminal only)
+  --blind, -b         Double-blind sanitization (strips subjective thinking/excuses)
+  --round <N>         Explicitly set/evolve ticket round
+  --no-wait           Explicitly skip starting a listener
+  --timeout <dur>     Wait timeout duration (forwarded to wait)
+  --settle <dur>      Post-delivery settle window (forwarded to wait)`);
+    }
+    process.exit(0);
+  }
   assertWorkspaceJail('forward');
   const isDaemon = args.includes('--daemon') || args.includes('-d');
   const shouldWait = args.includes('--wait') || args.includes('-w');
   const isAsync = args.includes('--async') || args.includes('--detach');
   const isBlind = args.includes('--blind') || args.includes('-b');
   const noWaitExplicit = args.includes('--no-wait');
-  const valFlags = ['--timeout', '-t', '--interval', '-i', '--round', '--as', '-as', '--settle', '-s', '--settle-ms'];
+  const valFlags = ['--timeout', '-t', '--interval', '-i', '--round', '--as', '-as', '--by', '--settle', '-s', '--settle-ms'];
   const valueIdx = new Set();
   for (let i = 0; i < args.length; i++) if (valFlags.includes(args[i])) valueIdx.add(i + 1);
   const rawIds = args.filter((a, i) => !a.startsWith('-') && !valueIdx.has(i));
 
   if (!rawIds.length) {
-    console.error('用法: baton forward <id1> [id2 ...] [--wait] [--async] [--daemon] [--blind]');
+    console.error('用法: baton forward <id1> [id2 ...] [--wait] [--async] [--daemon] [--blind] [--as <lane>] [--round <N>] [--no-wait]');
     process.exit(2);
   }
   const ids = rawIds.map(rid => resolveTicketId(rid, { strictRound: true, op: 'forward' }));
@@ -4255,7 +4286,17 @@ async function cmdForward(args) {
   }
 
   if (isDaemon || shouldWait) {
-    const waitArgs = args.filter(a => a !== '--wait' && a !== '-w' && a !== '--daemon' && a !== '-d' && a !== '--blind' && a !== '--async' && a !== '--detach' && !ids.includes(a));
+    const forwardOnlyBoolFlags = new Set(['--wait', '-w', '--daemon', '-d', '--blind', '-b', '--async', '--detach', '--no-wait']);
+    const forwardOnlyValFlags = new Set(['--as', '-as', '--by', '--round']);
+    const waitArgs = [];
+    for (let i = 0; i < args.length; i++) {
+      const a = args[i];
+      if (ids.includes(a) || rawIds.includes(a)) continue;
+      if (forwardOnlyBoolFlags.has(a)) continue;
+      if (forwardOnlyValFlags.has(a)) { i++; continue; }
+      if ([...forwardOnlyValFlags].some(f => a.startsWith(f + '='))) continue;
+      waitArgs.push(a);
+    }
     if (isDaemon && !isAgentEnvironment()) {
       // 人类交互终端显式指定 --daemon：走脱钩后台守护（秒退）
       spawnDaemonWait(ids, waitArgs);
@@ -6527,6 +6568,13 @@ function isDeliveryValid(deliveredAt, rejectedAt) {
 }
 
 async function cmdWait(args) {
+  if (args.includes('--help') || args.includes('-h')) {
+    console.log('用法: baton wait <id1> [id2 ...] [--any|--all] [--timeout <duration>] [--interval <duration>] [--settle <duration>] [--daemon] [--as <lane>]');
+    console.log('示例: baton wait SWOOP-20261104-01-feat --timeout 60m --settle 10s --daemon');
+    console.log('      baton wait ID-1 ID-2 --any      # 竞态首个到达即平息唤醒 (Race)');
+    console.log('      baton wait ID-1 ID-2 --all      # 全部任务全量交付后统一平息唤醒 (Join, 默认)');
+    process.exit(0);
+  }
   const timeoutVal = flagValue(args, '--timeout') || flagValue(args, '-t');
   const intervalVal = flagValue(args, '--interval') || flagValue(args, '-i');
   const settleVal = flagValue(args, '--settle') || flagValue(args, '-s') || (flagValue(args, '--settle-ms') ? `${flagValue(args, '--settle-ms')}ms` : undefined);
@@ -6549,7 +6597,7 @@ async function cmdWait(args) {
     return parseDuration(raw, 10); // 默认 10 秒会话平息缓冲期，等待执行方会话彻底收尾
   })();
 
-  const valFlags = ['--timeout', '-t', '--interval', '-i', '--settle', '-s', '--settle-ms'];
+  const valFlags = ['--timeout', '-t', '--interval', '-i', '--settle', '-s', '--settle-ms', '--as', '-as', '--by', '--round'];
   const valueIdx = new Set();
   for (let i = 0; i < args.length; i++) if (valFlags.includes(args[i])) valueIdx.add(i + 1);
   const rawIds = args.filter((a, i) => !a.startsWith('-') && !valueIdx.has(i));
@@ -7268,8 +7316,8 @@ switch (cmd) {
                                                登记回执并翻 received（可选 --deliver 一步直达交付）
   baton deliver <id> [-n "<交付补充说明>"]     执行方终态交付并翻 delivered（触发发起方独立实测）
   baton throttle <id> -- <cmd...>              静默管道运行耗时任务（三级中断过滤，仅在失败/交付时唤醒）
-  baton forward <id> [--wait] [--daemon] [--blind]
-                                               标记已转递（--wait 托管阻塞监听；--daemon 脱钩后台守护；--blind 双盲脱敏）
+  baton forward <id> [--wait] [--daemon] [--blind] [--as <lane>]
+                                               标记已转递（--wait 托管阻塞监听；--daemon 脱钩后台守护；--blind 双盲脱敏；--as 显式身份）
   baton wait <id1> [id2 ...] [--any|--all] [--timeout <dur>] [--settle <dur>] [--daemon]
                                                0-Token 事件监听回执交付到达并 Exit 0 自动唤醒（支持多 ID 聚合等待 --any/--all 与平息缓冲防抢跑；--daemon 终端脱钩入后台）
   baton open <id>                              打开交接文件
@@ -7309,8 +7357,8 @@ Usage:
                                                Record receipt and set received (optional --deliver for one-step delivery)
   baton deliver <id> [-n "<delivery note>"]    Final executor delivery to state 'delivered' (ready for audit)
   baton throttle <id> -- <cmd...>              Silent pipeline for time-consuming tasks (filter noise, alert on failure/delivery)
-  baton forward <id> [--wait] [--daemon] [--blind]
-                                               Mark forwarded (--wait managed blocking wait; --daemon detached daemon; --blind desensitize)
+  baton forward <id> [--wait] [--daemon] [--blind] [--as <lane>]
+                                               Mark forwarded (--wait managed blocking wait; --daemon detached daemon; --blind desensitize; --as lane)
   baton wait <id1> [id2 ...] [--any|--all] [--timeout <dur>] [--settle <dur>] [--daemon]
                                                0-Token background event listener waiting for delivery (supports multi-ID aggregation --any/--all and settle window; --daemon detaches)
   baton open <id>                              Open handoff file in editor
