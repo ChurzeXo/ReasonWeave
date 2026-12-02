@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // mcp-server.mjs — units/mcp-server CLI & Stdio Server Entrance (ADR-0013 / ADR-0021)
-import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readToolkitVersion } from '../../bin/version.mjs';
+import { isSameExecutablePath } from './src/core/bridge-utils.mjs';
 import { McpServer } from './src/core/server.mjs';
 import { registerTaskBridge } from './src/bridges/task-bridge.mjs';
 import { registerSkillsBridge } from './src/bridges/skills-bridge.mjs';
@@ -121,14 +121,9 @@ async function main() {
   process.exit(1);
 }
 
-// 仅在作为主模块直接执行时运行 main()（使用 realpathSync 兼容 npm link / 全局安装符号链接）
+// 仅在作为主模块直接执行时运行 main()（兼容 npm link 符号链接与 Windows 盘符/大小写差异）
 function isDirectExecution() {
-  if (!process.argv[1]) return false;
-  try {
-    return fs.realpathSync(process.argv[1]) === fs.realpathSync(__filename);
-  } catch {
-    return path.resolve(process.argv[1]) === path.resolve(__filename);
-  }
+  return isSameExecutablePath(process.argv[1], __filename);
 }
 
 if (isDirectExecution()) {

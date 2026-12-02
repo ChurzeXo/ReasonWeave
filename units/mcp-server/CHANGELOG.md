@@ -2,6 +2,11 @@
 
 All notable changes to this unit will be documented in this file.
 
+## [2.3.2] - 2026-12-02
+
+### Fixed
+- `src/core/bridge-utils.mjs` 新增 `isSameExecutablePath()` 并在 `mcp-server.mjs` `isDirectExecution()` 中接入：统一对 Windows 盘符/路径大小写及正反斜杠做归一化后再比对入口路径，防止 Windows 下盘符或目录大小写差异导致 `rw-mcp` 直接启动静默退出。
+
 ## [2.3.0] - 2026-12-02
 
 ### Added

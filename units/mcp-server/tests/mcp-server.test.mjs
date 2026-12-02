@@ -6,7 +6,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { createReasonWeaveMcpServer, getVersion } from '../mcp-server.mjs';
-import { SESSION_PROP, assertSessionId, SessionIdError } from '../src/core/bridge-utils.mjs';
+import { SESSION_PROP, assertSessionId, SessionIdError, isSameExecutablePath } from '../src/core/bridge-utils.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -74,6 +74,18 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
     } finally {
       sandbox.cleanup();
     }
+  });
+
+  it('兼容 Windows 盘符大小写与正反斜杠差异的主入口判定 (isSameExecutablePath)', () => {
+    assert.equal(
+      isSameExecutablePath('c:\\Users\\Dev\\ReasonWeave\\units\\mcp-server\\mcp-server.mjs', 'C:/users/dev/reasonweave/units/mcp-server/mcp-server.mjs', 'win32'),
+      true
+    );
+    assert.equal(
+      isSameExecutablePath('C:\\Users\\Dev\\other.mjs', 'C:\\Users\\Dev\\mcp-server.mjs', 'win32'),
+      false
+    );
+    assert.equal(isSameExecutablePath('', CLI_PATH), false);
   });
 
   it('支持 --help 与 -h 选项，退出码为 0 且包含关键命令说明', () => {

@@ -212,3 +212,29 @@ export function execUnitCli(binPath, cliArgs, options = {}) {
     };
   }
 }
+
+/**
+ * 跨平台判定两个可执行脚本路径是否指向同一入口文件（兼容 npm link 符号链接及 Windows 盘符/路径大小写与斜杠差异）
+ * @param {string} argv1
+ * @param {string} targetFile
+ * @param {string} [platform]
+ * @returns {boolean}
+ */
+export function isSameExecutablePath(argv1, targetFile, platform = process.platform) {
+  if (!argv1 || !targetFile) return false;
+  const isWin = platform === 'win32' || /^[a-z]:[\\/]/i.test(argv1) || /^[a-z]:[\\/]/i.test(targetFile);
+  const normalize = (p) => {
+    let resolved = String(p);
+    if (!isWin || platform === process.platform) {
+      try {
+        resolved = fs.realpathSync(resolved);
+      } catch {
+        resolved = path.resolve(resolved);
+      }
+    }
+    let out = resolved.replace(/\\/g, '/').replace(/\/+$/, '');
+    if (isWin) out = out.toLowerCase();
+    return out;
+  };
+  return normalize(argv1) === normalize(targetFile);
+}
