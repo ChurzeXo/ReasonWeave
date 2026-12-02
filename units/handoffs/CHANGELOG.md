@@ -6,6 +6,12 @@
 
 ---
 
+## [Unreleased] - 2026-12-02 · README 瘦身与 MCP 双会话冷启动指南（未动 STUB_BODY，消费方无需重刷接入桩）
+
+- **精简 [`README.md`](README.md) 顶部历史堆砌**：将原顶部数十段历史变更列表收敛为指向本 `CHANGELOG.md` 的单行指针。
+- **新增按角色冷启动 5 步速查与 MCP 双会话最短可运行示例**：明确发起方/接收方各自使用自身 `session_id`，提供 `baton_lane → baton_show → baton_receipt / gate_baton_reject → baton_check` 端到端 JSON 示例（含 macOS/Linux 与 Windows 路径写法）。
+- **同步更新 `op 参考` 子命令表**：补齐 `baton lane` / `baton wait` / `baton cancel` / `baton archive` 等现行 Baton 能力，移除已废弃的入站回执 `## 转递提示词` 旧约束，保留底部接入桩字节不变。
+
 ## [2.1.5] - 2026-12-02 · 全仓多维度体检后的系统性加固 · 已动 STUB_BODY，消费方需重刷接入桩
 
 > **背景**：v2.1.4 发布后对全仓做多维度复查，发现「功能代码全绿但门禁假绿 + 文档/派单卡一致性残留」。本版一次性根治，重点是把「全绿」变回可信。
