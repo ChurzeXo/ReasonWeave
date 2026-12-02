@@ -2,7 +2,12 @@
 
 All notable changes to this unit will be documented in this file.
 
-## [Unreleased] - 2026-12-02
+## [2.3.0] - 2026-12-02
+
+### Added
+- `baton_new`（`src/bridges/task-bridge.mjs`）新增可选 `tag` 与 `id_format` 参数透传，支持多窗口/多维度工单生成 `<session_id>-<tag>-R1` 语义化 ID。
+
+## [2.2.0] - 2026-12-02
 
 ### Added
 - `tests/mcp-server.test.mjs` 新增 `cwd` schema 校验断言（确认全部 `baton_*` / `gate_*` 工具在 `tools/list` 中均暴露 `cwd` 属性），并新增 Test 20 双会话模型回归用例：显式断言 `origin_session` 与 `receiver_session` 互换时的硬拦截（接收方误传发起方 `session_id` 交回执被拒、接收方误调 `gate_baton_accept` 自闭环被拒），并验证接收方使用自身 `session_id` 完整走通 `baton_lane → baton_show → gate_baton_reject → baton_receipt → baton_check`。

@@ -81,6 +81,7 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
         workspace: { type: 'string', enum: ['same', 'separate', 'worktree'], description: '工作区隔离模式' },
         profile: { type: 'string', enum: ['full', 'readonly'], description: '工具写权限档位' },
         id_format: { type: 'string', enum: ['session', 'timestamp', 'legacy'], description: '可选，显式指定 ID 生成格式' },
+        tag: { type: 'string', description: '可选，工单语义后缀标签（如 ui / api / sec / arch），生成 <session>-<tag>-R1' },
       },
     },
     async (args, ctx) => {
@@ -89,6 +90,8 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
       if (args.from_lane) cliArgs.push('--from', args.from_lane);
       if (args.workspace) cliArgs.push('--workspace', args.workspace);
       if (args.profile) cliArgs.push('--profile', args.profile);
+      if (args.id_format) cliArgs.push('--id-format', args.id_format);
+      if (args.tag) cliArgs.push('--tag', args.tag);
 
       const res = runBatonCli(cliArgs, { cwd, env: buildBatonEnv(args) });
 
