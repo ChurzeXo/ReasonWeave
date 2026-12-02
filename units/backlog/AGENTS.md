@@ -1,11 +1,11 @@
 # AGENTS.md — Backlog 独立模块维护指南
 
-本文件给**维护本模块（`~/Documents/lab/backlog/`）的 Agent** 看，不是给使用 backlog 的项目看。使用方看 `README.md`；项目接入提示词见 playbook `07-backlog.md`（AEF 接线）。
+本文件给**维护本模块（`$(lab path backlog)`）的 Agent** 看，不是给使用 backlog 的项目看。使用方看 `README.md`；项目接入提示词见 playbook `07-backlog.md`（AEF 接线）。
 
 ## 定位与关系
 
-- **本模块 = 规范单一事实源**。独立于任何项目 / playbook。
-- **实现（skill）在别处**：`~/Documents/Skill/backlog-capture/`（SKILL.md + backlog.mjs + DESIGN.md），已 symlink 至 `~/.workbuddy/skills`、`~/.agents/skills`、`~/.claude/skills`。**规范改版时以本 README 为准，skill 的 DESIGN.md 是早期设计草案。**
+- **本模块 = 规范与 CLI 单一事实源**。独立于任何项目 / playbook（含 `backlog-cli.mjs` 与 `README.md`）。
+- **外部客户端 skill（如本地另有安装）**：须以本仓 `README.md` 规范为准，不得反向覆盖本仓契约。
 - playbook 的 `07-backlog.md` 只是「指针 + AEF 接线」，不是本模块的副本。
 
 ## 核心约定（不变量，改动不得破坏）
@@ -23,20 +23,15 @@
 
 ## 版本化纪律
 
-- 模板头部带版本：`<!-- backlog-template v1.0 · ... -->`。
-- 改模板/规范 → bump `VERSION.md` + 写 `CHANGELOG.md` 迁移说明。
-- **同步 skill**：改规范后，若与 skill 行为不一致，须同步 `~/Documents/Skill/backlog-capture/SKILL.md`（及其 `backlog.mjs` 行为），避免规范与实现再次漂移。
+- 模板头部带版本：`<!-- backlog-template v1.1 · ... -->`。
+- 改模板/规范 → 更新 `CHANGELOG.md`（`VERSION.md` 随根 `package.json` Lockstep 对齐）。
 
 ## 维护后的验证
 
-改规范/模板后（若动了 CLI 则跑 `node --check`）：
+改规范/模板/CLI 后，运行自动化测试套件（独立临时目录沙箱，不污染当前仓库）：
 
 ```bash
-cd /tmp && rm -rf bl-test && mkdir bl-test && cd bl-test
-node ~/Documents/Skill/backlog-capture/backlog.mjs add "测试条目" --type future --body "要做什么|卡在哪|谁拍板"
-node ~/Documents/Skill/backlog-capture/backlog.mjs list
-node ~/Documents/Skill/backlog-capture/backlog.mjs status
-cd /tmp && rm -rf bl-test
+node --test units/backlog/tests/backlog-cli.test.mjs
 ```
 
 ## 接入提示词（分发用）

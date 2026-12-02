@@ -1,0 +1,274 @@
+#!/usr/bin/env node
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { readToolkitVersion } from '../../bin/version.mjs';
+
+const UNIT_ROOT = path.dirname(fileURLToPath(import.meta.url));
+const BACKLOG_VERSION = readToolkitVersion(UNIT_ROOT);
+
+const VALID_TYPES = new Set(['keep', 'decide', 'future']);
+const VALID_PRIORITIES = new Set(['low', 'medium', 'high']);
+
+function showHelp() {
+  console.log(`
+lab-backlog CLI — 待办捕获与活决策管理 (units/backlog v${BACKLOG_VERSION})
+
+用法:
+  lab backlog list [--dir <repo>] [--json]        列出 docs/backlogs/ 中的活条目
+  lab backlog status [--dir <repo>] [--json]      输出待办统计与汇报摘要
+  lab backlog show <id> [--dir <repo>]            查看指定条目正文
+  lab backlog add "<title>" [选项]                新增一条 backlog 文件
+
+add 选项:
+  --type <keep|decide|future>    类型 (默认: future)
+  --priority <low|medium|high>   优先级 (默认: medium)
+  --owner <name>                 负责/拍板方 (默认: 待拍板)
+  --dep-on <target|none>         依赖方 (默认: none)
+  --body "<line1|line2|line3>"   正文要点（可用 | 分隔多行）
+  --dir <repo>                   目标仓库根目录 (默认: 当前目录)
+  --json                         以 JSON 格式输出
+  -v, --version                  显示版本号
+  -h, --help                     显示帮助信息
+`);
+}
+
+function getFlagValue(argv, flag) {
+  const idx = argv.indexOf(flag);
+  if (idx !== -1 && idx + 1 < argv.length) {
+    return argv[idx + 1];
+  }
+  return undefined;
+}
+
+function slugify(title) {
+  const ascii = String(title || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+  return ascii || 'item';
+}
+
+function parseEntry(filePath) {
+  const raw = fs.readFileSync(filePath, 'utf8').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const fileName = path.basename(filePath);
+  const entry = {
+    file: fileName,
+    path: `docs/backlogs/${fileName}`,
+    id: null,
+    title: '',
+    type: 'future',
+    priority: 'medium',
+    status: 'open',
+    owner: '待拍板',
+    dep_on: 'none',
+    handoff_ref: '',
+    created: '',
+    updated: '',
+  };
+
+  const fmMatch = raw.match(/^---\n([\s\S]*?)\n---/);
+  if (fmMatch) {
+    for (const line of fmMatch[1].split('\n')) {
+      const idx = line.indexOf(':');
+      if (idx === -1) continue;
+      const k = line.slice(0, idx).trim();
+      let v = line.slice(idx + 1).replace(/\s+#.*$/, '').trim();
+      if ((v.startsWith("'") && v.endsWith("'")) || (v.startsWith('"') && v.endsWith('"'))) {
+        v = v.slice(1, -1);
+      }
+      if (k === 'id') {
+        const n = Number(v);
+        entry.id = Number.isFinite(n) && v !== '' ? n : v;
+      } else if (k in entry) {
+        entry[k] = v;
+      }
+    }
+  } else {
+    const titleMatch = raw.match(/^#\s+(.+)$/m);
+    if (titleMatch) entry.title = titleMatch[1].trim();
+  }
+
+  if (entry.id === null) {
+    const numMatch = fileName.match(/^(\d+)-/);
+    entry.id = numMatch ? Number(numMatch[1]) : fileName;
+  }
+
+  return entry;
+}
+
+function readEntries(repoDir) {
+  const backlogsDir = path.join(repoDir, 'docs', 'backlogs');
+  if (!fs.existsSync(backlogsDir)) {
+    return { backlogsDir, exists: false, entries: [] };
+  }
+  const files = fs.readdirSync(backlogsDir)
+    .filter(f => f.endsWith('.md') && f.toUpperCase() !== 'IRONRULES.MD' && f.toUpperCase() !== 'README.MD')
+    .sort();
+  const entries = files.map(f => parseEntry(path.join(backlogsDir, f)));
+  entries.sort((a, b) => {
+    const na = Number(a.id);
+    const nb = Number(b.id);
+    if (Number.isFinite(na) && Number.isFinite(nb)) return na - nb;
+    return String(a.id).localeCompare(String(b.id));
+  });
+  return { backlogsDir, exists: true, entries };
+}
+
+function nextNumericId(entries, backlogsDir) {
+  let maxId = 0;
+  for (const e of entries) {
+    const n = Number(e.id);
+    if (Number.isFinite(n) && n > maxId) maxId = n;
+  }
+  if (fs.existsSync(backlogsDir)) {
+    for (const f of fs.readdirSync(backlogsDir)) {
+      const m = f.match(/^(\d+)-/);
+      if (m) {
+        const n = Number(m[1]);
+        if (Number.isFinite(n) && n > maxId) maxId = n;
+      }
+    }
+  }
+  return maxId + 1;
+}
+
+function main() {
+  const args = process.argv.slice(2);
+  const cmd = args[0] || 'help';
+
+  if (cmd === '--version' || cmd === '-v' || cmd === 'version') {
+    console.log(`lab-backlog CLI · v${BACKLOG_VERSION} (units/backlog)`);
+    process.exit(0);
+  }
+  if (cmd === '--help' || cmd === '-h' || cmd === 'help') {
+    showHelp();
+    process.exit(0);
+  }
+
+  const isJson = args.includes('--json');
+  const dirArg = getFlagValue(args, '--dir');
+  const repoDir = path.resolve(dirArg || process.cwd());
+
+  if (cmd === 'list') {
+    const { exists, entries } = readEntries(repoDir);
+    if (isJson) {
+      console.log(JSON.stringify({ version: BACKLOG_VERSION, exists, count: entries.length, entries }, null, 2));
+      return;
+    }
+    if (!exists || entries.length === 0) {
+      console.log('📭 docs/backlogs/ 暂无待办条目。');
+      return;
+    }
+    console.log(`\n📋 Backlog 列表 (${entries.length} 项):`);
+    for (const e of entries) {
+      console.log(`  [${e.id}] (${e.type}/${e.priority}) ${e.title} — owner: ${e.owner} (${e.file})`);
+    }
+    console.log();
+    return;
+  }
+
+  if (cmd === 'status') {
+    const { exists, entries } = readEntries(repoDir);
+    const byType = { keep: 0, decide: 0, future: 0 };
+    for (const e of entries) {
+      if (e.type in byType) byType[e.type]++;
+    }
+    if (isJson) {
+      console.log(JSON.stringify({
+        version: BACKLOG_VERSION,
+        exists,
+        open_count: entries.length,
+        by_type: byType,
+        titles: entries.map(e => e.title),
+      }, null, 2));
+      return;
+    }
+    if (!exists || entries.length === 0) {
+      console.log('backlog +0（暂无待拍板条目）');
+      return;
+    }
+    console.log(`backlog +${entries.length}（待你拍板：${entries.map(e => e.title).join('；')}）`);
+    return;
+  }
+
+  if (cmd === 'show') {
+    const targetId = args[1];
+    if (!targetId || targetId.startsWith('--')) {
+      console.error('❌ 用法: lab backlog show <id> [--dir <repo>]');
+      process.exit(1);
+    }
+    const { backlogsDir, entries } = readEntries(repoDir);
+    const found = entries.find(e => String(e.id) === String(targetId) || e.file.startsWith(`${targetId}-`));
+    if (!found) {
+      console.error(`❌ 未找到 backlog 条目: ${targetId}`);
+      process.exit(1);
+    }
+    const full = path.join(backlogsDir, found.file);
+    console.log(fs.readFileSync(full, 'utf8'));
+    return;
+  }
+
+  if (cmd === 'add') {
+    const title = args[1];
+    if (!title || title.startsWith('--')) {
+      console.error('❌ 用法: lab backlog add "<title>" [--type keep|decide|future] [--priority low|medium|high]');
+      process.exit(1);
+    }
+    const type = getFlagValue(args, '--type') || 'future';
+    const priority = getFlagValue(args, '--priority') || 'medium';
+    const owner = getFlagValue(args, '--owner') || '待拍板';
+    const depOn = getFlagValue(args, '--dep-on') || 'none';
+    const bodyRaw = getFlagValue(args, '--body') || '待补充具体动作与重开条件';
+
+    if (!VALID_TYPES.has(type)) {
+      console.error(`❌ 无效 type: ${type}（须为 keep | decide | future）`);
+      process.exit(1);
+    }
+    if (!VALID_PRIORITIES.has(priority)) {
+      console.error(`❌ 无效 priority: ${priority}（须为 low | medium | high）`);
+      process.exit(1);
+    }
+
+    const { backlogsDir, entries } = readEntries(repoDir);
+    fs.mkdirSync(backlogsDir, { recursive: true });
+    const id = nextNumericId(entries, backlogsDir);
+    const fileName = `${id}-${slugify(title)}.md`;
+    const filePath = path.join(backlogsDir, fileName);
+    const today = new Date().toISOString().slice(0, 10);
+
+    const bodyLines = bodyRaw.split('|').map(s => s.trim()).filter(Boolean).slice(0, 5)
+      .map(s => (s.startsWith('- ') ? s : `- ${s}`));
+
+    const content = `---
+id: ${id}
+title: ${title}
+type: ${type}
+priority: ${priority}
+status: open
+owner: ${owner}
+dep_on: ${depOn}
+handoff_ref: ''
+created: ${today}
+updated: ${today}
+---
+
+${bodyLines.join('\n')}
+`;
+
+    fs.writeFileSync(filePath, content, 'utf8');
+    if (isJson) {
+      console.log(JSON.stringify({ version: BACKLOG_VERSION, created: true, id, file: fileName, path: `docs/backlogs/${fileName}` }, null, 2));
+    } else {
+      console.log(`✅ 已创建 backlog #${id}: docs/backlogs/${fileName}`);
+    }
+    return;
+  }
+
+  console.error(`❌ 未知子命令: ${cmd}`);
+  showHelp();
+  process.exit(1);
+}
+
+main();

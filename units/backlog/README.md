@@ -1,7 +1,7 @@
 # Backlog — 待办捕获（独立可复用模块）
 
 > 本目录是「待办捕获（backlog）」制度的**单一事实源**，独立于任何具体项目 / playbook。
-> **实现（skill）**：`~/Documents/Skill/backlog-capture/`（SKILL.md + backlog.mjs + DESIGN.md），已 symlink 至 `~/.workbuddy/skills`、`~/.agents/skills`、`~/.claude/skills`，单一编辑点。规范与本 README 冲突时**以本 README 为准**（skill 的 DESIGN.md 为早期设计草案）。
+> **实现入口**：跨平台 CLI `lab backlog <list|status|show|add>`（位于 `$(lab path backlog)/backlog-cli.mjs`）及 MCP 工具 `backlog_list` / `backlog_triage`；本地全局 skill 如有安装亦须与本 README 对齐，冲突时**以本 README 为准**。
 
 ## 0. 这是什么 / 为什么独立
 
@@ -26,13 +26,26 @@
 | 已落地的代码改动 | — | ❌ 走 reviews |
 | 一句话说不清该不该写 | 宁可少写，不污染信号 | — |
 
-## 2. 记录规则（三情形，禁静默写入）
+## 2. 捕获与入库决策表（三情形，禁无序静默写入）
 
-1. **用户明确要求**（「记进 backlog」「待办一下」）→ 直接写，不问。
-2. **Agent 主动发现越界事项** → 一行确认「记进 backlog？「<标题>」」→ 确认才写。
-3. **无人可问**（headless / subagent / 收尾）→ 静默写，但任务汇报**必须**带新增清单。
+| 触发情形 | 是否可直接写入 `docs/backlogs/` | 交互要求与回报动作 |
+|---|---|---|
+| **1. 人类明确要求**（「记进 backlog」「待办一下」） | ✅ 直接入库 | 运行 `lab backlog add`（或写文件），回复给出新增 `#id` 与文件路径。 |
+| **2. 交互会话中 Agent 主动发现越界/待拍板** | ⏸️ **先问一句，确认后再写** | 简短确认「记进 backlog？「<标题>」」，或放到本轮末尾呈批（见下例），不打断主线。 |
+| **3. 无人可问（Headless / Subagent / 批量收尾）** | ✅ 允许先入库（不静默吞掉） | 必须遵循「立项四问」去噪，且在任务汇报末尾**显式列出新增清单**。 |
 
-> 禁止第 1、2 情形外自动静默写入。信号稀释比没有 backlog 更糟。
+> 禁止第 1、3 情形外自动静默写入。信号稀释比没有 backlog 更糟。
+
+**示例：本轮不打断主线、在回报末尾呈批**：
+```markdown
+已完成主线任务：...
+建议沉淀项（未擅自写入，回「可/准」后入库）：
+- [decide] `lab orphan` 对 Poetry optional-deps 是否默认纳入 `--strict`（待你拍板）
+```
+或（已明确授权 / headless 收尾入库时）：
+```text
+backlog +1（待你拍板：#4 Poetry optional-deps 是否纳入 --strict）
+```
 
 ## 3. 存储格式
 
@@ -93,11 +106,13 @@ updated: 2026-08-31
 - **批量拍板**：用户说「清一下 backlog」→ 列全部 open（按 priority）+ owner；用户给结论 `do / defer / cancel(删) / 转 handoff`。
 - **跨 session**：不硬性清零；open 数量增长触发抽查。
 
-## 6. 实现（skill）
+## 6. 实现与跨平台调用（macOS / Linux / Windows）
 
-- 实现位置：`~/Documents/Skill/backlog-capture/`（SKILL.md + backlog.mjs + DESIGN.md）。三客户端 symlink 至此，单一编辑点。
-- CLI：`node backlog.mjs <add|list|show|done|cancel|status>`（完整用法见 `backlog.mjs` 文件头注释）。
-- **无 skill 也能用**：在根 AGENTS.md 写一句「识别到越界/待拍板/未来功能时按 `~/Documents/lab/backlog/README.md` 格式记入 `docs/backlogs/`，不打断、不丢弃」。skill 的价值是格式稳定、编号不乱。
+- **公开 CLI**：`lab backlog <add|list|show|status>`（物理文件 `$(lab path backlog)/backlog-cli.mjs`，纯 Node.js 原生实现，macOS / Linux / Windows 通用）。
+  - macOS / Linux / Git Bash：`node "$(lab path backlog)/backlog-cli.mjs" list`
+  - Windows PowerShell：`node "$((lab path backlog))\backlog-cli.mjs" list`
+- **MCP 工具**：若已挂载 `reasonweave` MCP，可直接调用 `backlog_list` 与 `backlog_triage`（支持 Elicitation 拍板确认）。
+- **无 skill 也能用**：在根 `AGENTS.md` 写一句「识别到越界/待拍板/未来功能时按 `$(lab path backlog)/README.md` 格式或 `lab backlog add` 记入 `docs/backlogs/`，不打断、不丢弃」。
 
 ## 7. 分发提示词（接入用）
 

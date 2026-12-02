@@ -1,5 +1,11 @@
 # Backlog System Changelog
 
+## [Unreleased] - 2026-12-02
+
+- **跨平台公开 CLI (`backlog-cli.mjs`)**：新增 `lab backlog <list|status|show|add>` 纯 Node.js CLI（支持 `--json`、`--dir`、CRLF frontmatter 解析与 Windows 安全文件名 slug），新增 `tests/backlog-cli.test.mjs` 回归测试。
+- **三态捕获决策表与汇报示例**：将 `README.md` §2 压为「用户明确要求 / 交互主动发现 / 无人可问」三态决策表，并补充“本轮不打断、末尾呈批”示例。
+- **动态路径清理**：清除 `README.md`、`AGENTS.md` 与 `templates/*.md` 中 `~/Documents/Skill/backlog-capture/` 与 `~/Documents/lab/...` 硬编码，统一使用 `$(lab path backlog)` 与公开 CLI。
+
 ## v2.0.0 (2026-12-01)
 
 - **全仓 Lockstep 版本收口**：随 ReasonWeave 2.0 统一版本号策略，`VERSION.md` 同步对齐至根目录 `package.json`（`v2.0.0`）。

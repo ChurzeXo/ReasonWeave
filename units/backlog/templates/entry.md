@@ -1,4 +1,4 @@
-<!-- backlog-template v1.1 · source: ~/Documents/lab/backlog/ -->
+<!-- backlog-template v1.1 · source: reasonweave/units/backlog -->
 # Backlog Entry — 单条模板
 
 文件：`docs/backlogs/<id>-<slug>.md`（id 为仓库内递增数字；**关闭即删文件**，git 留史）。
@@ -34,6 +34,6 @@ updated: YYYY-MM-DD
 | 场景 | 去向 |
 |---|---|
 | 跨仓 / 依赖方要改（现在就要解决） | handoff |
-| 架构级决策 | ADR（见 `~/Documents/lab/adr/`） |
+| 架构级决策 | ADR（见 `$(lab path adr)`） |
 | 本次 feature 未完成任务 | 该 feature 的任务跟踪 |
 | 已落地代码改动 | reviews |

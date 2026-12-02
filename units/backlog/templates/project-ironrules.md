@@ -1,8 +1,8 @@
-<!-- project-ironrules-template v1.1 · source: ~/Documents/lab/backlog/ -->
+<!-- project-ironrules-template v1.1 · source: reasonweave/units/backlog -->
 # 依赖方铁律 — <项目名>
 
 > 本文件是本项目的**依赖方名单 + 最少本地约束**，供 `docs/backlogs/` 条目引用。
-> 规则本体见 `~/Documents/lab/backlog/README.md` §4（依赖方铁律规范）；**勿在此重抄规则全文**（防漂移）。
+> 规则本体见 `$(lab path backlog)/README.md` §4（依赖方铁律规范）；**勿在此重抄规则全文**（防漂移）。
 
 ## 1. 依赖方名单
 
