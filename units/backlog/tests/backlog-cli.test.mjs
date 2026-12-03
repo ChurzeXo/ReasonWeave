@@ -100,6 +100,56 @@ describe('units/backlog: backlog-cli.mjs cross-platform CLI', () => {
         { encoding: 'utf8' }
       );
       assert.match(showText, /CRLF 边界测试/);
+
+      // 7. ready & close with dep_on dependency graph
+      fs.writeFileSync(
+        path.join(tmpDir, 'docs', 'backlogs', '4-blocked.md'),
+        [
+          '---',
+          'id: 4',
+          'title: Blocked by 1 and 2',
+          'type: future',
+          'priority: high',
+          'status: open',
+          'owner: 待拍板',
+          'dep_on: 1, 2',
+          'created: 2026-12-03',
+          'updated: 2026-12-03',
+          '---',
+          '',
+          '- Waiting on 1 and 2',
+        ].join('\n')
+      );
+
+      const ready1 = JSON.parse(execFileSync(
+        process.execPath,
+        [BACKLOG_CLI, 'ready', '--dir', tmpDir, '--json'],
+        { encoding: 'utf8' }
+      ));
+      assert.equal(ready1.ready_count, 3);
+      assert.equal(ready1.blocked_count, 1);
+      assert.equal(ready1.blocked[0].id, 4);
+
+      // Close 1 -> 4 is still blocked by 2
+      execFileSync(process.execPath, [BACKLOG_CLI, 'close', '1', '--dir', tmpDir, '--json'], { encoding: 'utf8' });
+      const ready2 = JSON.parse(execFileSync(
+        process.execPath,
+        [BACKLOG_CLI, 'ready', '--dir', tmpDir, '--json'],
+        { encoding: 'utf8' }
+      ));
+      assert.equal(ready2.ready_count, 2); // 2 and 3
+      assert.equal(ready2.blocked_count, 1); // 4 still blocked by 2
+
+      // Close 2 -> 4 becomes ready!
+      execFileSync(process.execPath, [BACKLOG_CLI, 'close', '2', '--dir', tmpDir, '--json'], { encoding: 'utf8' });
+      const ready3 = JSON.parse(execFileSync(
+        process.execPath,
+        [BACKLOG_CLI, 'ready', '--dir', tmpDir, '--json'],
+        { encoding: 'utf8' }
+      ));
+      assert.equal(ready3.ready_count, 2); // 3 and 4
+      assert.equal(ready3.blocked_count, 0);
+      assert.ok(ready3.ready.some(e => e.id === 4));
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

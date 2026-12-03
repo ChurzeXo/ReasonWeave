@@ -16,8 +16,10 @@ lab-backlog CLI — 待办捕获与活决策管理 (units/backlog v${BACKLOG_VER
 
 用法:
   lab backlog list [--dir <repo>] [--json]        列出 docs/backlogs/ 中的活条目
+  lab backlog ready [--dir <repo>] [--json]       只输出未关闭且无未完成前置依赖的可开工列表
   lab backlog status [--dir <repo>] [--json]      输出待办统计与汇报摘要
   lab backlog show <id> [--dir <repo>]            查看指定条目正文
+  lab backlog close <id> [--dir <repo>] [--json]  将指定条目状态标记为 closed
   lab backlog add "<title>" [选项]                新增一条 backlog 文件
 
 add 选项:
@@ -98,13 +100,42 @@ function parseEntry(filePath) {
   return entry;
 }
 
-function readEntries(repoDir) {
+const CLOSED_STATUSES = new Set([
+  'closed', 'done', 'resolved', 'completed', 'wontfix', 'archived',
+  '已关闭', '已完成', '已废弃',
+]);
+
+function isClosedStatus(status) {
+  return CLOSED_STATUSES.has(String(status || '').trim().toLowerCase());
+}
+
+function parseDepIds(depOn) {
+  const raw = String(depOn || '').trim();
+  if (!raw || /^(none|无|-|null|nil)$/i.test(raw)) return [];
+  const cleaned = raw.replace(/^\[|\]$/g, '');
+  const tokens = cleaned.split(/[,，\s]+/).map(s => s.trim()).filter(Boolean);
+  const ids = [];
+  for (const tok of tokens) {
+    if (/^(none|无|-)$/i.test(tok)) continue;
+    const numMatch = tok.match(/^(?:B-)?(\d+)(?:-.*)?$/i);
+    ids.push(numMatch ? numMatch[1] : tok);
+  }
+  return ids;
+}
+
+function readEntries(repoDir, { numericOnly = false } = {}) {
   const backlogsDir = path.join(repoDir, 'docs', 'backlogs');
   if (!fs.existsSync(backlogsDir)) {
     return { backlogsDir, exists: false, entries: [] };
   }
   const files = fs.readdirSync(backlogsDir)
-    .filter(f => f.endsWith('.md') && f.toUpperCase() !== 'IRONRULES.MD' && f.toUpperCase() !== 'README.MD')
+    .filter(f => {
+      if (!f.endsWith('.md')) return false;
+      const upper = f.toUpperCase();
+      if (upper === 'IRONRULES.MD' || upper === 'README.MD' || upper === 'TEMPLATE.MD') return false;
+      if (numericOnly && !/^\d+/.test(f)) return false;
+      return true;
+    })
     .sort();
   const entries = files.map(f => parseEntry(path.join(backlogsDir, f)));
   entries.sort((a, b) => {
@@ -166,6 +197,95 @@ function main() {
       console.log(`  [${e.id}] (${e.type}/${e.priority}) ${e.title} — owner: ${e.owner} (${e.file})`);
     }
     console.log();
+    return;
+  }
+
+  if (cmd === 'ready') {
+    const { exists, entries } = readEntries(repoDir, { numericOnly: true });
+    const byId = new Map(entries.map(e => [String(e.id), e]));
+    const ready = [];
+    const blocked = [];
+
+    for (const e of entries) {
+      if (isClosedStatus(e.status)) continue;
+      const deps = parseDepIds(e.dep_on);
+      const unresolved = [];
+      for (const depId of deps) {
+        const target = byId.get(String(depId));
+        if (target) {
+          if (!isClosedStatus(target.status)) {
+            unresolved.push({ id: depId, status: target.status, title: target.title });
+          }
+        } else if (/^\d+$/.test(depId)) {
+          unresolved.push({ id: depId, status: 'missing', title: '' });
+        }
+      }
+      if (unresolved.length === 0) {
+        ready.push(e);
+      } else {
+        blocked.push({ ...e, blocked_by: unresolved });
+      }
+    }
+
+    if (isJson) {
+      console.log(JSON.stringify({
+        version: BACKLOG_VERSION,
+        exists,
+        ready_count: ready.length,
+        blocked_count: blocked.length,
+        ready,
+        blocked,
+      }, null, 2));
+      return;
+    }
+
+    if (!exists || entries.length === 0) {
+      console.log('📭 docs/backlogs/ 暂无待办条目。');
+      return;
+    }
+    if (ready.length === 0) {
+      console.log(`⏳ 当前无就绪可开工条目（${blocked.length} 项被前置依赖阻塞或已全部关闭）。`);
+      return;
+    }
+    console.log(`\n🟢 就绪可开工 Backlog (${ready.length} 项，另有 ${blocked.length} 项阻塞):`);
+    for (const e of ready) {
+      console.log(`  [${e.id}] (${e.type}/${e.priority}) ${e.title} — owner: ${e.owner} (${e.file})`);
+    }
+    console.log();
+    return;
+  }
+
+  if (cmd === 'close') {
+    const targetId = args[1];
+    if (!targetId || targetId.startsWith('--')) {
+      console.error('❌ 用法: lab backlog close <id> [--dir <repo>] [--json]');
+      process.exit(1);
+    }
+    const { backlogsDir, entries } = readEntries(repoDir);
+    const found = entries.find(e => String(e.id) === String(targetId) || e.file.startsWith(`${targetId}-`));
+    if (!found) {
+      console.error(`❌ 未找到 backlog 条目: ${targetId}`);
+      process.exit(1);
+    }
+    const full = path.join(backlogsDir, found.file);
+    const raw = fs.readFileSync(full, 'utf8');
+    const eol = raw.includes('\r\n') ? '\r\n' : '\n';
+    const today = new Date().toISOString().slice(0, 10);
+    let updated = raw.replace(/\r\n/g, '\n');
+    if (/^status:\s*.*$/m.test(updated)) {
+      updated = updated.replace(/^status:\s*.*$/m, 'status: closed');
+    } else if (/^---\n/.test(updated)) {
+      updated = updated.replace(/^---\n/, '---\nstatus: closed\n');
+    }
+    if (/^updated:\s*.*$/m.test(updated)) {
+      updated = updated.replace(/^updated:\s*.*$/m, `updated: ${today}`);
+    }
+    fs.writeFileSync(full, updated.replace(/\n/g, eol), 'utf8');
+    if (isJson) {
+      console.log(JSON.stringify({ version: BACKLOG_VERSION, closed: true, id: found.id, file: found.file, path: found.path }, null, 2));
+      return;
+    }
+    console.log(`✅ 已关闭 backlog [${found.id}]: ${found.title} (${found.path})`);
     return;
   }
 

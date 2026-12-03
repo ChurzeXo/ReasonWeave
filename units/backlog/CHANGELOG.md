@@ -1,5 +1,9 @@
 # Backlog System Changelog
 
+## v2.4.0 (2026-12-03)
+
+- **依赖就绪队列与一键关单 (`backlog-cli.mjs`)**：新增 `lab backlog ready [--dir <repo>] [--json]`，解析 `docs/backlogs/[0-9]*.md` 中的 `dep_on` 与 `status`，仅输出未关闭且无未完成前置依赖的可开工列表；新增 `lab backlog close <id>` 支持一键将条目状态更新为 `closed`。
+
 ## [Unreleased] - 2026-12-02
 
 - **跨平台公开 CLI (`backlog-cli.mjs`)**：新增 `lab backlog <list|status|show|add>` 纯 Node.js CLI（支持 `--json`、`--dir`、CRLF frontmatter 解析与 Windows 安全文件名 slug），新增 `tests/backlog-cli.test.mjs` 回归测试。
