@@ -101,6 +101,10 @@ CLI 已有 60 分钟新鲜度门禁（receipt/deliver/accept 时拦）和 check 
 | **Tier-1: 反应式自主唤醒宿主** | Google Antigravity | `run_command` (配合 `WaitMsBeforeAsync: 500`) | ✅ 宿主内核事件驱动。子进程 Exit 0 时自动向 Agent 注入完成事件唤起下一轮决策 | 可宣称“后台监听已接管，交付后自动唤醒闭环”。Agent 无需轮询，空闲等待唤醒 |
 | **Tier-2: 普通 Shell / 轮询宿主** | Codex (CLI / Desktop), CodeBuddy, WorkBuddy, Claude Code, Cursor, Windsurf, OpenHands, 终端 | `exec_command`, `bash`, `terminal_run` 返回 `session_id` / pid（Codex 注入 `CODEX_THREAD_ID` / `CODEX_SANDBOX`） | ❌ 无已验证的进程退出自动续办机制。监听进程退出后宿主不保证自动触发 Agent 轮次 | **严禁虚假承诺自动唤醒**！必须执行降级协议，向人类声明“文件事件已检测；Codex 会话可能需人工唤起” |
 
+> **Codex Desktop 边界依据与跨 OS / 多客户端统一基线**：
+> - **Codex Desktop 控制面隔离**：虽然 Codex CLI 提供了 `codex app-server`（JSON-RPC `thread/queue/add`、`turn/start`、`turn/steer`）与 `codex queue --thread`（CLI v0.157.0+ 默认监听 `~/.codex/app-server-control/app-server-control.sock`），但 **Codex Desktop 默认运行进程内隔离的 `stdio` / 私有管道 `app-server` 实例**，并不暴露或接入该共享控制 socket（Windows Codex 桌面端实机执行 `codex app-server daemon version` 报 `failed to connect ... os error 10050`）。同时，Codex `hooks.json` 的 `"async": true` 后台 Hook 仅限只读观测，不支持向空闲会话注入新 Turn；`exec_command` 的后台唤醒（如社区提案 `wake_on_output`）亦未成为桌面端通用能力。因此，在 Codex Desktop 官方开放共享控制面或原生后台唤醒事件前，严禁使用 `codex resume` 另起进程冒充原会话续办。
+> - **跨 OS（Windows / macOS / Linux）与多客户端兜底基线**：Baton 统一依托本地文件系统事件总线（`fs.watch` + 自适应退避 + Windows CRLF/NTFS 容错）与 OS 原生桌面通知（macOS `osascript` / Windows PowerShell Toast / Linux `notify-send`）保证“回执到达可感知”；仅当宿主自身经实测验证具备空闲 Turn 唤醒能力时才归入 Tier-1，其余客户端一律执行 Tier-2 降级与恢复首步 `baton status --current` 幂等续办。
+
 ### 3. 四阶段边界与反假保证降级协议（"只监听、不自动续办"）
 1. **严格区分四个阶段**：
    - **① MCP 转递 (`baton_forward`)**：只推进状态机与生成交接信息（受 RPC 超时约束，不负责长等待）；

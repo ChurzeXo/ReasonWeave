@@ -6,6 +6,10 @@
 
 ---
 
+## [2.3.3] - 2026-12-03 · 补充 Codex Desktop 控制面隔离依据与跨 OS / 多客户端统一基线（未动 STUB_BODY，消费方无需重刷接入桩）
+
+- **文档沉淀（`units/handoffs/AGENT-GUIDE.md`）**：在 `## 宿主后台任务与监听续办协议` 补充 Codex Desktop 边界的实测与官方架构依据——明确 `codex app-server` / `codex queue --thread`（CLI v0.157.0+ 默认监听 `~/.codex/app-server-control/app-server-control.sock`）与 Codex Desktop 进程内私有 `stdio` 隔离控制面的差异（Windows 实机 `codex app-server daemon version` 报 `os error 10050` 不可达）、`hooks.json` `"async": true` 仅限只读观测的限制，以及跨 Windows / macOS / Linux 多客户端统一依托本地文件系统总线与 OS 原生桌面通知执行 Tier-2 降级与恢复首步 `baton status --current` 续办的基线。
+
 ## [2.3.2] - 2026-12-02 · 完善受阻回执监听语义、`--json`/`--after-current`、轮次迁移溯源隔离、Codex 边界提示与 Windows 跨平台加固（未动 STUB_BODY，消费方无需重刷接入桩）
 
 - **Codex 环境识别与 Tier-2 边界澄清**：新增 `isCodexEnvironment()`（识别 `CODEX_THREAD_ID` / `CODEX_SANDBOX` / `CODEX_CI` / `CODEX_MANAGED_BY_NPM` / `CODEX_MANAGED_BY_BUN` / `CODEX_INTERNAL_ORIGINATOR_OVERRIDE` / `CODEX_SESSION_ID`），纳入 `isAgentEnvironment()`、`getHostCapability()` 与 `KNOWN_SESSION_ENV_KEYS`；在 Codex / Tier-2 非反应式宿主下，`cmdWait` 与 `printWaitWakeupSummary` 明确输出「文件事件已检测；Codex 会话可能需人工唤起」，严禁再输出「唤醒宿主发起方」或「将 Exit 0 唤醒主会话」。
