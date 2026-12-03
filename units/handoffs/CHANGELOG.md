@@ -6,6 +6,10 @@
 
 ---
 
+## [2.4.0] - 2026-12-03 · Baton accept 关联 backlog_id 一键闭环提示（未动 STUB_BODY，消费方无需重刷接入桩）
+
+- **Backlog 联动提示（`handoff.mjs`）**：当 `baton accept` / `close` 闭环工单且工单或回执关联了 `backlog_id` 时，在输出末尾自动提示一键关闭命令：`lab backlog close <id>`。
+
 ## [2.3.3] - 2026-12-03 · 补充 Codex Desktop 控制面隔离依据与跨 OS / 多客户端统一基线（未动 STUB_BODY，消费方无需重刷接入桩）
 
 - **文档沉淀（`units/handoffs/AGENT-GUIDE.md`）**：在 `## 宿主后台任务与监听续办协议` 补充 Codex Desktop 边界的实测与官方架构依据——明确 `codex app-server` / `codex queue --thread`（CLI v0.157.0+ 默认监听 `~/.codex/app-server-control/app-server-control.sock`）与 Codex Desktop 进程内私有 `stdio` 隔离控制面的差异（Windows 实机 `codex app-server daemon version` 报 `os error 10050` 不可达）、`hooks.json` `"async": true` 仅限只读观测的限制，以及跨 Windows / macOS / Linux 多客户端统一依托本地文件系统总线与 OS 原生桌面通知执行 Tier-2 降级与恢复首步 `baton status --current` 续办的基线。

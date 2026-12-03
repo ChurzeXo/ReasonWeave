@@ -2804,6 +2804,12 @@ function cmdAccept(args) {
         console.log(`ℹ️ [Worktree 提示] 本工单运行于隔离工作树，可执行 baton-worktree prune ${id} 回收磁盘空间（或在 close 时加 --prune-worktree）。`);
       }
     }
+
+    const linkedBacklog = fm.backlog_id || rFm.backlog_id;
+    if (linkedBacklog && !/^(none|null|-)$/i.test(String(linkedBacklog).trim())) {
+      const bid = String(linkedBacklog).trim();
+      console.log(`💡 [Backlog 联动] 工单关联了待办 backlog_id=${bid}，可一键关闭: lab backlog close ${bid}`);
+    }
   });
 }
 
