@@ -63,13 +63,13 @@ npm link
 | CLI | 作用 |
 |---|---|
 | 🌐 `reasonweave` / `lab` / `rw` | 能力库总管、`lab init` 全套一键初始化、`lab list --pointers` 精简接入指针生成、环境体检、路径动态解析、`lab backlog` / `lab preflight inspect` / `lab review-gate doctor`、ZSpec 脚手架、下游一键全量同步分发 (`sync-consumers`) |
-| 🔄 `baton` / `agent-baton` / `handoff` | 工作流交割中枢、MCP 双桥优先策略、声明式 Role-Action 权能矩阵与会话-工单互斥粘性锁 (ADR-0019)、Windows 文件锁指数退避自愈与跨平台路径归一化、动态角色权能锚定 Banner、防角色漂移物理白名单、确定性 FSM 授权与反向提示词拦截 (ADR-0018)、宿主后台任务契约与自主续办协议、严禁将普通 shell `session_id` 当作自动唤醒保证、明确降级协议与会话恢复自动续办纪律、修复发起方 delivered 看板不可见缺陷、跨客户端角色锚定与状态机归属确定性 (ADR-0016)、根治建单 from_lane 为空与上游角色倒错、出站提示词双向锚定、自主双盲审计分诊协议、避免交接角色漂移、纯化入站单行裁决提示词、Rule 8 分级 SDD 验收与先红后绿负向测试证明、`--profile readonly` 生产源码写保护物理硬门禁、会话身份锁、密码学审计凭据防伪、防注入出站提示词、一单到底、严禁跨会话处理工单、静默管道与事件唤醒（Lockstep v2.3.2） |
-| 🌳 `baton-worktree` | 基于 Git Worktree 的多 Agent 物理目录隔离调度引擎（v2.3.2） |
-| 🛡️ `baton-audit-runner` | 双盲审计自动化运行器与 SAST 引擎跨平台管理（`doctor --json` / `install-opengrep --sha256` / `run`，Exit Code 真实裁决，v2.3.2） |
-| 🧹 `lab-orphan` | 全局死代码与孤儿资产清道夫、反未接线与反假接线三层治理门禁（S1–S3 求解器、L1/L2/L3 正交解耦、`check-deps [--json] [--strict]` 支持 `pyproject.toml` + Python AST，与 `scan-secrets [--strict]` 零调用假凭证探针，v2.3.2） |
-| 🛡️ `spec-guard` / `drift-gate` | 架构规约与物理接线守卫（P3' 三元映射对账、三维热力表、ADR 机器信任根验签、约定阈值解耦，v2.3.2） |
-| ⚡ `lab-skills` / `skills` | 微观工程原子技能库与分发引擎（TDD、Systematic Debugging、先验后报、需求澄清，上下文零污染切片流水线，v2.3.2） |
-| 🔌 `rw-mcp` / `reasonweave-mcp` | MCP 2.0 智能体工程协议服务器（Dual-Bridge 架构：Task Bridge / Skills over MCP / Elicitation 交互门禁 / Evidence / Backlog 拍板 / ToolAnnotations，v2.3.2） |
+| 🔄 `baton` / `agent-baton` / `handoff` | 工作流交割中枢、MCP 双桥优先策略、声明式 Role-Action 权能矩阵与会话-工单互斥粘性锁 (ADR-0019)、Windows 文件锁指数退避自愈与跨平台路径归一化、动态角色权能锚定 Banner、防角色漂移物理白名单、确定性 FSM 授权与反向提示词拦截 (ADR-0018)、宿主后台任务契约与自主续办协议、严禁将普通 shell `session_id` 当作自动唤醒保证、明确降级协议与会话恢复自动续办纪律、修复发起方 delivered 看板不可见缺陷、跨客户端角色锚定与状态机归属确定性 (ADR-0016)、根治建单 from_lane 为空与上游角色倒错、出站提示词双向锚定、自主双盲审计分诊协议、避免交接角色漂移、纯化入站单行裁决提示词、Rule 8 分级 SDD 验收与先红后绿负向测试证明、`--profile readonly` 生产源码写保护物理硬门禁、会话身份锁、密码学审计凭据防伪、防注入出站提示词、一单到底、严禁跨会话处理工单、静默管道与事件唤醒（Lockstep v2.3.3） |
+| 🌳 `baton-worktree` | 基于 Git Worktree 的多 Agent 物理目录隔离调度引擎（v2.3.3） |
+| 🛡️ `baton-audit-runner` | 双盲审计自动化运行器与 SAST 引擎跨平台管理（`doctor --json` / `install-opengrep --sha256` / `run`，Exit Code 真实裁决，v2.3.3） |
+| 🧹 `lab-orphan` | 全局死代码与孤儿资产清道夫、反未接线与反假接线三层治理门禁（S1–S3 求解器、L1/L2/L3 正交解耦、`check-deps [--json] [--strict]` 支持 `pyproject.toml` + Python AST，与 `scan-secrets [--strict]` 零调用假凭证探针，v2.3.3） |
+| 🛡️ `spec-guard` / `drift-gate` | 架构规约与物理接线守卫（P3' 三元映射对账、三维热力表、ADR 机器信任根验签、约定阈值解耦，v2.3.3） |
+| ⚡ `lab-skills` / `skills` | 微观工程原子技能库与分发引擎（TDD、Systematic Debugging、先验后报、需求澄清，上下文零污染切片流水线，v2.3.3） |
+| 🔌 `rw-mcp` / `reasonweave-mcp` | MCP 2.0 智能体工程协议服务器（Dual-Bridge 架构：Task Bridge / Skills over MCP / Elicitation 交互门禁 / Evidence / Backlog 拍板 / ToolAnnotations，v2.3.3） |
 | 📐 `adr-init` | 架构决策记录 (ADR) 快速引导初始化 |
 
 ---
@@ -137,7 +137,7 @@ lab zspec guide             # 查看面向 AI Agent 的 ZSpec 实施指南
 lab migrate [项目路径]      # 将老项目中硬编码的路径一键平滑升级
 ```
 
-### 2. `baton` / `handoff` — 任务交割与注意力节流引擎 (v2.3.2)
+### 2. `baton` / `handoff` — 任务交割与注意力节流引擎 (v2.3.3)
 > **跨仓/同仓 Agent 间任务交割像调 API 一样无损直达**  
 > 拒绝人肉传话与上下文衰减。一条命令穿透仓库边界，接口与协作契约严密对齐，独立窗口双盲审计，事件驱动无感闭环。
 
@@ -153,7 +153,7 @@ baton deliver <ID> --as <lane>      # 执行方终态交付并翻 delivered（�
 baton reject <ID> -n "<理由>" --as <lane>   # 实测未过 / 受阻：直接退回整改（轮次唯一自增点）
 baton accept <ID> -n "<结论>" --as <lane>   # 发起方独立实测后闭环（close 为同义别名）
 baton check [ID] [--fix]            # 闭环状态、回执证据与 needs_change 漂移核验
-baton install / baton doctor        # 刷新接入桩 / 校验桩指纹与引擎版本 (v2.3.2)
+baton install / baton doctor        # 刷新接入桩 / 校验桩指纹与引擎版本 (v2.3.3)
 ```
 
 ### 3. `baton-worktree` — 物理隔离调度引擎
@@ -173,7 +173,7 @@ baton-audit-runner run <ID> [--auto-receipt] # 在无上下文隔离进程中自
 adr-init <目标目录> <档位: light|standard|frozen> "<项目名>"
 ```
 
-### 6. `rw-mcp` — MCP 2.0 智能体工程协议服务器 (v2.3.2)
+### 6. `rw-mcp` — MCP 2.0 智能体工程协议服务器 (v2.3.3)
 ```bash
 rw-mcp inspect [--cwd <项目路径>]   # 检视已挂载的 22 项 MCP 工具、Tasks 与 Skills 能力
 rw-mcp start [--cwd <项目路径>]     # 启动 stdio MCP 2.0 服务端（等价 lab mcp start）
@@ -186,15 +186,15 @@ rw-mcp start [--cwd <项目路径>]     # 启动 stdio MCP 2.0 服务端（等�
 | 模块 (Unit) | 路径 | 核心作用 |
 |---|---|---|
 | **adr** | [`units/adr/`](units/adr/) | 架构决策记录（ADR），三档强度 light / standard / frozen，跨会话架构记忆 |
-| **spec-guard** | [`units/spec-guard/`](units/spec-guard/) | 全局架构漂移与规约守卫（v2.3.2），ADR 机器信任根验签、物理接线探针、P3' 三元映射对账（三维热力表）、自定义发现规则与 overlay、约定阈值语义解耦、零覆盖假绿防卫、暂存区增量感知门禁（<0.05s） |
-| **orphan** | [`units/orphan/`](units/orphan/) | 死代码与孤儿资产清道夫、反假接线三层正交治理（v2.3.2，ADR-0009 / ADR-0011），只读 Git HEAD + S1–S3 求解器 + L1/L2/L3 规范、`check-deps [--strict]` 孤儿依赖分析、`scan-secrets [--strict]` 假凭证探针 |
+| **spec-guard** | [`units/spec-guard/`](units/spec-guard/) | 全局架构漂移与规约守卫（v2.3.3），ADR 机器信任根验签、物理接线探针、P3' 三元映射对账（三维热力表）、自定义发现规则与 overlay、约定阈值语义解耦、零覆盖假绿防卫、暂存区增量感知门禁（<0.05s） |
+| **orphan** | [`units/orphan/`](units/orphan/) | 死代码与孤儿资产清道夫、反假接线三层正交治理（v2.3.3，ADR-0009 / ADR-0011），只读 Git HEAD + S1–S3 求解器 + L1/L2/L3 规范、`check-deps [--strict]` 孤儿依赖分析、`scan-secrets [--strict]` 假凭证探针 |
 | **backlog** | [`units/backlog/`](units/backlog/) | 待办捕获：越界 / 待拍板 / 未来功能，一任务一文件，不打断当前工作流 |
-| **preflight** | [`units/preflight/`](units/preflight/) | 仓库不变量探针 + Git 提交门禁（v2.3.2），A1~A5 探针（含配置化单一事实源与派生状态防漂移对账），防止“做完才发现还有一件事” |
-| **review-gate** | [`units/review-gate/`](units/review-gate/) | 本地 SAST 扫描 (OpenGrep) + review 门禁 + 双盲审计自动化重跑器 (`baton-audit-runner`，v2.3.2)，支持 `--no-suppress` 穿透扫描、Ruff Bandit 诚实降级结构化 JSON 标记与 macOS bash 3.2 兼容自愈、顶层同构 engine 元数据 |
-| **handoffs** | [`units/handoffs/`](units/handoffs/) | 跨仓 / 同仓任务交割中枢（v2.3.2），MCP 双桥优先策略、接入桩 `stub:sha256` 内容指纹解耦、声明式 Role-Action 权能矩阵与会话-工单互斥粘性锁 (ADR-0019)、Windows 文件锁指数退避自愈、动态角色权能锚定 Banner、双会话模型（工单基础 ID 关联发起方 `origin_session`，接收方使用自身会话 ID）、防跨会话硬门禁、会话身份锁、防角色漂移物理白名单、确定性 FSM 授权、宿主后台任务契约与自主续办协议、自主双盲审计分诊协议、`--profile readonly` 生产源码写保护物理硬门禁、密码学审计凭据签章、五态状态机与事件唤醒 |
-| **worktree** | [`units/worktree/`](units/worktree/) | 基于 Git Worktree 的物理目录隔离调度引擎（v2.3.2），为多 Agent 并发分配独立沙盒并智能共享依赖缓存 |
-| **skills** | [`units/skills/`](units/skills/) | 微观工程原子技能库与分发引擎（v2.3.2，ADR-0015），官方沉淀 TDD、系统化调试、先验后报、需求澄清 4 大原子技能，带 Iron Law 与借口阻断表，提供 `task-brief` 与 `review-package` 零污染切片流水线 |
-| **mcp-server** | [`units/mcp-server/`](units/mcp-server/) | MCP 2.0 智能体工程协议服务器（v2.3.2，ADR-0021 Dual-Bridge 架构：Task Bridge / Skills over MCP / Elicitation 交互门禁 / Evidence 切片 / Backlog 拍板 / ToolAnnotations） |
+| **preflight** | [`units/preflight/`](units/preflight/) | 仓库不变量探针 + Git 提交门禁（v2.3.3），A1~A5 探针（含配置化单一事实源与派生状态防漂移对账），防止“做完才发现还有一件事” |
+| **review-gate** | [`units/review-gate/`](units/review-gate/) | 本地 SAST 扫描 (OpenGrep) + review 门禁 + 双盲审计自动化重跑器 (`baton-audit-runner`，v2.3.3)，支持 `--no-suppress` 穿透扫描、Ruff Bandit 诚实降级结构化 JSON 标记与 macOS bash 3.2 兼容自愈、顶层同构 engine 元数据 |
+| **handoffs** | [`units/handoffs/`](units/handoffs/) | 跨仓 / 同仓任务交割中枢（v2.3.3），MCP 双桥优先策略、接入桩 `stub:sha256` 内容指纹解耦、声明式 Role-Action 权能矩阵与会话-工单互斥粘性锁 (ADR-0019)、Windows 文件锁指数退避自愈、动态角色权能锚定 Banner、双会话模型（工单基础 ID 关联发起方 `origin_session`，接收方使用自身会话 ID）、防跨会话硬门禁、会话身份锁、防角色漂移物理白名单、确定性 FSM 授权、宿主后台任务契约与自主续办协议、自主双盲审计分诊协议、`--profile readonly` 生产源码写保护物理硬门禁、密码学审计凭据签章、五态状态机与事件唤醒 |
+| **worktree** | [`units/worktree/`](units/worktree/) | 基于 Git Worktree 的物理目录隔离调度引擎（v2.3.3），为多 Agent 并发分配独立沙盒并智能共享依赖缓存 |
+| **skills** | [`units/skills/`](units/skills/) | 微观工程原子技能库与分发引擎（v2.3.3，ADR-0015），官方沉淀 TDD、系统化调试、先验后报、需求澄清 4 大原子技能，带 Iron Law 与借口阻断表，提供 `task-brief` 与 `review-package` 零污染切片流水线 |
+| **mcp-server** | [`units/mcp-server/`](units/mcp-server/) | MCP 2.0 智能体工程协议服务器（v2.3.3，ADR-0021 Dual-Bridge 架构：Task Bridge / Skills over MCP / Elicitation 交互门禁 / Evidence 切片 / Backlog 拍板 / ToolAnnotations） |
 | **specs** | [`specs/`](specs/) | Spec Kit 活文档模板全集（`specs/templates/` 01-research 到 05-evidence），赋能 RePPIT 5 步规约驱动开发闭环 (ADR-0012) |
 | **playbook** | [`units/playbook/`](units/playbook/) | Agent Engineering Framework (AEF) 完整方法论手册与模板库（含第 20/21 章战法手册） |
 
