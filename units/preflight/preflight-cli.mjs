@@ -26,6 +26,7 @@ const PREFLIGHT_VARS = [
   'BACKLOG_TYPE',
   'RECONCILE_PAIRS',
   'RECONCILE_CMD',
+  'EXCLUDE_MANAGED_STUB',
 ];
 
 function showHelp() {
@@ -36,7 +37,8 @@ lab-preflight CLI — 仓库不变量探针与模板漂移检测器 (units/prefl
   lab preflight inspect [--dir <repo>] [--json]           只读比对仓内副本与源模板指纹/定制状态
   lab preflight update [--dry-run | --apply] [--dir <repo>] [--json]
                                                           预览或安全同步未定制的模板（默认 --dry-run，绝不静默覆盖定制块）
-  lab preflight run [--dir <repo>]                        执行项目 scripts/preflight.sh（跨平台 Bash 自动探测）
+  lab preflight run [--dir <repo>] [--json] [--verbose] [--exclude-managed-stub]
+                                                          执行项目 scripts/preflight.sh（跨平台 Bash 自动探测）
   lab preflight --version / --help                        显示版本或帮助
 
 状态说明:
@@ -100,7 +102,7 @@ function countChangedLines(aNorm, bNorm) {
   return diff;
 }
 
-function inspectRepo(repoDir) {
+export function inspectRepo(repoDir) {
   const hasConf = fs.existsSync(path.join(repoDir, 'preflight.conf'));
   const items = [];
   const summary = { synced: 0, customized: 0, drifted: 0, missing: 0 };
@@ -288,13 +290,29 @@ function main() {
 
   if (cmd === 'run') {
     const repoScript = path.join(repoDir, 'scripts', 'preflight.sh');
-    const targetScript = fs.existsSync(repoScript) ? repoScript : path.join(TEMPLATES_DIR, 'preflight.sh');
+    const hasRepoScript = fs.existsSync(repoScript);
+    const targetScript = hasRepoScript ? repoScript : path.join(TEMPLATES_DIR, 'preflight.sh');
     const bashBin = findBashBin();
     if (!bashBin) {
       console.error('❌ 未找到 Bash 运行时（Windows 请安装 Git for Windows 并确保 Git Bash 在 PATH 中）。');
       process.exit(1);
     }
-    const res = spawnSync(bashBin, [targetScript, ...args.slice(1).filter(a => a !== '--dir' && a !== repoDir)], {
+    if (hasRepoScript) {
+      const report = inspectRepo(repoDir);
+      const pfItem = report.templates.find(t => t.target === 'scripts/preflight.sh');
+      if (pfItem && pfItem.status === 'drifted') {
+        console.error(`💡 提示: scripts/preflight.sh 落后于 ReasonWeave v${PREFLIGHT_VERSION} 源模板，可运行 lab preflight update --dry-run 查看升级预览。`);
+      }
+    }
+    const forwardArgs = [];
+    for (let i = 1; i < args.length; i++) {
+      if (args[i] === '--dir') {
+        i++; // skip value
+        continue;
+      }
+      forwardArgs.push(args[i]);
+    }
+    const res = spawnSync(bashBin, [targetScript, ...forwardArgs], {
       cwd: repoDir,
       stdio: 'inherit',
     });
@@ -306,4 +324,15 @@ function main() {
   process.exit(1);
 }
 
-main();
+const isDirectExecution = (() => {
+  if (!process.argv[1]) return false;
+  try {
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+  }
+})();
+
+if (isDirectExecution) {
+  main();
+}

@@ -84,4 +84,154 @@ describe('units/preflight: preflight-cli.mjs template drift inspector', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('A3 deduplicates passing backlog items by default, lists failures, and supports --verbose', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'preflight-a3-'));
+    try {
+      execFileSync('git', ['init'], { cwd: tmpDir, stdio: 'pipe' });
+      fs.writeFileSync(path.join(tmpDir, '.gitignore'), '.codegraph/\n');
+      fs.mkdirSync(path.join(tmpDir, 'docs', 'backlogs'), { recursive: true });
+
+      for (let i = 1; i <= 4; i++) {
+        fs.writeFileSync(
+          path.join(tmpDir, 'docs', 'backlogs', `${i}-ok.md`),
+          `## B-${i} 正常条目\n- 类型: future\n`
+        );
+      }
+
+      // Default mode: 1 summary line, no per-file ✓
+      const out = execFileSync(
+        process.execPath,
+        [PREFLIGHT_CLI, 'run', '--dir', tmpDir],
+        { encoding: 'utf8' }
+      );
+      assert.match(out, /✓ 4 个 backlog 条目格式正常/);
+      assert.doesNotMatch(out, /✓ 1-ok\.md/);
+
+      // --verbose: prints per-file ✓
+      const vOut = execFileSync(
+        process.execPath,
+        [PREFLIGHT_CLI, 'run', '--dir', tmpDir, '--verbose'],
+        { encoding: 'utf8' }
+      );
+      assert.match(vOut, /✓ 1-ok\.md/);
+      assert.match(vOut, /✓ 4-ok\.md/);
+
+      // Add 1 invalid file -> must fail and list exact violating file & missing field
+      fs.writeFileSync(
+        path.join(tmpDir, 'docs', 'backlogs', '5-bad.md'),
+        `# missing header and marker\n`
+      );
+      let failed = false;
+      try {
+        execFileSync(
+          process.execPath,
+          [PREFLIGHT_CLI, 'run', '--dir', tmpDir],
+          { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }
+        );
+      } catch (err) {
+        failed = true;
+        assert.equal(err.status, 1);
+        assert.match(err.stdout, /✗ 格式缺（\^## B-, 类型）: docs\/backlogs\/5-bad\.md/);
+        assert.match(err.stdout, /✓ 4 个 backlog 条目格式正常/);
+      }
+      assert.ok(failed, 'Expected preflight run to fail on invalid backlog entry');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('supports --json with A1-A5 timing, A2 managed-stub exclusion, and drifted template warning', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'preflight-json-'));
+    try {
+      execFileSync('git', ['init'], { cwd: tmpDir, stdio: 'pipe' });
+      fs.writeFileSync(path.join(tmpDir, '.gitignore'), '.codegraph/\n');
+
+      // AGENTS.md: 3 user lines + 8 stub lines = 11 total lines, budget = 5
+      const agentsLines = [
+        '# AGENTS',
+        'line 2',
+        '<!-- handoff-stub:v2.1 begin -->',
+        'stub 1',
+        'stub 2',
+        'stub 3',
+        'stub 4',
+        'stub 5',
+        'stub 6',
+        '<!-- handoff-stub:v2.1 end -->',
+        'line 3',
+      ];
+      fs.writeFileSync(path.join(tmpDir, 'AGENTS.md'), agentsLines.join('\n') + '\n');
+
+      // Custom doc with <!-- handoff-stub:begin --> ... <!-- handoff-stub:end -->
+      fs.writeFileSync(
+        path.join(tmpDir, 'CUSTOM.md'),
+        ['# Custom', '<!-- handoff-stub:begin -->', 's1', 's2', 's3', 's4', '<!-- handoff-stub:end -->', 'end'].join('\n') + '\n'
+      );
+
+      // Install drifted scripts/preflight.sh (copy current template and tweak a comment so it's drifted)
+      fs.mkdirSync(path.join(tmpDir, 'scripts'), { recursive: true });
+      const driftedSh = fs.readFileSync(path.join(TEMPLATES_DIR, 'preflight.sh'), 'utf8')
+        .replace('通用 repo 不变量探针', '旧版 repo 不变量探针');
+      fs.writeFileSync(path.join(tmpDir, 'scripts', 'preflight.sh'), driftedSh);
+
+      // Run with --json and --exclude-managed-stub and RECONCILE_CMD
+      const res = execFileSync(
+        process.execPath,
+        [PREFLIGHT_CLI, 'run', '--dir', tmpDir, '--json', '--exclude-managed-stub'],
+        {
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            DOC_BUDGETS: 'AGENTS.md:5 CUSTOM.md:4',
+            RECONCILE_CMD: 'echo ok',
+          },
+          stdio: ['pipe', 'pipe', 'pipe'],
+        }
+      );
+
+      const report = JSON.parse(res);
+      assert.equal(report.ok, true);
+      assert.equal(report.exit_code, 0);
+      assert.equal(typeof report.total_ms, 'number');
+      assert.equal(typeof report.sections.A1.duration_ms, 'number');
+      assert.equal(typeof report.sections.A2.duration_ms, 'number');
+      assert.equal(typeof report.sections.A3.duration_ms, 'number');
+      assert.equal(typeof report.sections.A4.duration_ms, 'number');
+      assert.equal(typeof report.sections.A5.duration_ms, 'number');
+      assert.equal(typeof report.sections.A5.reconcile_cmd_ms, 'number');
+      assert.equal(report.sections.A2.items[0].lines, 3);
+      assert.equal(report.sections.A2.items[0].excluded_stub_lines, 8);
+      assert.equal(report.sections.A2.items[1].lines, 2);
+      assert.equal(report.sections.A2.items[1].excluded_stub_lines, 6);
+
+      // Verify EXCLUDE_MANAGED_STUB=0 fails budget on AGENTS.md
+      let budgetFailed = false;
+      try {
+        execFileSync(
+          process.execPath,
+          [PREFLIGHT_CLI, 'run', '--dir', tmpDir, '--json'],
+          {
+            encoding: 'utf8',
+            env: {
+              ...process.env,
+              DOC_BUDGETS: 'AGENTS.md:5',
+              EXCLUDE_MANAGED_STUB: '0',
+            },
+            stdio: ['pipe', 'pipe', 'pipe'],
+          }
+        );
+      } catch (err) {
+        budgetFailed = true;
+        assert.equal(err.status, 1);
+        const failReport = JSON.parse(err.stdout);
+        assert.equal(failReport.ok, false);
+        assert.equal(failReport.sections.A2.items[0].lines, 11);
+        assert.match(err.stderr, /落后于 ReasonWeave/);
+      }
+      assert.ok(budgetFailed, 'Expected EXCLUDE_MANAGED_STUB=0 to exceed budget');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

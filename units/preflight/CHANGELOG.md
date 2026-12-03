@@ -1,5 +1,11 @@
 # Changelog — preflight
 
+## v2.4.0 (2026-12-03)
+- **A3 输出降噪与 `--verbose`**：默认将通过的 backlog 条目合并为单行汇总（如 `✓ N 个 backlog 条目格式正常`），仅在失败时逐条列出违规文件及缺失字段；保留 `--verbose` / `PREFLIGHT_VERBOSE=1` 查看全量明细。
+- **A5 分段计时与 `--json` 结构化报告**：为 `A1`–`A5`（含 `RECONCILE_PAIRS` 与 `RECONCILE_CMD`）增加跨平台毫秒计时，新增 `--json` 输出机器可读报告。
+- **A2 托管桩行数剥离**：`DOC_BUDGETS` 默认对 `AGENTS.md` / `GEMINI.md` / `CLAUDE.md` 自动扣除 `<!-- handoff-stub:...begin --> ... <!-- handoff-stub:...end -->` 托管块行数（支持 `--exclude-managed-stub` 与 `EXCLUDE_MANAGED_STUB=1|0`）。
+- **模板漂移温和提示**：`lab preflight run` 在 `scripts/preflight.sh` 落后于源模板时向 `stderr` 输出升级建议（不污染 `--json`）。
+
 ## [Unreleased] - 2026-12-02
 - **跨平台模板漂移检查器 (`preflight-cli.mjs`)**：新增 `lab preflight inspect [--json]`、`lab preflight update [--dry-run|--apply] [--json]` 与 `lab preflight run`，在校验前自动归一化 `\r\n` → `\n`（消除 Windows CRLF 误报），精确区分 `synced` / `customized` / `drifted` / `missing`，并严格保护定制项（`preserve-custom`）不被覆盖。
 - **动态路径与模板头清理**：将 `README.md` 与 `templates/*` 的 `~/Documents/lab/...` 硬编码替换为 `$(lab path ...)` 与 `reasonweave/units/preflight`。
