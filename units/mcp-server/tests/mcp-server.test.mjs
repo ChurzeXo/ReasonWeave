@@ -602,7 +602,7 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
       assert.equal(lines[0].id, 1);
       assert.equal(lines[0].result.serverInfo.name, 'reasonweave-mcp-server');
       assert.equal(lines[1].id, 2);
-      assert.equal(lines[1].result.tools.length, 22);
+      assert.equal(lines[1].result.tools.length, 23);
     } finally {
       child.stdin.end();
       child.kill();
@@ -795,11 +795,11 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
     }
   });
 
-  it('Test 17: tools/list 为全部 22 个工具暴露准确的 MCP ToolAnnotations (readOnlyHint/destructiveHint)', async () => {
+  it('Test 17: tools/list 为全部 23 个工具暴露准确的 MCP ToolAnnotations (readOnlyHint/destructiveHint)', async () => {
     const server = createReasonWeaveMcpServer({ version: '0.2.4' });
     const listResp = await server.handleMessage({ jsonrpc: '2.0', id: 201, method: 'tools/list' });
     const tools = listResp.result.tools;
-    assert.equal(tools.length, 22);
+    assert.equal(tools.length, 23);
 
     const byName = new Map(tools.map((t) => [t.name, t]));
     const expectedReadOnly = [
@@ -807,6 +807,7 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
       'baton_show',
       'evidence_query',
       'backlog_list',
+      'adr_match',
       'reasonweave_skills_list',
       'reasonweave_skills_get',
     ];
@@ -828,6 +829,18 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
     assert.equal(byName.get('baton_cancel')?.annotations?.readOnlyHint, false);
     assert.equal(byName.get('baton_archive')?.annotations?.readOnlyHint, false);
     assert.equal(byName.get('gate_baton_cancel')?.annotations?.readOnlyHint, false);
+
+    // Verify adr_match works via MCP tool call
+    const adrResp = await server.handleMessage({
+      jsonrpc: '2.0',
+      id: 202,
+      method: 'tools/call',
+      params: { name: 'adr_match', arguments: { paths: ['units/preflight/preflight-cli.mjs'], limit: 3 } },
+    });
+    assert.equal(adrResp.result.isError, false);
+    const adrData = JSON.parse(adrResp.result.content[0].text);
+    assert.equal(adrData.ok, true);
+    assert.ok(Array.isArray(adrData.matched));
   });
 
   it('Test 18: Gate & Task Bridge 联动 gate_baton_cancel 与 baton_archive 全流程可用', async () => {

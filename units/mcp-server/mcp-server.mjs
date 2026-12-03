@@ -10,6 +10,7 @@ import { registerSkillsBridge } from './src/bridges/skills-bridge.mjs';
 import { registerGateBridge } from './src/bridges/gate-bridge.mjs';
 import { registerEvidenceBridge } from './src/bridges/evidence-bridge.mjs';
 import { registerBacklogBridge } from './src/bridges/backlog-bridge.mjs';
+import { registerAdrBridge } from './src/bridges/adr-bridge.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -41,6 +42,9 @@ export function createReasonWeaveMcpServer(options = {}) {
 
   // 挂载 Backlog Bridge (待办捕获与交互式批量拍板)
   registerBacklogBridge(server, options);
+
+  // 挂载 ADR Bridge (按改动文件召回 Frozen ADR 与不变量摘要)
+  registerAdrBridge(server, options);
 
   return server;
 }

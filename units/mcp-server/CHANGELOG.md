@@ -2,6 +2,11 @@
 
 All notable changes to this unit will be documented in this file.
 
+## [2.4.0] - 2026-12-03
+
+### Added
+- 新增只读工具 `adr_match`（`src/bridges/adr-bridge.mjs`），支持按改动文件路径（默认 `git diff --name-only`）召回 Frozen ADR 及 `H-1..H-n` 不变量摘要（工具总数 23 项）。
+
 ## [2.3.2] - 2026-12-02
 
 ### Fixed
