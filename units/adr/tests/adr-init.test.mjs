@@ -72,4 +72,77 @@ describe('units/adr: adr-init.mjs cross-platform CLI', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('matches relevant Frozen ADRs by explicit paths or git diff and extracts H-1..H-n invariants', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'adr-match-test-'));
+    try {
+      execFileSync('git', ['init'], { cwd: tmpDir, stdio: 'pipe' });
+      execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: tmpDir, stdio: 'pipe' });
+      execFileSync('git', ['config', 'user.name', 'Test'], { cwd: tmpDir, stdio: 'pipe' });
+
+      const adrDir = path.join(tmpDir, 'docs', 'adr');
+      fs.mkdirSync(adrDir, { recursive: true });
+      fs.writeFileSync(path.join(adrDir, 'INDEX.md'), [
+        '# ADR INDEX',
+        '',
+        '| ADR | 标题 | 状态 | 日期 | 范围/Unit | 文件 |',
+        '|---|---|---|---|---|---|',
+        '| 0001 | Preflight 门禁契约 | 🔒 Frozen | 2026-11-01 | preflight | `0001-preflight.md` |',
+        '| 0002 | 草案决策 | Proposed | 2026-11-02 | preflight | `0002-draft.md` |',
+        '| 0003 | 支付网关 | Accepted | 2026-11-03 | billing | `0003-billing.md` |',
+      ].join('\n'));
+
+      fs.writeFileSync(path.join(adrDir, '0001-preflight.md'), [
+        '# ADR-0001: Preflight 门禁契约',
+        '- **状态（Status）**：🔒 Frozen',
+        '',
+        '## 5. Consequences / Invariants（冻结后不可变量）',
+        '1. **H-1**: 必须保留 preflight.conf 覆盖优先级',
+        '2. **H-2**: 禁止静默吞掉退出码',
+      ].join('\n'));
+
+      fs.writeFileSync(path.join(adrDir, '0002-draft.md'), [
+        '# ADR-0002: 草案决策',
+        '- **状态（Status）**：Proposed',
+      ].join('\n'));
+
+      fs.writeFileSync(path.join(adrDir, '0003-billing.md'), [
+        '# ADR-0003: 支付网关',
+        '- **状态（Status）**：Accepted',
+        '## 5. Consequences / Invariants',
+        '1. 幂等键不可复用',
+      ].join('\n'));
+
+      // Commit a file and modify it so git diff --name-only picks it up
+      fs.mkdirSync(path.join(tmpDir, 'units', 'preflight'), { recursive: true });
+      const pfFile = path.join(tmpDir, 'units', 'preflight', 'preflight-cli.mjs');
+      fs.writeFileSync(pfFile, '// v1\n');
+      execFileSync('git', ['add', '.'], { cwd: tmpDir, stdio: 'pipe' });
+      execFileSync('git', ['commit', '-m', 'init'], { cwd: tmpDir, stdio: 'pipe' });
+      fs.writeFileSync(pfFile, '// v2\n');
+
+      // 1. Default git diff --name-only match (Frozen only)
+      const diffRes = JSON.parse(execFileSync(
+        process.execPath,
+        [ADR_INIT_MJS, 'match', '--dir', tmpDir, '--json'],
+        { encoding: 'utf8' }
+      ));
+      assert.equal(diffRes.matched.length, 1);
+      assert.equal(diffRes.matched[0].id, '0001');
+      assert.ok(diffRes.matched[0].invariants.some(i => i.startsWith('H-1:')));
+      assert.ok(diffRes.matched[0].invariants.some(i => i.startsWith('H-2:')));
+
+      // 2. Explicit path with --include-accepted
+      const accRes = JSON.parse(execFileSync(
+        process.execPath,
+        [ADR_INIT_MJS, 'match', 'src/billing/invoice.ts', '--dir', tmpDir, '--include-accepted', '--json'],
+        { encoding: 'utf8' }
+      ));
+      assert.equal(accRes.matched.length, 1);
+      assert.equal(accRes.matched[0].id, '0003');
+      assert.ok(accRes.matched[0].invariants.some(i => i.includes('幂等键不可复用')));
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readToolkitVersion } from '../../../bin/version.mjs';
+import { matchAdrs } from './adr-match.mjs';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_ADR_HOME = path.resolve(SCRIPT_DIR, '..');
@@ -15,6 +16,8 @@ adr-init — 为新项目初始化 ADR 仓库 (units/adr v${ADR_VERSION})
 用法:
   adr-init <target-dir> [tier:light|standard|frozen] [project-name]
   lab adr <target-dir> [tier:light|standard|frozen] [project-name]
+  lab adr match [paths...] [--dir <repo>] [--limit <n>] [--include-accepted] [--json]
+                                  按改动文件召回最相关的 Frozen ADR 及不变量 H-1..H-n 摘要
 
 参数:
   target-dir    目标仓库目录（默认为当前目录 .）
@@ -38,6 +41,51 @@ function main() {
 
   if (first === '--help' || first === '-h' || first === 'help') {
     showHelp();
+    process.exit(0);
+  }
+
+  if (first === 'match') {
+    const isJson = args.includes('--json');
+    const includeAccepted = args.includes('--include-accepted');
+    const getVal = (flag) => {
+      const idx = args.indexOf(flag);
+      return idx !== -1 && idx + 1 < args.length ? args[idx + 1] : undefined;
+    };
+    const dirArg = getVal('--dir') || process.cwd();
+    const limitRaw = getVal('--limit');
+    const limit = limitRaw ? Math.max(1, parseInt(limitRaw, 10) || 5) : 5;
+    const paths = [];
+    for (let i = 1; i < args.length; i++) {
+      const a = args[i];
+      if (a === '--dir' || a === '--limit') { i++; continue; }
+      if (a.startsWith('-')) continue;
+      paths.push(a);
+    }
+    const result = matchAdrs({ cwd: dirArg, paths, includeAccepted, limit });
+    if (isJson) {
+      console.log(JSON.stringify({ version: ADR_VERSION, ...result }, null, 2));
+      process.exit(0);
+    }
+    if (result.note && result.matched.length === 0) {
+      console.log(`ℹ️  ${result.note}`);
+      process.exit(0);
+    }
+    console.log(`\n📚 ADR 召回结果 (基于 ${result.paths.length} 个改动路径, ADR 目录: ${result.adr_dir}):`);
+    if (result.matched.length === 0) {
+      console.log('  (未命中相关 Frozen ADR)\n');
+      process.exit(0);
+    }
+    for (const m of result.matched) {
+      console.log(`\n  🔒 ADR-${m.id}: ${m.title} [score=${m.score}, ${m.status}]`);
+      console.log(`     文件: ${m.file} | 命中: ${m.reasons.join(', ')}`);
+      if (m.invariants.length > 0) {
+        console.log('     不变量摘要:');
+        for (const inv of m.invariants) {
+          console.log(`       • ${inv}`);
+        }
+      }
+    }
+    console.log('');
     process.exit(0);
   }
 
