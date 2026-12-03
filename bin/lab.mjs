@@ -5,6 +5,8 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { execSync, execFileSync } from 'node:child_process';
 import { readToolkitVersion } from './version.mjs';
+import { auditMcpConfigs } from './mcp-doctor.mjs';
+import { inspectRepo as inspectPreflightRepo } from '../units/preflight/preflight-cli.mjs';
 
 const PKG_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const UNITS_DIR = path.join(PKG_ROOT, 'units');
@@ -24,7 +26,7 @@ ReasonWeave CLI · v${LAB_VERSION} (AEF v1.0 · alias: lab, rw)
   lab init [name]             一键初始化完整 AEF 工程规范（交接/门禁/孤儿治理/ADR/待办/全客户端桩）
   lab list [选项]             分级列出可用 Unit（--adopted / --pointers / --json）
   lab path [unit]             获取某个 Unit (或 lab 根目录) 的安装绝对路径
-  lab doctor                  自检本地环境（node, git, opengrep 等前置依赖）
+  lab doctor [--mcp] [--json] 自检本地环境（--mcp 体检本机 MCP 宿主配置重复挂载/失效路径）
   lab sync-consumers [dir]    全自动批量同步并刷新所有下游消费方 (接入桩/配置/合规体检)
   lab baton [cmd]             调用工作流跨仓/仓内交接中枢 (别名: lab handoff)
   lab worktree [cmd]          Agent 物理工作树隔离调度 (别名: lab baton-worktree)
@@ -33,8 +35,8 @@ ReasonWeave CLI · v${LAB_VERSION} (AEF v1.0 · alias: lab, rw)
   lab spec-guard [cmd]        架构规约与漂移守卫 CLI (别名: lab drift-gate)
   lab skills [cmd]            微观工程原子技能库与切片引擎 (别名: lab lab-skills)
   lab mcp [cmd]               智能体工程协议服务器 (别名: lab rw-mcp)
-  lab adr [cmd]               初始化项目架构决策记录 (别名: lab adr-init)
-  lab backlog [cmd]           待办捕获与活决策管理 (list/status/show/add)
+  lab adr [cmd]               初始化或按改动召回架构决策记录 (init/match; 别名: lab adr-init)
+  lab backlog [cmd]           待办捕获与活决策管理 (list/ready/status/show/add/close)
   lab preflight [cmd]         仓库不变量探针与模板漂移检查 (inspect/update --dry-run/run)
   lab migrate [dir]           将老项目中的硬编码路径 (~/Documents/lab/...) 一键迁移为动态规范
   lab zspec init [name]       按 ZSpec 工业标准为新项目一键初始化架构骨架与规范文档
@@ -187,8 +189,9 @@ function getPath(unitName) {
   }
 }
 
-function doctor() {
-  console.log(`\n🔍 正在检查环境依赖 (ReasonWeave v${LAB_VERSION}):\n`);
+function doctor(doctorArgs = []) {
+  const isMcp = doctorArgs.includes('--mcp');
+  const isJson = doctorArgs.includes('--json');
 
   const userHome = os.homedir();
   const isWin = process.platform === 'win32';
@@ -227,6 +230,37 @@ function doctor() {
     } catch {}
     return null;
   };
+
+  if (isMcp) {
+    const mcpReport = auditMcpConfigs({ homeDir: userHome, findExecutable });
+    if (isJson) {
+      console.log(JSON.stringify({ version: LAB_VERSION, ...mcpReport }, null, 2));
+      process.exit(mcpReport.ok ? 0 : 1);
+    }
+    console.log(`\n🔌 正在体检本机 MCP 宿主配置 (ReasonWeave v${LAB_VERSION}):\n`);
+    console.log(`  已发现配置文件 (${mcpReport.existing_files.length}/${mcpReport.checked_files.length}):`);
+    for (const f of mcpReport.existing_files) {
+      console.log(`    · ${f}`);
+    }
+    console.log(`  已扫描 MCP 服务条目: ${mcpReport.total_servers} 项\n`);
+    if (mcpReport.issues.length === 0 && mcpReport.warnings.length === 0) {
+      console.log('  ✅ 未发现失效命令路径、解析错误或重复挂载冲突。\n');
+      return;
+    }
+    for (const issue of mcpReport.issues) {
+      console.log(`  ❌ [${issue.type}] ${issue.message}`);
+      console.log(`     👉 修复建议: ${issue.fix}`);
+    }
+    for (const warn of mcpReport.warnings) {
+      console.log(`  ⚠️  [${warn.type}] ${warn.message}`);
+      console.log(`     👉 修复建议: ${warn.fix}`);
+    }
+    console.log('');
+    if (!mcpReport.ok) process.exit(1);
+    return;
+  }
+
+  console.log(`\n🔍 正在检查环境依赖 (ReasonWeave v${LAB_VERSION}):\n`);
 
   // 1. Node.js (>=18)
   try {
@@ -426,6 +460,18 @@ function doctor() {
     process.exit(1);
   }
   console.log(`\n  ✅ 版本一致性通过 (v${LAB_VERSION}, ${unitVersionFiles.length} 个 Unit)\n`);
+
+  // 7. 消费方仓内 scripts/preflight.sh 模板漂移温和提示
+  const localPreflight = path.join(process.cwd(), 'scripts', 'preflight.sh');
+  if (fs.existsSync(localPreflight)) {
+    try {
+      const pfReport = inspectPreflightRepo(process.cwd());
+      const pfItem = pfReport.templates.find(t => t.target === 'scripts/preflight.sh');
+      if (pfItem && pfItem.status === 'drifted') {
+        console.log(`  💡 提示: scripts/preflight.sh 落后于 ReasonWeave v${LAB_VERSION} 源模板，可运行 lab preflight update --dry-run 查看升级预览。\n`);
+      }
+    } catch {}
+  }
 }
 
 function migrate(targetDir, isDryRun) {
@@ -965,7 +1011,7 @@ switch (command) {
     break;
   case 'doctor':
   case 'check':
-    doctor();
+    doctor(args.slice(1));
     break;
   case 'sync-consumers': {
     const scriptPath = path.join(PKG_ROOT, 'scripts', 'sync-all-consumers.mjs');

@@ -15,6 +15,7 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { execFileSync, execSync } from 'node:child_process';
 import { readToolkitVersion } from '../bin/version.mjs';
+import { detectOutdatedCapabilityNotes } from './sync-capability-check.mjs';
 
 const PKG_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BATON_CLI = path.join(PKG_ROOT, 'units', 'handoffs', 'handoff.mjs');
@@ -183,6 +184,12 @@ telemetry:
   } catch (err) {
     const lines = (err.stdout || err.stderr || err.message).split('\n');
     log.push(`ℹ️ baton check 提示: ${lines[0] || '存在待处理项'}`);
+  }
+
+  // E. 能力代差与过时限制描述检测
+  const outdatedNotes = detectOutdatedCapabilityNotes(c.dir);
+  for (const f of outdatedNotes) {
+    log.push(`⚠️  能力代差提示 (${f.file}:${f.line}): ${f.message}`);
   }
 
   const syncOk = installOk && linkOk;

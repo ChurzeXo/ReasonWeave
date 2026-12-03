@@ -1,9 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { detectOutdatedCapabilityNotes } from '../scripts/sync-capability-check.mjs';
 
 const LAB_BIN = path.resolve('bin/lab.mjs');
 const PKG_VERSION = JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf8')).version;
@@ -79,5 +80,71 @@ describe('bin/lab.mjs: list tiers/pointers, path resolution & cross-platform uni
       encoding: 'utf8',
     }));
     assert.ok(['opengrep', 'fallback-ruff-bandit', 'none'].includes(doc.engine));
+  });
+
+  it('lab doctor --mcp detects duplicate mounts, naming conflicts, and invalid command paths', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lab-mcp-doctor-'));
+    try {
+      const validScript = path.resolve('units/mcp-server/mcp-server.mjs');
+      const cfg1 = path.join(tmpDir, 'cursor-mcp.json');
+      const cfg2 = path.join(tmpDir, 'claude.json');
+
+      fs.writeFileSync(cfg1, JSON.stringify({
+        mcpServers: {
+          reasonweave: { command: process.execPath, args: [validScript, 'start'] },
+          'rw-dup': { command: process.execPath, args: [validScript, 'start'] },
+        },
+      }));
+
+      fs.writeFileSync(cfg2, JSON.stringify({
+        projects: {
+          '/tmp/proj': {
+            mcpServers: {
+              'rw-mcp': { command: '/nonexistent/bin/rw-mcp-missing', args: ['start'] },
+            },
+          },
+        },
+      }));
+
+      const res = spawnSync(
+        process.execPath,
+        [LAB_BIN, 'doctor', '--mcp', '--json'],
+        {
+          cwd: os.tmpdir(),
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            LAB_MCP_CONFIGS: `${cfg1}${path.delimiter}${cfg2}`,
+          },
+        }
+      );
+
+      assert.equal(res.status, 1, 'Should exit 1 when invalid command path exists');
+      const report = JSON.parse(res.stdout);
+      assert.equal(report.ok, false);
+      assert.equal(report.total_servers, 3);
+      assert.ok(report.issues.some(i => i.type === 'invalid_command_path' && i.server === 'rw-mcp'));
+      assert.ok(report.warnings.some(w => w.type === 'duplicate_mount'));
+      assert.ok(report.warnings.some(w => w.type === 'multi_instance_naming_conflict'));
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('detectOutdatedCapabilityNotes flags stale orphan pyproject.toml and hardcoded lab paths', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lab-sync-cap-'));
+    try {
+      fs.writeFileSync(path.join(tmpDir, 'AGENTS.md'), [
+        '# Project',
+        '- Note: orphan check-deps 暂不支持 pyproject.toml',
+        '- Guide: ~/Documents/lab/handoffs/README.md',
+      ].join('\n'));
+      const findings = detectOutdatedCapabilityNotes(tmpDir);
+      assert.equal(findings.length, 2);
+      assert.ok(findings.some(f => f.id === 'orphan-pyproject-outdated' && f.line === 2));
+      assert.ok(findings.some(f => f.id === 'hardcoded-lab-path' && f.line === 3));
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });
