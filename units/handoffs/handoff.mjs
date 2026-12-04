@@ -2710,6 +2710,16 @@ function cmdAccept(args) {
       process.exit(1);
     }
 
+    // 回执指纹漂移门禁（防抢跑 · v2.4.x）：交付后回执正文被修改，已冻结的定稿不再有效，拒绝闭环
+    if (fm.receipt_hash && rRaw && !isLegacy) {
+      const curBodyHash = hashContent(getCleanBody(stripFM(rRaw)));
+      if (curBodyHash !== fm.receipt_hash) {
+        console.error(`❌ 回执指纹漂移：交接 ${id} 的回执正文在 delivered 之后被修改（锁定 ${fm.receipt_hash} / 当前 ${curBodyHash}），拒绝闭环。`);
+        console.error(`   执行方须以定稿正文重新执行 baton deliver ${id}（或 baton receipt ${id} --deliver），由发起方重新验收。`);
+        process.exit(1);
+      }
+    }
+
     // 驳回时序门禁（P0-1 修复）：若曾被驳回，新交付时间必须晚于驳回时间
     if (fm.rejected_at) {
       if (!deliveredAt || new Date(deliveredAt) <= new Date(fm.rejected_at)) {
@@ -2986,6 +2996,7 @@ function cmdReject(args) {
       handoff_id: nextId,
       status: 'forwarded',
       delivered_at: '',
+      receipt_hash: '',
       accepted_at: '',
       rejected_at: rejectTime,
       last_rejected_at: rejectTime,
@@ -4016,10 +4027,13 @@ function cmdDeliver(args) {
     writeReceiptFile(rFile, updatedRFm, undefined, rBody);
 
     // 写入交接 frontmatter（保留 rejected_at 供历史追溯与校验）
+    // 回执指纹锁定：落印交付瞬间的正文摘要，用于 accept 前与 wait 平息期漂移校验（v2.4.x）
+    const deliveredBodyHash = hashContent(getCleanBody(rBody));
     const updateHFm = {
       status: 'delivered',
       delivered_at: nowISO,
-      needs_change: false
+      needs_change: false,
+      receipt_hash: deliveredBodyHash
     };
     if (cur) updateHFm.delivered_by_lane = cur;
     if (currentSess) updateHFm.delivered_by_session = currentSess;
@@ -7095,7 +7109,13 @@ async function cmdWait(args) {
     for (const [id, t] of ticketMap.entries()) {
       if (t._candidateForAutoDeliver && t.status !== 'delivered' && !isTerminalStatus(t.status)) {
         try {
-          setFM(t.hFile, { status: 'delivered', delivered_at: nowIso, auto_delivered: true });
+          // 自愈交付同样落印正文指纹，避免绕过漂移门禁
+          let autoHash = '';
+          try {
+            const autoRaw = safeReadFileWithRetry(t.rFile, 'utf8');
+            autoHash = hashContent(getCleanBody(stripFM(autoRaw)));
+          } catch {}
+          setFM(t.hFile, { status: 'delivered', delivered_at: nowIso, auto_delivered: true, receipt_hash: autoHash });
           setFM(t.rFile, { delivered_at: nowIso, auto_delivered: true });
           t.status = 'delivered';
           t.hFm.status = 'delivered';
@@ -7727,7 +7747,30 @@ async function cmdWait(args) {
                     const evalSettle = evaluateReceiptForCurrentRound(rFmSettle, rRawSettle, t.id, t.hFm);
                     t._receiptOrigin = evalSettle.origin;
                     t._verdict = evalSettle.verdict || '';
-                    if (evalSettle.valid) {
+                    // 回执指纹漂移（防抢跑）：交付后正文被改 → 撤销就绪，探针不唤醒，等待执行方重新 deliver
+                    if (t.hFm?.receipt_hash) {
+                      const settleHash = hashContent(getCleanBody(stripFM(rRawSettle)));
+                      if (settleHash !== t.hFm.receipt_hash) {
+                        // 幂等：撤销只落盘一次，避免自身写入反复重置平息计时器直至 30s 硬上限熔断
+                        if (!t._receiptDrifted) {
+                          t._receiptDrifted = true;
+                          t.status = 'received';
+                          t.hFm.status = 'received';
+                          t.hFm.delivered_at = '';
+                          t._candidateForAutoDeliver = false;
+                          t._negativeReceiptSettled = false;
+                          // 必须落盘撤销：否则后续 mtime 刷新会从文件读回 delivered_at，导致假就绪唤醒
+                          try {
+                            setFM(t.hFile, { status: 'received', delivered_at: '', receipt_drifted_at: new Date().toISOString() });
+                            setFM(t.rFile, { delivered_at: '' });
+                          } catch {}
+                          log(`\n⚠️ [回执指纹漂移] 工单 ${t.id} 的回执正文在 delivered 之后被修改（锁定 ${t.hFm.receipt_hash} / 当前 ${settleHash}），已撤销交付就绪，等待执行方重新 deliver。`);
+                        }
+                      } else {
+                        t._receiptDrifted = false;
+                      }
+                    }
+                    if (evalSettle.valid && !t._receiptDrifted) {
                       if (evalSettle.isDelivered) {
                         t.status = 'delivered';
                         t.hFm.status = 'delivered';
@@ -7770,8 +7813,15 @@ async function cmdWait(args) {
           }
         }
 
+        // 防抢跑：平息期内若交付信号被撤销（如回执指纹漂移），严禁回退到漂移前的旧就绪列表唤醒发起方
+        const postSettleReady = getReadyTickets();
+        if (postSettleReady.length === 0) {
+          log(`\n↩️ [就绪已撤销] 平息期内交付信号被撤销，继续监听等待执行方重新交付（不唤醒发起方）...`);
+          cleanupAll();
+          continue;
+        }
         cleanupAll();
-        const finalReady = getReadyTickets();
+        const finalReady = postSettleReady;
         const outputList = finalReady.length > 0 ? finalReady : readyTickets;
         if (isJson) {
           emitWaitJson({
