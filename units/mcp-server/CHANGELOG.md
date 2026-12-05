@@ -4,6 +4,12 @@ All notable changes to this unit will be documented in this file.
 
 ## [Unreleased] - 2026-12-05
 
+### Added (ADR-0022 P3)
+- 新增 CLI 等价入口 `lab board`（`units/mcp-server/bin/board-cli.mjs`，主入口已注册）：与 MCP 投影共用 `src/core/session-projection.mjs` 单一实现；`--lane` 必填，`--cwd/--json/--all-lanes/--limit` 可选；BLOCKED 非零退出码（CLI 通道），缺参退出码 2。INSTALL.md / 使用说明.md / README.md 命令矩阵同步。
+
+### Changed (ADR-0022 P2 · schema v2)
+- `reasonweave_session_brief` schema `v1` → `v2`：`sources.handoffs.tickets[]` 新增 `breakpoint_summary`，从 `continuation` 工单的 `## 断点摘要`（兼容 `## 断点` / `## Resume Summary`）只读抽取最多 3 行正文；非 continuation 工单为空串。不写状态、不改 SSOT。
+
 ### Added (ADR-0022 P1)
 - 新增只读工具 `backlog_ready`：复用 `lab backlog ready --json` 的依赖解析，输出结构化就绪/阻塞队列；CLI 调用失败时显式 `status: BLOCKED`。
 - 新增只读工具 `reasonweave_session_brief`：必填 `cwd` + `lane`，聚合 backlog ready、指定 lane 的 handoff/continuation、Git 增量（支持 continuation `anchor_commit` 的 `anchor..HEAD`，无 anchor 仅作有限预览）；结构化 `sources` / `partial` / `warnings` / `verdict`，任一必需源失败即 `BLOCKED`，不写状态、不认领工单。

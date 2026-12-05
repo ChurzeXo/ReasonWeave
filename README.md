@@ -62,7 +62,7 @@ npm link
 
 | CLI | 作用 |
 |---|---|
-| 🌐 `reasonweave` / `lab` / `rw` | 能力库总管、`lab init` 全套一键初始化、`lab list --pointers` 精简接入指针生成、环境体检、路径动态解析、`lab backlog` / `lab preflight inspect` / `lab review-gate doctor`、ZSpec 脚手架、下游一键全量同步分发 (`sync-consumers`) |
+| 🌐 `reasonweave` / `lab` / `rw` | 能力库总管、`lab init` 全套一键初始化、`lab list --pointers` 精简接入指针生成、环境体检、路径动态解析、`lab backlog` / `lab board`（跨窗口只读投影 CLI）/ `lab preflight inspect` / `lab review-gate doctor`、ZSpec 脚手架、下游一键全量同步分发 (`sync-consumers`) |
 | 🔄 `baton` / `agent-baton` / `handoff` | 工作流交割中枢、MCP 双桥优先策略、声明式 Role-Action 权能矩阵与会话-工单互斥粘性锁 (ADR-0019)、Windows 文件锁指数退避自愈与跨平台路径归一化、动态角色权能锚定 Banner、防角色漂移物理白名单、确定性 FSM 授权与反向提示词拦截 (ADR-0018)、宿主后台任务契约与自主续办协议、严禁将普通 shell `session_id` 当作自动唤醒保证、明确降级协议与会话恢复自动续办纪律、修复发起方 delivered 看板不可见缺陷、跨客户端角色锚定与状态机归属确定性 (ADR-0016)、根治建单 from_lane 为空与上游角色倒错、出站提示词双向锚定、自主双盲审计分诊协议、避免交接角色漂移、纯化入站单行裁决提示词、Rule 8 分级 SDD 验收与先红后绿负向测试证明、`--profile readonly` 生产源码写保护物理硬门禁、会话身份锁、密码学审计凭据防伪、防注入出站提示词、一单到底、严禁跨会话处理工单、静默管道与事件唤醒（Lockstep v2.4.0） |
 | 🌳 `baton-worktree` | 基于 Git Worktree 的多 Agent 物理目录隔离调度引擎（v2.4.0） |
 | 🛡️ `baton-audit-runner` | 双盲审计自动化运行器与 SAST 引擎跨平台管理（`doctor --json` / `install-opengrep --sha256` / `run`，Exit Code 真实裁决，v2.4.0） |

@@ -77,6 +77,7 @@ npm link
 | `spec-guard`（别名 `drift-gate`） | 架构规约与物理接线守卫、ADR 机器信任根验签、三维热力表（v2.4.0，支持 `--version`） |
 | `lab-skills`（别名 `skills`） | 微观工程原子技能库与上下文零污染切片引擎（v2.4.0，支持 `--version`，也可 `lab skills <cmd>`） |
 | `rw-mcp`（别名 `reasonweave-mcp`） | MCP 2.0 智能体工程协议服务器：Task Bridge / Skills over MCP / Elicitation / Evidence / Backlog / ToolAnnotations（v2.4.0，也可 `lab mcp <cmd>`） |
+| `board`（经 `lab board` 调用） | 跨窗口只读投影 CLI：与 MCP `reasonweave_session_brief` 同源，聚合 backlog ready + lane 工单断点摘要 + Git 增量；`BLOCKED` 用非零退出码（v2.4.0） |
 | `adr-init` | 架构决策记录 (ADR) 跨平台三档脚手架（纯 Node.js，Mac/Linux/Windows 通用，v2.4.0，支持 `--version`） |
 
 > **未安装全局 `lab` shim 时的首次引导（macOS / Linux & Windows）**：
@@ -224,6 +225,7 @@ lab path [unit]                 # 动态解析 Unit / lab 根绝对路径
 lab doctor                      # 防御性环境体检（包含 Node/Git/OpenGrep 候选目录嗅探与各 Unit CLI 完备性）
 lab sync-consumers [dir]        # 一键批量同步与体检所有下游消费仓（自动 link、刷桩与体检）
 lab mcp <start|inspect>         # 启动或检视 MCP 2.0 协议服务器（等价 rw-mcp）
+lab board --lane impl           # 跨窗口冷启动只读投影（BLOCKED 时非零退出）
 lab orphan <cmd>                # 死代码与孤儿资产清道夫（等价 lab-orphan）
 lab spec-guard <cmd>            # 规约守卫（等价 spec-guard / drift-gate）
 lab migrate [dir] --dry-run     # 预览硬编码路径迁移（不带 --dry-run 即真写）

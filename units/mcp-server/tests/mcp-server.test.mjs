@@ -12,6 +12,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const CLI_PATH = path.resolve(__dirname, '..', 'mcp-server.mjs');
 const VERSION_FILE = path.resolve(__dirname, '..', 'VERSION.md');
+const REPO_ROOT_FOR_TEST = path.resolve(__dirname, '..', '..', '..');
 
 function readExpectedVersion() {
   const content = fs.readFileSync(VERSION_FILE, 'utf8').trim();
@@ -1196,7 +1197,8 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
       fs.writeFileSync(
         path.join(sandbox.dir, '.handoffs', 'handoffs', '01-continuation.md'),
         ['---', 'handoff_id: cont-1', 'type: continuation', 'status: draft', 'to_lane: impl',
-          `anchor_commit: ${head}`, '---', '', '# 续办'].join('\n')
+          `anchor_commit: ${head}`, '---', '', '# 续办', '', '## 断点摘要',
+          '- 已完成 A 并跑通门禁', '- 下一步做 B', '- 注意 X 依赖 Y', '', '## 其它'].join('\n')
       );
 
       const server = createReasonWeaveMcpServer({ cwd: sandbox.dir });
@@ -1219,6 +1221,9 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
       assert.equal(brief.partial, false);
       assert.equal(brief.sources.backlog.ready_count, 2);
       assert.equal(brief.sources.handoffs.count, 1);
+      assert.equal(brief.schema, 'reasonweave_session_brief/v2');
+      assert.equal(brief.sources.handoffs.tickets[0].breakpoint_summary,
+        '已完成 A 并跑通门禁 / 下一步做 B / 注意 X 依赖 Y');
       assert.equal(brief.sources.git.anchor_commit, head);
       assert.equal(brief.sources.git.increment_complete, true);
       assert.equal(brief.sources.git.head, head);
@@ -1234,6 +1239,50 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
     } finally {
       fs.rmSync(emptyDir, { recursive: true, force: true });
       sandbox.cleanup();
+    }
+  });
+
+  it('ADR-0022 P3: lab board CLI 与 MCP 投影同源，BLOCKED 用非零退出码', () => {
+    const boardCli = path.resolve(__dirname, '..', 'bin', 'board-cli.mjs');
+    const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rw-board-cli-'));
+    try {
+      // --help / --version 物理契约
+      const help = execFileSync(process.execPath, [boardCli, '--help'], { encoding: 'utf8' });
+      assert.ok(help.includes('lab board'));
+      const ver = execFileSync(process.execPath, [boardCli, '--version'], { encoding: 'utf8' }).trim();
+      assert.match(ver, /^\d+\.\d+\.\d+$/);
+
+      // GO 路径（本仓）
+      const okOut = execFileSync(process.execPath,
+        [boardCli, '--cwd', REPO_ROOT_FOR_TEST, '--lane', 'impl', '--limit', '2', '--json'],
+        { encoding: 'utf8' });
+      const ok = JSON.parse(okOut);
+      assert.equal(ok.schema, 'reasonweave_session_brief/v2');
+      assert.equal(ok.verdict, 'GO');
+
+      // BLOCKED 路径（空仓）→ 非零退出码
+      let blockedOut = '';
+      let blockedRc = 0;
+      try {
+        blockedOut = execFileSync(process.execPath,
+          [boardCli, '--cwd', emptyDir, '--lane', 'impl', '--json'], { encoding: 'utf8' });
+      } catch (err) {
+        blockedRc = err.status;
+        blockedOut = err.stdout || '';
+      }
+      assert.equal(blockedRc, 1);
+      assert.equal(JSON.parse(blockedOut).verdict, 'BLOCKED');
+
+      // 缺参 → 退出码 2
+      let argRc = 0;
+      try {
+        execFileSync(process.execPath, [boardCli, '--cwd', emptyDir], { stdio: 'ignore' });
+      } catch (err) {
+        argRc = err.status;
+      }
+      assert.equal(argRc, 2);
+    } finally {
+      fs.rmSync(emptyDir, { recursive: true, force: true });
     }
   });
 });

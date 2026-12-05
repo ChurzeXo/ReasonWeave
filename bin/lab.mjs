@@ -35,6 +35,7 @@ ReasonWeave CLI · v${LAB_VERSION} (AEF v1.0 · alias: lab, rw)
   lab spec-guard [cmd]        架构规约与漂移守卫 CLI (别名: lab drift-gate)
   lab skills [cmd]            微观工程原子技能库与切片引擎 (别名: lab lab-skills)
   lab mcp [cmd]               智能体工程协议服务器 (别名: lab rw-mcp)
+  lab board [--lane <lane>]   跨窗口只读投影 CLI（与 MCP 同源；BLOCKED 非零退出）
   lab adr [cmd]               初始化或按改动召回架构决策记录 (init/match; 别名: lab adr-init)
   lab backlog [cmd]           待办捕获与活决策管理 (list/ready/status/show/add/close)
   lab preflight [cmd]         仓库不变量探针与模板漂移检查 (inspect/update --dry-run/run)
@@ -1061,6 +1062,11 @@ switch (command) {
   case 'mcp-server': {
     const mcpBin = path.join(UNITS_DIR, 'mcp-server', 'mcp-server.mjs');
     forwardToBinary(mcpBin, args.slice(1));
+    break;
+  }
+  case 'board': {
+    const boardBin = path.join(UNITS_DIR, 'mcp-server', 'bin', 'board-cli.mjs');
+    forwardToBinary(boardBin, args.slice(1));
     break;
   }
   case 'adr':
