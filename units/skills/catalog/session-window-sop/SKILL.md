@@ -45,7 +45,7 @@ description: 开窗/关窗双阶段 SOP：新窗口冷启动先取只读投影�
    baton anchor <continuation-id> --commit HEAD --repo <目标仓>
    ```
    锚点写入工单 frontmatter `anchor_commit`，下次开窗按 `anchor..HEAD` 算完整增量。
-4. **更新 SSOT**：越界发现 → `lab backlog add`，不要在当前窗口展开；断点摘要写进既有 `continuation` 工单，不新建 checkpoint 文件。
+4. **更新 SSOT**：越界发现 → `lab backlog add`，不要在当前窗口展开；断点摘要写进既有 `continuation` 工单的 `## 断点摘要` 段（≤3 行非空正文），投影只读抽取为 `breakpoint_summary`，不新建 checkpoint 文件。
 5. **关窗**：向用户声明「本窗口已完成并存档，请关闭并新开窗口」。不要在同一窗口继续下一个任务。
 
 ## 失败与停止条件

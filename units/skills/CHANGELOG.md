@@ -2,6 +2,9 @@
 
 ## [Unreleased] - 2026-12-05
 
+### Changed (ADR-0022 P2)
+- `session-window-sop` 关窗步骤明确断点摘要写入 `continuation` 工单的 `## 断点摘要` 段（≤3 行），与投影 `breakpoint_summary` 字段形成写入/读取闭环。
+
 ### Added (ADR-0022 P2)
 - 新增 `session-window-sop` 原子技能：开窗固定前奏（只读投影 → BLOCKED 判定 → 脏工作区检查 → 唯一边界声明 → 基线测试）与关窗固定收尾（门禁 → 原子提交 → `baton anchor` → SSOT 更新 → 提示关窗）。含不可违背铁律、防合理化表与失败停止条件。
 
