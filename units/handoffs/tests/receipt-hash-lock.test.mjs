@@ -190,7 +190,7 @@ describe('receipt hash lock: 交付指纹锁定与防抢跑回归', () => {
     const id = ticketIdFrom(runBaton(tmpDir, ['new', 'impl', 'task', '探针漂移', '--from', 'arch'], ARCH).stdout);
     assert.equal(runBaton(tmpDir, ['forward', id, '--no-wait', '--as', 'arch'], ARCH).status, 0);
     const { rFile } = files(tmpDir, id);
-    const w = spawnBaton(tmpDir, ['wait', id, '--timeout', '3s', '--settle', '800ms', '--json', '--as', 'arch'], ARCH);
+    const w = spawnBaton(tmpDir, ['wait', id, '--timeout', '3s', '--interval', '100ms', '--settle', '800ms', '--json', '--as', 'arch'], ARCH);
     await new Promise(r => setTimeout(r, 350));
     assert.equal(
       runBaton(
