@@ -7883,6 +7883,52 @@ for (let i = 0; i < rawArgv.length; i++) {
   if (rawArgv[i].startsWith('--root=')) continue;
   nonRoot.push(rawArgv[i]);
 }
+/**
+ * anchor_commit 落印（ADR-0022 P2）：为 continuation 工单记录上次成功关窗的提交锚点。
+ * 只写 frontmatter，不改状态；提交必须存在于 --repo（默认 cwd）当前历史。
+ */
+function cmdAnchor(args) {
+  const valueFlags = new Set(['--commit', '--repo']);
+  const skip = new Set();
+  for (let i = 0; i < args.length; i++) if (valueFlags.has(args[i])) skip.add(i + 1);
+  const positional = args.filter((a, i) => !a.startsWith('-') && !skip.has(i));
+  const idArg = positional[0];
+  const commitArg = args[args.indexOf('--commit') + 1] || positional[1];
+  const repoArg = args[args.indexOf('--repo') + 1] || process.cwd();
+  if (!idArg || !commitArg || !args.includes('--commit')) {
+    console.error('用法: baton anchor <id> --commit <hash> [--repo <path>]');
+    process.exit(2);
+  }
+  let full;
+  try {
+    full = execFileSync('git', ['-C', repoArg, 'rev-parse', '--verify', `${commitArg}^{commit}`], {
+      encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+    }).trim();
+  } catch {
+    console.error(`❌ anchor commit 不在 ${repoArg} 的当前历史中: ${commitArg}`);
+    process.exit(1);
+  }
+  const id = resolveTicketId(idArg, { strictRound: true, op: 'anchor' });
+  const file = path.join(H_DIR, `${id}.md`);
+  if (!fs.existsSync(file)) {
+    console.error(`❌ 未找到工单: ${id}`);
+    process.exit(1);
+  }
+  const raw = fs.readFileSync(file, 'utf8');
+  const eol = raw.includes('\r\n') ? '\r\n' : '\n';
+  let content = raw.replace(/\r\n/g, '\n');
+  if (/^anchor_commit:\s*.*$/m.test(content)) {
+    content = content.replace(/^anchor_commit:\s*.*$/m, `anchor_commit: ${full}`);
+  } else if (/^---\n/.test(content)) {
+    content = content.replace(/^---\n/, `---\nanchor_commit: ${full}\n`);
+  } else {
+    console.error(`❌ 工单 ${id} 缺 frontmatter，无法写入 anchor_commit`);
+    process.exit(1);
+  }
+  writeAtomic(file, content.replace(/\n/g, eol));
+  console.log(`✅ 已为工单 ${id} 写入 anchor_commit: ${full}`);
+}
+
 const cmd = nonRoot.find(a => !a.startsWith('-'));
 const cmdIdx = nonRoot.indexOf(cmd);
 const rest = cmdIdx >= 0 ? nonRoot.slice(cmdIdx + 1) : [];
@@ -7926,6 +7972,7 @@ switch (cmd) {
     break;
   case 'drift': cmdDrift(rest); break;
   case 'lane': cmdLane(rest); break;
+  case 'anchor': cmdAnchor(rest); break;
   default: {
     const isZh = detectLang() === 'zh';
     if (isZh) {
@@ -7936,6 +7983,8 @@ switch (cmd) {
   baton import --from <dir>                    扫描旧交接目录生成只读快照
   baton new <target|lane> <type> <标题...> [--workspace worktree]
                                                创建交接（跨仓 target / 仓内 lane / 支持 worktree 隔离）
+  baton anchor <id> --commit <hash> [--repo <path>]
+                                               为 continuation 工单写入关窗提交锚点（ADR-0022）
   baton status [--json] [--for <t|lane>] [--mermaid]
                                                查看未闭环摘要（支持 --mermaid 拓扑图）
   baton lane [<lane>|--clear]                  查看、锁定或清除当前会话身份锁（防跨角色伪装漂移）

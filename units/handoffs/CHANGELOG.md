@@ -8,6 +8,8 @@
 
 ## [Unreleased] - 2026-12-05 · 回执指纹锁定（防「状态先于会话结束」抢跑 · 未动 STUB_BODY，消费方无需重刷接入桩）
 
+- **关窗锚点子命令（ADR-0022 P2）**：新增 `baton anchor <id> --commit <hash> [--repo <path>]`，校验提交存在于目标仓当前历史后把完整 hash 写入 `continuation` 工单 frontmatter `anchor_commit`（只写锚点、不改状态）。新增 `tests/anchor-commit.test.mjs` 沙箱回归（合法提交落印 / 不存在 commit 拒绝）。
+
 - **回执指纹锁定（`handoff.mjs`）**：`baton deliver` / `baton receipt --deliver` / wait 自愈交付均落印 `receipt_hash`（回执正文 SHA256 前 16 位；CRLF 归一化、排除 frontmatter 与「驳回记录」小节）。`baton accept` 在 `delivered_at` 硬门禁后校验该指纹，正文漂移即拒绝闭环并要求以定稿正文重新交付。
 - **wait 平息期撤销就绪**：平息循环检测到正文漂移时**幂等落盘**回退 `received`、清空 `delivered_at`、记录 `receipt_drifted_at`（只写一次，避免自身写入反复重置平息计时器触发 30s 硬上限）；唤醒前复核 `getReadyTickets()`，无就绪时严禁回退到漂移前的旧就绪列表 Exit 0 唤醒。`cmdReject` 同步清空 `receipt_hash`（保留 `rejected_receipt_hash` 防旧回执回弹）。
 - **兼容边界**：无 `receipt_hash` 的存量工单及 `--legacy-exempt` 跳过校验；仅改 frontmatter 元数据或 CRLF/LF 换行变化不判漂移。
