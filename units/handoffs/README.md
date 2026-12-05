@@ -365,6 +365,7 @@ Agent 发现待处理任务的规范行为：
 | `baton forward <ID...> [--wait \| --async] [--blind] [--round <N>]` | 转递工单并刷新提示词；单工单在 Agent 环境下强制配合 `--wait` 挂起监听 |
 | `baton wait <ID...> [--all \| --any] [--timeout <dur>]` | 后台监听 `delivered` 唤醒信号（支持单单与多单聚合监听） |
 | `baton receipt <ID> [-n "<回执正文>"] [--deliver] [--auto-nonce] [--as <lane>] [--needs-change] [--evidence-paths "a,b"] [--evidence-commits "<sha>"]` | 登记回执（`--deliver` 一步直达终态；`audit` 角色可配 `--auto-nonce`）；落盘前校验结论锚节与实测证据 |
+| `baton progress <ID> --as <lane> --state in_progress|blocked --summary "..."` | 向开放的仓内工单追加进度；支持 `--next`、`--evidence-paths`、`--rejected`，不改变生命周期状态 |
 | `baton deliver <ID> [-n "<交付补充说明>"] [--as <lane>]` | 执行方终态交付并翻 `delivered`（写入 `assignee_session` 与 `delivered_at`，唤醒发起方） |
 | `baton accept <ID> -n "<验收结论>" [--as <lane>]` | 发起方验收闭环（同义别名 `close`；校验 `origin_session` 与回执结论，通过即 `closed`） |
 | `baton reject <ID> -n "<驳回理由>" [--as <lane>]` | 审查/发起方退回整改（演进轮次 `-R<N+1>`、清空 `assignee_session` 并轮转 Nonce） |
@@ -450,7 +451,7 @@ Agent 发现待处理任务的规范行为：
 
 <!-- handoff-stub:v2.1 begin -->
 <!-- generated — do not edit -->
-<!-- stub:sha256:0fdfbdf7 -->
+<!-- stub:sha256:a34afaba -->
 ### Agent Baton (Handoff) 接入桩（轻量韧性版 · 细则以 $(lab path handoffs)/README.md 契约为准）
 
 **核心守卫与身份（强制）**
@@ -458,7 +459,7 @@ Agent 发现待处理任务的规范行为：
 - **一单到底与互斥粘性锁（强制 · v2.47.0）**：工单基础 ID 仅关联发起方会话（即 origin_session），接收方须用自身会话 ID；物理 ID 与文件名默认以 `-R1` 起步并随轮次原地演进（`<conversation_id>-R<round>`）。同一接单会话严格绑定同源工单家族（一单到底），严禁跨工单越界写操作（CROSS_TICKET_CONTAMINATION_BLOCKED）；任务主题全生命周期保持一致。
 - **严禁跨会话处理工单（最高宪法级隔离）**：工单全程严格绑定发起会话；严禁跨会话处理/推进/闭环外部工单（`forward`/`accept`/`reopen` 仅限原发起会话执行；接收方接单必须显式带工单编号，严禁从全局待办中盲目抢单）。
 - **命令形态与显式身份**：一律 `baton <op>` 或 `handoff <op>`。全面支持 `--as <lane>` 显式声明身份，同一会话无缝切换多工单。
-- **MCP 双桥优先策略（已挂载 reasonweave MCP 时强制优先）**：查单/建单/锁定会话身份（接单第一步）/读单/回执/交付/验收/证据与动态技能（`baton_status` / `baton_new` / `baton_lane` / `baton_show` / `baton_receipt` / `baton_deliver` / `gate_baton_accept` / `gate_baton_reject` / `evidence_attach` / `backlog_triage` / `reasonweave_skills_*`）**一律优先调用 MCP 工具**，传入显式 `cwd`（当前仓路径）与 `session_id`；CLI（`baton <op>`）作无 MCP 兜底，或用于开启宿主后台长时唤醒监听（`baton forward <id> --wait`）。
+- **MCP 双桥优先策略（已挂载 reasonweave MCP 时强制优先）**：查单/建单/锁定会话身份（接单第一步）/读单/进度/回执/交付/验收/证据与动态技能（`baton_status` / `baton_new` / `baton_lane` / `baton_show` / `baton_progress` / `baton_receipt` / `baton_deliver` / `gate_baton_accept` / `gate_baton_reject` / `evidence_attach` / `backlog_triage` / `reasonweave_skills_*`）**一律优先调用 MCP 工具**，传入显式 `cwd`（当前仓路径）与 `session_id`；Baton 项目长任务有实质进展时，使用 `baton_progress` / `baton progress` 追加记录，不改变工单生命周期；CLI（`baton <op>`）作无 MCP 兜底，或用于开启宿主后台长时唤醒监听（`baton forward <id> --wait`）。
 - **会话身份锁与凭证防伪**：支持 `baton lane <lane>` 锁定会话身份；环境绑定优先级 `HANDOFF_LANE` > `baton lane` > `--as <lane>`；审计交付必须持有 `audit.token` 密码学签章，禁止发起方跨角色自我闭环。
 - **确定性自愈**：校验细节（Nonce、证据路径、数据一致性）由 CLI 运行时精准拦截；若命令报错，末尾 100% 打印可直接复制的一键自愈命令。
 

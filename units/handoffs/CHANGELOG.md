@@ -6,7 +6,11 @@
 
 ---
 
-## [2.5.0] - 2026-12-05 · 回执指纹锁定（防「状态先于会话结束」抢跑 · 未动 STUB_BODY，消费方无需重刷接入桩）
+## [2.5.0] - 2026-12-05 · 目标进度与窗口交接（本轮更新 STUB_BODY，消费方升级后需重跑 baton install）
+
+- **ADR-0023 · Proposed**：新增 `baton progress`，将进展 / BLOCKED / 证据 / 下一步 / 被否决方案追加到项目现有仓内工单；接收 lane + 会话工单互斥锁限制写入，证据路径必须已存在于项目仓，终态与 delivered 工单拒绝更新，不改变 Baton 生命周期。
+- **进度证据防符号链接越界**：除词法仓根检查外，对仓根和证据路径执行真实路径解析；仓内符号链接若指向仓外目标则拒绝。新增隔离用例覆盖仓外目录 junction / symlink。
+- **接入桩同步**：MCP-first 清单加入 `baton_progress`，并说明进度追加不改变工单生命周期；`baton install` 已刷新仓内受管载体。消费项目升级后需重跑 `baton install`；安装回归将 HOME 限制到临时仓，避免读取宿主全局载体。
 
 - **关窗锚点子命令（ADR-0022 P2）**：新增 `baton anchor <id> --commit <hash> [--repo <path>]`，校验提交存在于目标仓当前历史后把完整 hash 写入 `continuation` 工单 frontmatter `anchor_commit`（只写锚点、不改状态）。新增 `tests/anchor-commit.test.mjs` 沙箱回归（合法提交落印 / 不存在 commit 拒绝）。
 

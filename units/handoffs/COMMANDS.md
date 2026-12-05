@@ -68,6 +68,17 @@ baton new audit task "Security Architecture Review" --profile readonly
 *Types supported*: `task`, `bug`, `feature`, `question`, `continuation`.
 *Profiles supported*: `full` (default), `readonly` (strictly forbids production code mutations in receipts).
 
+### `baton progress`
+Append a structured progress entry to an open intra-repo ticket without changing its lifecycle state.
+```bash
+baton progress <id> --as impl --state in_progress \
+  --summary "Measured one acceptance criterion" \
+  --next "Run independent verification" \
+  --evidence-paths "artifacts/test.log" \
+  --rejected "Do not use local mock as service proof" --json
+```
+Use `--state blocked` only when a human or external condition is required. Evidence paths must already exist inside the project repository; only the assigned receiver lane can write; terminal and delivered tickets reject updates. The append-only log does not replace the Baton lifecycle or acceptance verdict.
+
 ### `baton forward`
 Mark ticket(s) as forwarded to the receiving lane, optionally stripping cognitive biases, dispatching concurrently, or sleeping until receipt(s) arrive.
 ```bash

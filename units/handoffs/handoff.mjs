@@ -4767,7 +4767,7 @@ const STUB_BODY_ZH = `### Agent Baton (Handoff) 接入桩（轻量韧性版 · �
 - **一单到底与互斥粘性锁（强制 · v2.47.0）**：工单基础 ID 仅关联发起方会话（即 origin_session），接收方须用自身会话 ID；物理 ID 与文件名默认以 \`-R1\` 起步并随轮次原地演进（\`<conversation_id>-R<round>\`）。同一接单会话严格绑定同源工单家族（一单到底），严禁跨工单越界写操作（CROSS_TICKET_CONTAMINATION_BLOCKED）；任务主题全生命周期保持一致。
 - **严禁跨会话处理工单（最高宪法级隔离）**：工单全程严格绑定发起会话；严禁跨会话处理/推进/闭环外部工单（\`forward\`/\`accept\`/\`reopen\` 仅限原发起会话执行；接收方接单必须显式带工单编号，严禁从全局待办中盲目抢单）。
 - **命令形态与显式身份**：一律 \`baton <op>\` 或 \`handoff <op>\`。全面支持 \`--as <lane>\` 显式声明身份，同一会话无缝切换多工单。
-- **MCP 双桥优先策略（已挂载 reasonweave MCP 时强制优先）**：查单/建单/锁定会话身份（接单第一步）/读单/回执/交付/验收/证据与动态技能（\`baton_status\` / \`baton_new\` / \`baton_lane\` / \`baton_show\` / \`baton_receipt\` / \`baton_deliver\` / \`gate_baton_accept\` / \`gate_baton_reject\` / \`evidence_attach\` / \`backlog_triage\` / \`reasonweave_skills_*\`）**一律优先调用 MCP 工具**，传入显式 \`cwd\`（当前仓路径）与 \`session_id\`；CLI（\`baton <op>\`）作无 MCP 兜底，或用于开启宿主后台长时唤醒监听（\`baton forward <id> --wait\`）。
+- **MCP 双桥优先策略（已挂载 reasonweave MCP 时强制优先）**：查单/建单/锁定会话身份（接单第一步）/读单/进度/回执/交付/验收/证据与动态技能（\`baton_status\` / \`baton_new\` / \`baton_lane\` / \`baton_show\` / \`baton_progress\` / \`baton_receipt\` / \`baton_deliver\` / \`gate_baton_accept\` / \`gate_baton_reject\` / \`evidence_attach\` / \`backlog_triage\` / \`reasonweave_skills_*\`）**一律优先调用 MCP 工具**，传入显式 \`cwd\`（当前仓路径）与 \`session_id\`；Baton 项目长任务有实质进展时，使用 \`baton_progress\` / \`baton progress\` 追加记录，不改变工单生命周期；CLI（\`baton <op>\`）作无 MCP 兜底，或用于开启宿主后台长时唤醒监听（\`baton forward <id> --wait\`）。
 - **会话身份锁与凭证防伪**：支持 \`baton lane <lane>\` 锁定会话身份；环境绑定优先级 \`HANDOFF_LANE\` > \`baton lane\` > \`--as <lane>\`；审计交付必须持有 \`audit.token\` 密码学签章，禁止发起方跨角色自我闭环。
 - **确定性自愈**：校验细节（Nonce、证据路径、数据一致性）由 CLI 运行时精准拦截；若命令报错，末尾 100% 打印可直接复制的一键自愈命令。
 
@@ -4817,7 +4817,7 @@ const STUB_BODY_EN = `### Agent Baton (Handoff) Guard Stub (Resilient & Slim · 
 - **Single Ticket & Affinity Lock (Mandatory · v2.47.0)**: Base ID binds the initiator session (origin_session); receivers must use their own session ID. Starting at \`-R1\` and evolving in-place (\`<conversation_id>-R<round>\`); keep session locked to one ticket family and constant topic.
 - **Anti-Cross-Session Gate**: Tickets bind to initiator conversation; cross-session \`forward\`/\`accept\`/\`reopen\` is blocked. Receivers act only on explicit ticket IDs.
 - **CLI Form & Explicit Identity**: Use \`baton <op>\` or \`handoff <op>\`, supporting \`--as <lane>\` across multi-ticket workflows.
-- **MCP-First Dual-Bridge (Mandatory Priority when reasonweave MCP is attached)**: **Prefer MCP tools FIRST** (\`baton_status\`, \`baton_new\`, \`baton_lane\`, \`baton_show\`, \`baton_receipt\`, \`baton_deliver\`, \`gate_baton_accept\`, \`gate_baton_reject\`, \`evidence_attach\`, \`backlog_triage\`, \`reasonweave_skills_*\`) with explicit \`cwd\` & \`session_id\`; use CLI as fallback or for background \`baton forward <id> --wait\`.
+- **MCP-First Dual-Bridge (Mandatory Priority when reasonweave MCP is attached)**: **Prefer MCP tools FIRST** (\`baton_status\`, \`baton_new\`, \`baton_lane\`, \`baton_show\`, \`baton_progress\`, \`baton_receipt\`, \`baton_deliver\`, \`gate_baton_accept\`, \`gate_baton_reject\`, \`evidence_attach\`, \`backlog_triage\`, \`reasonweave_skills_*\`) with explicit \`cwd\` & \`session_id\`; use append-only progress for in-scope updates without changing ticket lifecycle; use CLI as fallback or for background \`baton forward <id> --wait\`.
 - **Session Lock & Audit Sig**: Lock via \`baton lane <lane>\` (\`HANDOFF_LANE\` > \`baton lane\` > \`--as <lane>\`); audit delivery requires \`audit.token\`.
 - **Self-Healing Diagnostics**: CLI errors include copyable remediation commands.
 
@@ -7929,6 +7929,110 @@ function cmdAnchor(args) {
   console.log(`✅ 已为工单 ${id} 写入 anchor_commit: ${full}`);
 }
 
+/**
+ * Append a structured progress entry to the project's existing Baton ticket.
+ * This deliberately does not create a second task-state store or change the
+ * Baton lifecycle status; terminal state continues to come from the FSM.
+ */
+function cmdProgress(args) {
+  if (args.includes('--help') || args.includes('-h')) {
+    console.log('用法: baton progress <id> --as <lane> --state in_progress|blocked --summary "..." [--next "..."] [--evidence-paths "a,b"] [--rejected "..."] [--json]');
+    return;
+  }
+  if (MODE !== 'intra-repo') {
+    console.error('❌ baton progress 仅支持项目仓内工单；跨仓状态仍按现有回执契约记录。');
+    process.exit(1);
+  }
+  assertWorkspaceJail('progress');
+  const [rawId] = extractPositionalArgs(args, ['--as', '--state', '--summary', '--next', '--evidence-paths', '--rejected']);
+  const lane = String(flagValue(args, '--as') || '').trim().toLowerCase();
+  const state = String(flagValue(args, '--state') || '').trim().toLowerCase();
+  const summary = String(flagValue(args, '--summary') || '').trim().replace(/[\r\n]+/g, ' ');
+  const next = String(flagValue(args, '--next') || '').trim().replace(/[\r\n]+/g, ' ');
+  const rejected = String(flagValue(args, '--rejected') || '').trim().replace(/[\r\n]+/g, ' ');
+  const evidence = String(flagValue(args, '--evidence-paths') || '').split(',').map((p) => p.trim()).filter(Boolean);
+  const isJson = args.includes('--json');
+  if (!rawId || !lane || !['in_progress', 'blocked'].includes(state) || !summary) {
+    console.error('用法: baton progress <id> --as <lane> --state in_progress|blocked --summary "..." [--next "..."] [--evidence-paths "a,b"] [--rejected "..."] [--json]');
+    process.exit(2);
+  }
+  if (summary.length > 500 || next.length > 300 || rejected.length > 300) {
+    console.error('❌ summary 最长 500 字符；next / rejected 各最长 300 字符。');
+    process.exit(2);
+  }
+  const id = resolveTicketId(rawId, { strictRound: true, op: 'progress' });
+  const hFile = path.join(H_DIR, `${id}.md`);
+  if (!fs.existsSync(hFile)) {
+    console.error(`❌ 未找到工单: ${id}`);
+    process.exit(1);
+  }
+  assertStatusFresh('progress');
+  return withTicketLock(id, () => {
+    const raw = safeReadFileWithRetry(hFile, 'utf8');
+    const fm = readFM(raw) || {};
+    const ticketState = String(fm.status || 'draft').toLowerCase();
+    if (isTerminalStatus(ticketState) || ticketState === 'delivered') {
+      console.error(`❌ 工单 ${id} 已处于 ${ticketState}，不能追加执行进度。`);
+      process.exit(1);
+    }
+    const assignedLane = String(fm.to_lane || '').toLowerCase();
+    const effectiveLane = resolveExecutionLane(lane, {
+      fromLane: fm.from_lane || '', toLane: assignedLane, op: 'receipt', ticketId: id,
+    });
+    if (effectiveLane !== assignedLane) {
+      console.error(`❌ 进度记录必须由工单接收 lane [${assignedLane || 'unknown'}] 撰写；当前 --as=${lane}。`);
+      process.exit(1);
+    }
+    assertTicketAffinity(id, 'progress', args);
+    bindSessionTicket(id, fm.round || 1, args.includes('--force-ticket') || process.env.BATON_FORCE_TICKET === '1', ticketState);
+
+    const repoRoot = path.resolve(path.basename(ROOT) === '.handoffs' ? path.dirname(ROOT) : process.cwd());
+    for (const evidencePath of evidence) {
+      const absolute = path.resolve(repoRoot, evidencePath);
+      const relative = path.relative(repoRoot, absolute);
+      if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative) || !fs.existsSync(absolute)) {
+        console.error(`❌ 进度证据必须是项目仓内已存在的路径: ${evidencePath}`);
+        process.exit(1);
+      }
+      try {
+        const repoReal = normalizeFsPath(fs.realpathSync(repoRoot));
+        const evidenceReal = normalizeFsPath(fs.realpathSync(absolute));
+        const realRelative = path.relative(repoReal, evidenceReal);
+        if (!realRelative || realRelative === '..' || realRelative.startsWith(`..${path.sep}`) || path.isAbsolute(realRelative)) {
+          console.error(`❌ 进度证据真实路径越出项目仓根（包括符号链接）: ${evidencePath}`);
+          process.exit(1);
+        }
+      } catch {
+        console.error(`❌ 进度证据必须是项目仓内可解析的真实路径: ${evidencePath}`);
+        process.exit(1);
+      }
+    }
+
+    const eol = raw.includes('\r\n') ? '\r\n' : '\n';
+    let normalized = raw.replace(/\r\n/g, '\n');
+    const heading = '## Progress Log (append-only)';
+    const date = new Date().toISOString();
+    const entry = [
+      `### ${date}`,
+      `- State: ${state.toUpperCase()}`,
+      `- Summary: ${summary}`,
+      `- Next: ${next || '(none)'}`,
+      `- Evidence: ${evidence.join(', ') || '(none)'}`,
+      `- Rejected option: ${rejected || '(none)'}`,
+    ].join('\n');
+    if (!/^## Progress Log \(append-only\)$/m.test(normalized)) {
+      normalized = `${normalized.trimEnd()}\n\n${heading}\n`;
+    } else {
+      normalized = normalized.trimEnd();
+    }
+    normalized += `${normalized.endsWith(heading) ? '\n' : '\n\n'}${entry}\n`;
+    writeAtomic(hFile, normalized.replace(/\n/g, eol));
+    const result = { ok: true, ticket_id: id, state, summary, next: next || '', evidence_paths: evidence, rejected: rejected || '', recorded_at: date };
+    if (isJson) console.log(JSON.stringify(result, null, 2));
+    else console.log(`✅ 已追加工单 ${id} 的进度记录 (${state})：${summary}`);
+  });
+}
+
 const cmd = nonRoot.find(a => !a.startsWith('-'));
 const cmdIdx = nonRoot.indexOf(cmd);
 const rest = cmdIdx >= 0 ? nonRoot.slice(cmdIdx + 1) : [];
@@ -7973,6 +8077,7 @@ switch (cmd) {
   case 'drift': cmdDrift(rest); break;
   case 'lane': cmdLane(rest); break;
   case 'anchor': cmdAnchor(rest); break;
+  case 'progress': cmdProgress(rest); break;
   default: {
     const isZh = detectLang() === 'zh';
     if (isZh) {
@@ -7985,6 +8090,8 @@ switch (cmd) {
                                                创建交接（跨仓 target / 仓内 lane / 支持 worktree 隔离）
   baton anchor <id> --commit <hash> [--repo <path>]
                                                为 continuation 工单写入关窗提交锚点（ADR-0022）
+  baton progress <id> --as <lane> --state in_progress|blocked --summary "..."
+                                               向项目工单追加进度、证据与下一步（不另建状态库）
   baton status [--json] [--for <t|lane>] [--mermaid]
                                                查看未闭环摘要（支持 --mermaid 拓扑图）
   baton lane [<lane>|--clear]                  查看、锁定或清除当前会话身份锁（防跨角色伪装漂移）

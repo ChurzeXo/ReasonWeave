@@ -1817,7 +1817,7 @@ status: draft
     assert.match(fs.readFileSync(cursorFile, 'utf8'), /<!-- handoff-stub:v2\.1 begin -->/);
     assert.match(fs.readFileSync(copilotFile, 'utf8'), /<!-- handoff-stub:v2\.1 begin -->/);
 
-    const checkRes = runBaton(tmpDir, 'check');
+    const checkRes = runBaton(tmpDir, 'check', { HOME: tmpDir });
     assert.equal(checkRes.status, 0, `包含 Cursor/Copilot 载体时 check 必须通过: ${checkRes.stderr}`);
   });
 
