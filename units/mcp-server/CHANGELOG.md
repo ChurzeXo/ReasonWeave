@@ -4,6 +4,16 @@ All notable changes to this unit will be documented in this file.
 
 ## [Unreleased] - 2026-12-05
 
+### Fixed (session_id 契约与宿主身份映射)
+- 修复 Codex 未注入 `BATON_SESSION_ID` 时调用 `baton_status` 等工具报 `InvalidParams: session_id is required ... The host did not inject BATON_SESSION_ID` 的问题：原 `assertSessionId` 只识别 `BATON_SESSION_ID`，未归一化 Codex 注入的 `CODEX_THREAD_ID` / `CODEX_SESSION_ID`（以及 WorkBuddy/Claude/Cursor 等宿主别名）。
+- 根因两点（两者都有）：① **schema 契约不一致**——`session_id` 在 JSON Schema 中声明为可选（`baton_lane` 甚至单列 `required: ['session_id']`，其余 14 个不列），但描述与运行时都要求必填，调用方按 Schema 省略后即被运行时拒绝；② **宿主环境变量映射缺失**——MCP 适配层只认 `BATON_SESSION_ID`，未对齐 CLI `units/handoffs` 的 `KNOWN_SESSION_ENV_KEYS`。
+- 采用「宿主适配层归一化」统一契约：`assertSessionId` 优先级 = 显式参数 > 受信任宿主变量链（对齐 CLI `KNOWN_SESSION_ENV_KEYS`，含 `CODEX_THREAD_ID`）> 通用兜底（`TERM_SESSION_ID` / `SESSION_ID`）> `BAGGAGE`；宿主专属变量互不一致时冲突 fail-closed；缺失 / 空值 / 冲突一律拒绝，绝不静默降级 `ppid-*`。
+- `session_id` 传 `null` 现视为「显式传入但非字符串」被拒（原被当作「未提供」回退环境，语义收紧）。
+- `baton_lane` 移除 `required: ['session_id']`，与其余 14 个会话亲和工具统一为「可选 + 宿主回退」契约（schema 与运行时一致）。
+
+### Added
+- `tests/mcp-server.test.mjs` 新增会话身份归一化回归：宿主变量链优先级、冲突 fail-closed、WorkBuddy 同值多别名、通用兜底、`BAGGAGE` 解析与规范化；端到端验证 Codex 注入 `CODEX_THREAD_ID` 时 `baton_status` 放行且归一化后作为 `origin_session` 透传到新建工单。既有 session 测试统一经 `withSessionEnv` 夹具隔离宿主环境，杜绝 WorkBuddy/Codex 注入的会话变量污染「缺失→拒绝」断言。
+
 ### Added (ADR-0022 P3)
 - 新增 CLI 等价入口 `lab board`（`units/mcp-server/bin/board-cli.mjs`，主入口已注册）：与 MCP 投影共用 `src/core/session-projection.mjs` 单一实现；`--lane` 必填，`--cwd/--json/--all-lanes/--limit` 可选；BLOCKED 非零退出码（CLI 通道），缺参退出码 2。INSTALL.md / 使用说明.md / README.md 命令矩阵同步。
 

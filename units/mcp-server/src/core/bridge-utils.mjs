@@ -40,8 +40,8 @@ export const TOOL_ANNOTATIONS = Object.freeze({
 });
 
 /**
- * 会话 ID 属性 —— Baton MCP 工具集的单一事实源 (v2.1.6)。
- * task-bridge (11 个) 与 gate-bridge (3 个) 共 14 个工具统一引用本定义，
+ * 会话 ID 属性 —— Baton MCP 工具集的单一事实源 (v2.1.6，v2.5.0 收口宿主映射)。
+ * task-bridge (12 个) 与 gate-bridge (3 个) 共 15 个会话亲和工具统一引用本定义，
  * 一处修改即可让全部工具的 schema 声明同时生效。
  *
  * 注意：MCP Server 的 tools/call 不执行 JSON Schema 校验（见 core/server.mjs），
@@ -50,7 +50,7 @@ export const TOOL_ANNOTATIONS = Object.freeze({
  */
 export const SESSION_PROP = Object.freeze({
   type: 'string',
-  description: '当前 Agent 自身的会话 ID（必填；透传 BATON_SESSION_ID 满足 T5/T6 会话亲和与隔离门禁）。严禁复用工单 ID——它绑定发起方 origin_session，会把你锁进错误的 lane。传入空串/全空白会被拒绝；未提供时仅当宿主显式注入 BATON_SESSION_ID 才允许回退，否则返回 InvalidParams，绝不静默降级。',
+  description: '当前 Agent 自身的会话 ID（会话身份门禁核心依据）。显式传参优先级最高：传你自己的会话 ID，严禁复用工单 ID——它绑定发起方 origin_session，会把你锁进错误的 lane。未显式传入时，运行时按受信任宿主会话变量链归一化（BATON_SESSION_ID → ANTIGRAVITY_CONVERSATION_ID → CURSOR_CONVERSATION_ID → CLAUDE_CONVERSATION_ID → CLAUDE_SESSION_ID → CODEX_SESSION_ID → CODEX_THREAD_ID → WORKBUDDY_CONVERSATION_ID → WORKBUDDY_SESSION_ID → CODEBUDDY_CONVERSATION_ID → CODEBUDDY_SESSION_ID → CODEBUDDY_SANDBOX_BROKER_SESSION_ID → WORKBUDDY_SANDBOX_BROKER_SESSION_ID → WINDSURF_CONVERSATION_ID → TERM_SESSION_ID → SESSION_ID → BAGGAGE）。显式参数缺失且宿主未注入任何受支持变量、或注入多个互不一致的宿主身份时，一律 fail-closed 返回 InvalidParams，绝不静默降级到 ppid-*。传入空串/全空白会被拒绝。',
   minLength: 1,
   pattern: '^\\S',
 });
@@ -65,15 +65,98 @@ export class SessionIdError extends Error {
 }
 
 /**
- * 统一解析并校验会话 ID（一处定义，14 个 Baton 工具经 buildBatonEnv 同时生效）。
+ * 受信任的宿主会话身份环境变量链（单一事实源，v2.5.0）。
+ * 顺序即优先级：靠前者优先。与 units/handoffs 的 KNOWN_SESSION_ENV_KEYS 对齐，
+ * 并显式收录 Codex 宿主注入的 CODEX_THREAD_ID / CODEX_SESSION_ID（Codex 当前不注入 BATON_SESSION_ID）。
+ *
+ * 严禁把 Ticket ID、PPID/PID 或不明来源 ID 当作会话 ID——本白名单即信任边界，
+ * 白名单之外的 *_SESSION_ID / *_CONVERSATION_ID 一律不采信，并 fail-closed。
+ */
+export const HOST_SESSION_ENV_KEYS = Object.freeze([
+  'BATON_SESSION_ID',
+  'ANTIGRAVITY_CONVERSATION_ID',
+  'CURSOR_CONVERSATION_ID',
+  'CLAUDE_CONVERSATION_ID',
+  'CLAUDE_SESSION_ID',
+  'CODEX_SESSION_ID',
+  'CODEX_THREAD_ID',
+  'WORKBUDDY_CONVERSATION_ID',
+  'WORKBUDDY_SESSION_ID',
+  'CODEBUDDY_CONVERSATION_ID',
+  'CODEBUDDY_SESSION_ID',
+  'CODEBUDDY_SANDBOX_BROKER_SESSION_ID',
+  'WORKBUDDY_SANDBOX_BROKER_SESSION_ID',
+  'WINDSURF_CONVERSATION_ID',
+]);
+
+/** 通用兜底变量（低信任，非宿主专属）：仅当 HOST_SESSION_ENV_KEYS 全部为空时按序取第一个非空值；不参与冲突检测。 */
+export const GENERIC_SESSION_ENV_KEYS = Object.freeze(['TERM_SESSION_ID', 'SESSION_ID']);
+
+/** 与 units/handoffs getSessionId() 保持一致的会话 ID 规范化（剥离非法字符，防路径/ID 注入） */
+function sanitizeSessionId(value) {
+  return String(value).trim().replace(/[^a-zA-Z0-9_-]/g, '_');
+}
+
+/** 从 W3C BAGGAGE 提取兜底会话 ID（如 codebuddy.session_id=... / workbuddy.session_id=... / session_id=...） */
+function extractBaggageSessionId(baggage) {
+  if (!baggage || typeof baggage !== 'string') return '';
+  for (const part of baggage.split(',')) {
+    const eqIdx = part.indexOf('=');
+    if (eqIdx === -1) continue;
+    const k = part.slice(0, eqIdx).trim().toLowerCase();
+    if (k === 'codebuddy.session_id' || k === 'workbuddy.session_id' || k === 'session_id') {
+      let v = part.slice(eqIdx + 1).split(';')[0].trim();
+      try { v = decodeURIComponent(v); } catch {}
+      if (v) return v;
+    }
+  }
+  return '';
+}
+
+/**
+ * 从受信任宿主会话变量解析出唯一会话 ID（优先级 + 冲突 fail-closed）。
+ * - 宿主专属变量（HOST_SESSION_ENV_KEYS）全部为空 → 回退通用变量（TERM_SESSION_ID / SESSION_ID）→ 再回退 BAGGAGE → 空串。
+ * - 宿主专属变量中若出现多个互不一致（规范化后不同）的值 → 视为身份冲突，抛 SessionIdError（fail-closed）。
+ * - 通用变量与 BAGGAGE 属低信任兜底，不参与冲突检测；宿主专属变量与通用变量同时存在时，宿主专属优先且不与通用变量冲突。
+ * @param {NodeJS.ProcessEnv} env
+ * @returns {string} 规范化后的会话 ID（空串表示未解析到）
+ */
+export function resolveHostSessionId(env = process.env) {
+  const distinct = new Map(); // sanitized value -> first key
+  for (const k of HOST_SESSION_ENV_KEYS) {
+    const v = env?.[k];
+    if (typeof v === 'string' && v.trim()) {
+      const s = sanitizeSessionId(v);
+      if (s && !distinct.has(s)) distinct.set(s, k);
+    }
+  }
+  if (distinct.size > 1) {
+    const pairs = [...distinct.entries()].map(([val, key]) => `${key}=${val}`).join(', ');
+    throw new SessionIdError(
+      `InvalidParams: conflicting host session identities detected (${pairs}). 宿主注入了多个互不一致的会话身份，请归一化到单一 BATON_SESSION_ID 或显式传入 session_id。`
+    );
+  }
+  if (distinct.size === 1) return [...distinct.keys()][0];
+  for (const k of GENERIC_SESSION_ENV_KEYS) {
+    const v = env?.[k];
+    if (typeof v === 'string' && v.trim()) return sanitizeSessionId(v);
+  }
+  const baggageId = extractBaggageSessionId(env?.BAGGAGE);
+  return baggageId ? sanitizeSessionId(baggageId) : '';
+}
+
+/**
+ * 统一解析并校验会话 ID（一处定义，15 个 Baton 工具经 buildBatonEnv 同时生效）。
+ * 优先级：显式参数 session_id > 受信任宿主变量链（含 CODEX_THREAD_ID 等）> 通用兜底 > BAGGAGE。
  * - 显式传入但无效（非字符串 / 空串 / 全空白）→ 拒绝，不再静默忽略
- * - 未传入且宿主已注入 BATON_SESSION_ID → 沿用（合法回退）
- * - 两者皆无 → 拒绝，不再让 CLI 静默兜底为 ppid-*
+ * - 未传入且宿主注入受支持会话变量 → 沿用（归一化回退）
+ * - 宿主注入多个互不一致身份 → 拒绝（冲突 fail-closed）
+ * - 三者皆无 → 拒绝，不再让 CLI 静默兜底为 ppid-*
  * @returns {string} 规范化后的会话 ID
  */
 export function assertSessionId(args = {}, env = process.env) {
   const raw = args?.session_id;
-  if (raw !== undefined && raw !== null) {
+  if (raw !== undefined) {
     if (typeof raw !== 'string' || !raw.trim()) {
       throw new SessionIdError(
         'InvalidParams: session_id must be a non-empty string (your own agent session ID; never reuse the ticket ID). 空串、全空白或非字符串一律不接受。'
@@ -81,10 +164,10 @@ export function assertSessionId(args = {}, env = process.env) {
     }
     return raw.trim();
   }
-  const fromEnv = env?.BATON_SESSION_ID;
-  if (typeof fromEnv === 'string' && fromEnv.trim()) return fromEnv.trim();
+  const fromHost = resolveHostSessionId(env);
+  if (fromHost) return fromHost;
   throw new SessionIdError(
-    'InvalidParams: session_id is required (your own agent session ID; never reuse the ticket ID). The host did not inject BATON_SESSION_ID either; refusing to silently fall back to a ppid-* session. 请显式传入你自己的会话 ID（MCP session_id / CLI BATON_SESSION_ID）。'
+    'InvalidParams: session_id is required (your own agent session ID; never reuse the ticket ID). The host did not inject any supported session variable either; refusing to silently fall back to a ppid-* session. 请显式传入 session_id，或由宿主注入受支持的会话变量（如 BATON_SESSION_ID / CODEX_THREAD_ID / CODEX_SESSION_ID）。'
   );
 }
 
@@ -112,8 +195,8 @@ export function buildBatonEnv(args = {}, extraEnv = {}) {
     ...process.env,
     ...extraEnv,
   };
-  // v2.1.6：集中式运行时硬拦截（一处覆盖全部 Baton 工具）。
-  // 传入空串/全空白/非字符串，或既无参数又无宿主 BATON_SESSION_ID 注入时，
+  // 集中式运行时硬拦截（一处覆盖全部 Baton 工具）。
+  // 传入空串/全空白/非字符串，或既无显式参数又无任何受支持宿主会话变量注入时，
   // 直接抛 SessionIdError（由 tools/call 统一转成 isError 响应），
   // 不再把无效值静默忽略、也不让 CLI 兜底成 ppid-* 假会话。
   const sessionId = assertSessionId(args, env);

@@ -138,3 +138,63 @@ units/mcp-server/
 | **Skills** | `reasonweave_skills_get` | 按需动态拉取指定原子技能完整 Playbook | `name`（只读） |
 
 > **升级提示**：升级 `reasonweave` 后，请重启 / Refresh 宿主客户端内的 MCP 服务进程，使客户端重新拉取最新 25 项工具的 Schema。
+
+---
+
+## 5. 会话身份契约（session_id 与宿主映射）
+
+> 治理目标：统一 Baton MCP 对调用方会话身份的契约，使 Antigravity、WorkBuddy、Codex、Claude Code、Cursor 等宿主能明确、可靠地传入当前 Agent 的真实会话 ID，同时保持缺失 / 空值 / 冲突时 fail-closed。
+
+### 5.1 单一事实源与优先级
+
+所有 15 个会话亲和工具（12 个 `baton_*` + 3 个 `gate_baton_*`）的 `session_id` 语义由 `src/core/bridge-utils.mjs` 的 `SESSION_PROP` 与 `assertSessionId()` 统一决定，**schema 与运行时一致**（session_id 在 JSON Schema 中保持可选，因为宿主环境变量是合法回退来源；描述明确给出前置优先级与 fail-closed 规则）。
+
+运行时解析优先级（从高到低）：
+
+1. **显式参数 `session_id`**：调用方显式传入，优先级最高；传入空串 / 全空白 / 非字符串一律拒绝（含 `null`）。
+2. **受信任宿主专属会话变量链**（白名单即信任边界，顺序即优先级，见下）。
+3. **通用兜底变量** `TERM_SESSION_ID` → `SESSION_ID`（低信任，仅宿主专属变量全空时生效）。
+4. **W3C `BAGGAGE`** 中的 `codebuddy.session_id` / `workbuddy.session_id` / `session_id`。
+
+缺失、空值或冲突时一律 **fail-closed**（返回 `InvalidParams`），**绝不静默降级到 `ppid-*`**；严禁把工单 ID、PPID/PID 或白名单之外的未知来源 ID 当作会话 ID。
+
+### 5.2 受信任宿主会话变量链（白名单 + 优先级）
+
+与 `units/handoffs` 的 `KNOWN_SESSION_ENV_KEYS` 对齐，并显式收录 Codex 注入的 `CODEX_THREAD_ID` / `CODEX_SESSION_ID`：
+
+```
+BATON_SESSION_ID
+ANTIGRAVITY_CONVERSATION_ID
+CURSOR_CONVERSATION_ID
+CLAUDE_CONVERSATION_ID
+CLAUDE_SESSION_ID
+CODEX_SESSION_ID
+CODEX_THREAD_ID
+WORKBUDDY_CONVERSATION_ID
+WORKBUDDY_SESSION_ID
+CODEBUDDY_CONVERSATION_ID
+CODEBUDDY_SESSION_ID
+CODEBUDDY_SANDBOX_BROKER_SESSION_ID
+WORKBUDDY_SANDBOX_BROKER_SESSION_ID
+WINDSURF_CONVERSATION_ID
+```
+
+- **冲突 fail-closed**：若上述宿主专属变量中同时注入**多个互不一致**（规范化后不同）的值，视为身份冲突，返回 `InvalidParams`，不猜测、不取其一。
+- **同值多别名不冲突**：WorkBuddy/CodeBuddy 常同时注入 `CLAUDE_SESSION_ID`、`CODEBUDDY_SESSION_ID`、`CODEBUDDY_SANDBOX_BROKER_SESSION_ID` 且值相同，视为同一身份，正常归一化。
+- **通用兜底不与宿主专属冲突**：`TERM_SESSION_ID` / `SESSION_ID` 仅在宿主专属变量全空时才被采用，且不参与冲突检测（它们可能来自终端复用器等非 Agent 来源）。
+
+### 5.3 各宿主实际注入情况（实测）
+
+| 宿主 | 会话身份来源 | 是否注入 `BATON_SESSION_ID` |
+|---|---|---|
+| Antigravity | `ANTIGRAVITY_CONVERSATION_ID`（或 `BATON_SESSION_ID`） | 部分 |
+| WorkBuddy / CodeBuddy | `CLAUDE_SESSION_ID` / `CODEBUDDY_SESSION_ID` / `CODEBUDDY_SANDBOX_BROKER_SESSION_ID` / `BAGGAGE`（同值） | 否 |
+| Codex | `CODEX_THREAD_ID` / `CODEX_SESSION_ID`（均对应当前 thread） | 否 |
+| Claude Code / Cursor | `CLAUDE_SESSION_ID` / `CURSOR_CONVERSATION_ID` | 否 |
+
+> 归一化后统一写入子进程 `BATON_SESSION_ID` 再透传 CLI，因此 CLI 侧的会话亲和 / 隔离门禁（T5/T6）不受宿主变量名差异影响。
+
+### 5.4 边界与已知限制
+
+- **身份参数正确 ≠ 宿主支持自动续办**：本契约只解决「会话身份可靠传递」；它**不**声称解决 Codex Desktop 的自动唤醒 / 自动续办问题——那是宿主后台任务能力（Tier-1 反应式唤醒 vs Tier-2 普通 shell），与 `session_id` 无关。
+- 跨宿主会话隔离由 CLI 的 `origin_session` / `receiver_session` 门禁保障（T6），MCP 适配层只负责把正确的会话 ID 归一化透传，不自行判定越权。

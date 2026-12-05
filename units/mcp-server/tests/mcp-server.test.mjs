@@ -6,7 +6,15 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { createReasonWeaveMcpServer, getVersion } from '../mcp-server.mjs';
-import { SESSION_PROP, assertSessionId, SessionIdError, isSameExecutablePath } from '../src/core/bridge-utils.mjs';
+import {
+  SESSION_PROP,
+  assertSessionId,
+  SessionIdError,
+  isSameExecutablePath,
+  HOST_SESSION_ENV_KEYS,
+  GENERIC_SESSION_ENV_KEYS,
+  resolveHostSessionId,
+} from '../src/core/bridge-utils.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -52,6 +60,34 @@ function createSandbox() {
       } catch {}
     },
   };
+}
+
+// 会话身份环境变量全集（宿主专属 + 通用兜底 + BAGGAGE），用于在测试内做确定性环境隔离，
+// 避免宿主客户端（WorkBuddy / Codex / Claude Code 等）注入的会话变量污染「缺失→拒绝」等断言。
+const SESSION_ENV_KEYS = [...HOST_SESSION_ENV_KEYS, ...GENERIC_SESSION_ENV_KEYS, 'BAGGAGE'];
+
+/**
+ * 在干净的会话环境中运行 fn：清空全部受支持会话变量与 BAGGAGE，再按 overrides 注入，执行后还原。
+ * 用于让「缺失/映射/冲突」类回归用例在任何宿主环境下确定性通过。
+ * @param {object} [overrides]
+ * @param {() => (void|Promise<void>)} fn
+ */
+async function withSessionEnv(overrides, fn) {
+  const saved = new Map();
+  for (const k of SESSION_ENV_KEYS) {
+    if (process.env[k] !== undefined) saved.set(k, process.env[k]);
+    delete process.env[k];
+  }
+  for (const [k, v] of Object.entries(overrides || {})) {
+    if (v === undefined || v === null) delete process.env[k];
+    else process.env[k] = v;
+  }
+  try {
+    return await fn();
+  } finally {
+    for (const k of SESSION_ENV_KEYS) delete process.env[k];
+    for (const [k, v] of saved) process.env[k] = v;
+  }
 }
 
 describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (ADR-0013 / ADR-0021)', () => {
@@ -195,51 +231,95 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
     assert.equal(SESSION_PROP.minLength, 1);
     assert.equal(SESSION_PROP.pattern, '^\\S');
     assert.ok(SESSION_PROP.description.includes('严禁复用工单'));
+    assert.ok(SESSION_PROP.description.includes('CODEX_THREAD_ID'), '描述应包含 Codex 宿主变量指引');
+  });
+
+  it('会话身份归一化 (v2.5.0): 宿主变量链优先级、冲突 fail-closed、通用兜底与 BAGGAGE', () => {
+    // 空环境 → 解析为空
+    assert.equal(resolveHostSessionId({}), '');
+
+    // Codex 宿主：CODEX_THREAD_ID / CODEX_SESSION_ID 均可识别（补齐缺失的宿主映射）
+    assert.equal(assertSessionId({}, { CODEX_THREAD_ID: 'codex-thread-abc' }), 'codex-thread-abc');
+    assert.equal(assertSessionId({}, { CODEX_SESSION_ID: 'codex-sess-abc' }), 'codex-sess-abc');
+
+    // WorkBuddy/CodeBuddy 多别名同值 → 不冲突，正确归一化
+    assert.equal(
+      assertSessionId({}, { CLAUDE_SESSION_ID: 'wb-1', CODEBUDDY_SESSION_ID: 'wb-1', CODEBUDDY_SANDBOX_BROKER_SESSION_ID: 'wb-1' }),
+      'wb-1'
+    );
+
+    // 显式参数优先级最高：即使环境注入，参数仍赢（不触发冲突）
+    assert.equal(assertSessionId({ session_id: 'explicit-wins' }, { BATON_SESSION_ID: 'env-value' }), 'explicit-wins');
+
+    // 冲突 fail-closed：宿主注入多个互不一致的宿主专属身份
+    assert.throws(
+      () => assertSessionId({}, { BATON_SESSION_ID: 'a', CLAUDE_SESSION_ID: 'b' }),
+      (e) => e instanceof SessionIdError && e.code === 'INVALID_SESSION_ID' && /conflicting host session identities/.test(e.message)
+    );
+    assert.throws(
+      () => assertSessionId({}, { CODEX_SESSION_ID: 'x', CODEX_THREAD_ID: 'y' }),
+      (e) => /conflicting host session identities/.test(e.message)
+    );
+
+    // 通用兜底：TERM_SESSION_ID / SESSION_ID 仅在无宿主专属变量时生效
+    assert.equal(assertSessionId({}, { TERM_SESSION_ID: 'term-1' }), 'term-1');
+    assert.equal(assertSessionId({}, { SESSION_ID: 'generic-1' }), 'generic-1');
+    // 宿主专属与通用变量同时存在 → 宿主专属优先，且不与通用变量冲突
+    assert.equal(assertSessionId({}, { CODEX_THREAD_ID: 'codex-1', TERM_SESSION_ID: 'term-different' }), 'codex-1');
+
+    // BAGGAGE 兜底（codebuddy.session_id / workbuddy.session_id / session_id）
+    assert.equal(assertSessionId({}, { BAGGAGE: 'foo=1,codebuddy.session_id=bag-1,bar=2' }), 'bag-1');
+    assert.equal(assertSessionId({}, { BAGGAGE: 'workbuddy.session_id=bag-2' }), 'bag-2');
+
+    // 规范化：剥离非法字符（与 units/handoffs getSessionId() 对齐）
+    assert.equal(assertSessionId({}, { CODEX_THREAD_ID: 'thread.with/special:chars' }), 'thread_with_special_chars');
   });
 
   it('Session Prop 收口 (v2.1.6): 缺失/空串/全空白 session_id 被 14 个 Baton 工具统一拒绝', async () => {
     const sandbox = createSandbox();
     try {
-      const server = createReasonWeaveMcpServer({ cwd: sandbox.dir });
-      // 代表性工具覆盖两个 bridge 的共享路径：task-bridge 与 gate-bridge（均经 buildBatonEnv）
-      const probeTools = [
-        { name: 'baton_status', arguments: {} },
-        { name: 'baton_status', arguments: { session_id: '' } },
-        { name: 'baton_status', arguments: { session_id: '   ' } },
-        { name: 'baton_lane', arguments: { lane: 'audit' } },
-        { name: 'baton_lane', arguments: { lane: 'audit', session_id: '  ' } },
-      ];
-      for (const p of probeTools) {
-        const resp = await server.handleMessage({
+      await withSessionEnv({}, async () => {
+        const server = createReasonWeaveMcpServer({ cwd: sandbox.dir });
+        // 代表性工具覆盖两个 bridge 的共享路径：task-bridge 与 gate-bridge（均经 buildBatonEnv）
+        const probeTools = [
+          { name: 'baton_status', arguments: {} },
+          { name: 'baton_status', arguments: { session_id: '' } },
+          { name: 'baton_status', arguments: { session_id: '   ' } },
+          { name: 'baton_lane', arguments: { lane: 'audit' } },
+          { name: 'baton_lane', arguments: { lane: 'audit', session_id: '  ' } },
+        ];
+        for (const p of probeTools) {
+          const resp = await server.handleMessage({
+            jsonrpc: '2.0',
+            id: 90,
+            method: 'tools/call',
+            params: { name: p.name, arguments: p.arguments },
+          });
+          assert.equal(resp.result.isError, true, `${p.name} ${JSON.stringify(p.arguments)} 应被拒绝`);
+          assert.match(resp.result.content[0].text, /InvalidParams: session_id/);
+          // 干净错误：不带堆栈噪音
+          assert.doesNotMatch(resp.result.content[0].text, /at .*\(/);
+        }
+        // gate-bridge 同样被集中拦截（未确认时 Elicitation 先行，故用 confirmed+缺 session 验证）
+        const gateResp = await server.handleMessage({
           jsonrpc: '2.0',
-          id: 90,
+          id: 91,
           method: 'tools/call',
-          params: { name: p.name, arguments: p.arguments },
+          params: { name: 'gate_baton_accept', arguments: { ticket_id: 'FAKE-20260101-01-task-R1', confirmed: true } },
         });
-        assert.equal(resp.result.isError, true, `${p.name} ${JSON.stringify(p.arguments)} 应被拒绝`);
-        assert.match(resp.result.content[0].text, /InvalidParams: session_id/);
-        // 干净错误：不带堆栈噪音
-        assert.doesNotMatch(resp.result.content[0].text, /at .*\(/);
-      }
-      // gate-bridge 同样被集中拦截（未确认时 Elicitation 先行，故用 confirmed+缺 session 验证）
-      const gateResp = await server.handleMessage({
-        jsonrpc: '2.0',
-        id: 91,
-        method: 'tools/call',
-        params: { name: 'gate_baton_accept', arguments: { ticket_id: 'FAKE-20260101-01-task-R1', confirmed: true } },
-      });
-      assert.equal(gateResp.result.isError, true);
-      assert.match(gateResp.result.content[0].text, /InvalidParams: session_id/);
+        assert.equal(gateResp.result.isError, true);
+        assert.match(gateResp.result.content[0].text, /InvalidParams: session_id/);
 
-      // 合法 session_id 正常通过（非字符串也应被拒）
-      const nonStr = await server.handleMessage({
-        jsonrpc: '2.0',
-        id: 92,
-        method: 'tools/call',
-        params: { name: 'baton_status', arguments: { session_id: 12345 } },
+        // 合法 session_id 正常通过（非字符串也应被拒）
+        const nonStr = await server.handleMessage({
+          jsonrpc: '2.0',
+          id: 92,
+          method: 'tools/call',
+          params: { name: 'baton_status', arguments: { session_id: 12345 } },
+        });
+        assert.equal(nonStr.result.isError, true);
+        assert.match(nonStr.result.content[0].text, /InvalidParams: session_id/);
       });
-      assert.equal(nonStr.result.isError, true);
-      assert.match(nonStr.result.content[0].text, /InvalidParams: session_id/);
     } finally {
       sandbox.cleanup();
     }
@@ -268,20 +348,74 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
 
   it('Session Prop 收口 (v2.1.6): 宿主注入 BATON_SESSION_ID 时未传参数可合法回退', async () => {
     const sandbox = createSandbox();
-    const prev = process.env.BATON_SESSION_ID;
-    process.env.BATON_SESSION_ID = 'host-injected-session-xyz';
     try {
-      const server = createReasonWeaveMcpServer({ cwd: sandbox.dir });
-      const resp = await server.handleMessage({
-        jsonrpc: '2.0',
-        id: 96,
-        method: 'tools/call',
-        params: { name: 'baton_status', arguments: { as: 'impl' } },
+      await withSessionEnv({ BATON_SESSION_ID: 'host-injected-session-xyz' }, async () => {
+        const server = createReasonWeaveMcpServer({ cwd: sandbox.dir });
+        const resp = await server.handleMessage({
+          jsonrpc: '2.0',
+          id: 96,
+          method: 'tools/call',
+          params: { name: 'baton_status', arguments: { as: 'impl' } },
+        });
+        assert.equal(resp.result.isError, false, '宿主已注入 BATON_SESSION_ID 应合法回退');
       });
-      assert.equal(resp.result.isError, false, '宿主已注入 BATON_SESSION_ID 应合法回退');
     } finally {
-      if (prev === undefined) delete process.env.BATON_SESSION_ID;
-      else process.env.BATON_SESSION_ID = prev;
+      sandbox.cleanup();
+    }
+  });
+
+  it('会话身份归一化 (v2.5.0): Codex 未传 session_id 但注入 CODEX_THREAD_ID 时 baton_status 可成功', async () => {
+    const sandbox = createSandbox();
+    try {
+      await withSessionEnv({ CODEX_THREAD_ID: 'codex-thread-e2e' }, async () => {
+        const server = createReasonWeaveMcpServer({ cwd: sandbox.dir });
+        const resp = await server.handleMessage({
+          jsonrpc: '2.0',
+          id: 97,
+          method: 'tools/call',
+          params: { name: 'baton_status', arguments: { as: 'impl' } },
+        });
+        assert.equal(resp.result.isError, false, 'Codex 注入 CODEX_THREAD_ID 应被归一化后放行');
+      });
+    } finally {
+      sandbox.cleanup();
+    }
+  });
+
+  it('会话身份归一化 (v2.5.0): CODEX_THREAD_ID 归一化后作为 origin_session 透传到新建工单', async () => {
+    const sandbox = createSandbox();
+    try {
+      await withSessionEnv({ CODEX_THREAD_ID: 'codex-thread-e2e' }, async () => {
+        const server = createReasonWeaveMcpServer({ cwd: sandbox.dir });
+        const newResp = await server.handleMessage({
+          jsonrpc: '2.0',
+          id: 98,
+          method: 'tools/call',
+          params: {
+            name: 'baton_new',
+            arguments: {
+              cwd: sandbox.dir,
+              to_lane: 'audit',
+              from_lane: 'impl',
+              type: 'task',
+              title: 'Codex 会话身份归一化回执测试',
+            },
+          },
+        });
+        assert.equal(newResp.result.isError, false, newResp.result.content[0].text);
+
+        // 未显式传 session_id，但宿主 CODEX_THREAD_ID 应被归一化并绑定为 origin_session
+        const hDir = path.join(sandbox.dir, '.handoffs', 'handoffs');
+        const files = fs.readdirSync(hDir).filter((f) => f.endsWith('.md') && !f.startsWith('README'));
+        assert.ok(files.length >= 1, '应至少新建一张工单');
+        let matched = false;
+        for (const f of files) {
+          const content = fs.readFileSync(path.join(hDir, f), 'utf8');
+          if (/origin_session:\s*codex-thread-e2e/.test(content)) matched = true;
+        }
+        assert.ok(matched, 'CODEX_THREAD_ID 应作为 origin_session 透传到新建工单 frontmatter');
+      });
+    } finally {
       sandbox.cleanup();
     }
   });

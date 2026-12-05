@@ -525,7 +525,6 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
     '锁定或查看当前会话的 Baton 身份（接单第一步；接收方 MUST 用工单目标 lane 锁定，如 audit）。派单提示中的 Action: baton lane <lane> 在 MCP 侧通过本工具执行。',
     {
       type: 'object',
-      required: ['session_id'],
       properties: {
         cwd: CWD_PROP,
         session_id: SESSION_PROP,
