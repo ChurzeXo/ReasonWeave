@@ -49,14 +49,14 @@ Vibe Coding 的三类失忆痛点对应三支柱：外部化状态、单窗口�
 
 | 项 | 状态 | 说明 |
 |---|---|---|
-| `lab backlog ready` / `close` | ✅ 已实现 | `6a73d12`；待契约对齐 |
-| backlog README / 帮助 / 契约测试漂移修复 | ❌ 未开始 | P0，主干快路径 |
+| `lab backlog ready` / `close` | ✅ 已实现 | `6a73d12`；契约已对齐 |
+| backlog README / 帮助 / 契约测试漂移修复 | ✅ 已实现 | P0，主干快路径，`f8f9080` |
 | MCP `backlog_ready` 原子查询 | ✅ 已实现 | P1，复用 `lab backlog ready --json` |
 | `reasonweave_session_brief` 只读聚合 | ✅ 已实现 | P1，`cwd` + `lane` 必填，结构化 BLOCKED；26 项沙箱测试全绿 |
 | continuation 的 anchor commit 字段与增量窗口 | ✅ 已实现 | P2，`baton anchor` 落印；投影按 `anchor..HEAD` 读增量 |
 | 开窗/关窗 Skill SOP | ✅ 已实现 | P2，`session-window-sop` 原子技能 + 沙箱回归 |
 
-> 结论：机制底座已具备，P0/P1/P2 三段实现均未开始。
+> 结论：P0/P1/P2 三段均已落地（见上表），并经独立审计工单 `07591b35-3b53-485f-bfad-532077a0d155-R1` 五项判据实测 GO；仅「注入 AGENTS.md / CLAUDE.md」一项仍待办。
 
 ## Consequences
 
@@ -75,9 +75,9 @@ Vibe Coding 的三类失忆痛点对应三支柱：外部化状态、单窗口�
 - MCP 桥接失败 → 投影 partial，开窗 SOP 必须停止，不得凭 CLI 单点结果开工。
 
 **需要跟进的**
-- [ ] P0：修 `units/backlog/README.md` §3/§6 + CLI help + `tests/cli-contract.test.mjs`
-- [ ] P1：`mcp-server` 暴露 `backlog_ready` 与 `reasonweave_session_brief`（T7 全接线）
-- [ ] P2：`skills` + `handoffs` + `mcp-server` 协同，按 ADR-0020 开 `arch/` 分支与审计工单
+- [x] P0：修 `units/backlog/README.md` §3/§6 + CLI help + `tests/cli-contract.test.mjs`
+- [x] P1：`mcp-server` 暴露 `backlog_ready` 与 `reasonweave_session_brief`（T7 全接线）
+- [x] P2：`skills` + `handoffs` + `mcp-server` 协同，按 ADR-0020 开 `arch/` 分支与审计工单
 - [ ] Accepted 后把核心不变式注入 `AGENTS.md` / `CLAUDE.md` 的 Agent Guidelines
 
 ## Related
