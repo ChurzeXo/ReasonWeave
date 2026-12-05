@@ -26,7 +26,13 @@
 | **`test-driven-development`** | `NO PRODUCTION CODE WITHOUT A FAILING TEST FIRST` | 严禁先写实现再补虚假单测；强制先红后绿，写最小可过代码 |
 | **`verification-before-completion`** | `NO COMPLETION CLAIMS WITHOUT FRESH VERIFICATION EVIDENCE` | 严禁使用“应该修好了”臆测；必须当场运行完整测试命令核验 Exit 0 |
 | **`brainstorming`** | `EXPLORE INTENT BEFORE BUILDING` | 遇到非简单单行改动，必须先收敛需求，列出方案权衡并形成简明 Design Doc |
+| **`goal-driven-execution`** | `ONE WINDOW, ONE VERIFIABLE GOAL` | 长任务持续对照验收证据推进；进度写入项目既有任务事实源；三轮无进展后换假设或明确受阻 |
+| **`rw-start`** | `READ THE PROJECT STATE, DECLARE ONE GOAL` | 新窗口先读项目状态，再识别续办、讨论或执行；适用时关联 ADR / Backlog / 当前验收目标 |
 | **`session-window-sop`** | `NO WINDOW WITHOUT A DECLARED SINGLE BOUNDARY AND A VERIFIED ANCHOR` | 开窗先取只读投影并声明唯一边界；关窗前门禁 + 原子提交 + `baton anchor` 落印（ADR-0022） |
+
+### 新窗口入口 `rw-start`
+
+ReasonWeave MCP 服务可通过官方 MCP Skills 扩展发布技能清单与资源；客户端明确支持并实际启用扩展时优先使用宿主的原生 Skill 加载流程。只读取 `SKILL.md` 资源不代表已激活。未验证原生加载时，在 Codex 消费项目运行 `lab skills install --project` 安装到 `.agents/skills/`，然后用 `$rw-start <你的请求>` 或 `/skills` 选择器调用。其他宿主按自己的 Skill 调用方式操作；任意 `/rw-start` 形式只适用于明确支持命名 slash skill 的客户端。参见 [OpenAI Skills 调用说明](https://developers.openai.com/plugins/concepts/skills)。
 
 ---
 

@@ -13,12 +13,14 @@ describe('units/skills: 技能契约与不变量门禁 (ADR-0015)', () => {
     .filter((e) => e.isDirectory())
     .map((e) => e.name);
 
-  it('官方技能目录包含核心 4 大微观技能', () => {
+  it('官方技能目录包含核心工程与窗口入口技能', () => {
     const required = [
       'systematic-debugging',
       'test-driven-development',
       'verification-before-completion',
       'brainstorming',
+      'goal-driven-execution',
+      'rw-start',
     ];
     for (const req of required) {
       assert.ok(entries.includes(req), `缺失必须的技能: ${req}`);

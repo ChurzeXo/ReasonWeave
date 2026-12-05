@@ -2,6 +2,10 @@
 
 ## [2.5.0] - 2026-12-05
 
+### Added (ADR-0023 · Proposed)
+- 新增 `rw-start` 入口技能：读项目规则与跨窗口只读摘要，判别续办 / 讨论 / 执行，为窗口声明唯一可验收目标，并按项目 ADR / Backlog / 任务事实源规则建立关联。
+- 新增 `goal-driven-execution` 通用技能：按单一可验收目标持续循环；进度、证据、阻断与否决方案留在项目现有任务事实源；三轮停滞后重评；不承诺宿主自动唤醒。
+
 ### Changed (ADR-0022 P2)
 - `session-window-sop` 关窗步骤明确断点摘要写入 `continuation` 工单的 `## 断点摘要` 段（≤3 行），与投影 `breakpoint_summary` 字段形成写入/读取闭环。
 
