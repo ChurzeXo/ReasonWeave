@@ -1,7 +1,7 @@
 <!-- adr-template v1.0 · tier: standard · source: reasonweave/units/adr -->
 # ADR-0023: 项目事实源上的目标启动、驱动执行与可核验进度
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-05
 **Confidence:** Medium
 
@@ -57,12 +57,11 @@ ADR-0022 已建立跨窗口只读投影、continuation 断点和 anchor；Baton 
 
 | 项 | 状态 | 说明 |
 |---|---|---|
-| `baton progress` append-only 仓内接口 | 🟡 已实现 | `progress-log` 独立沙箱用例通过；全仓唯一失败的 wait 回执正文漂移在未修改的 main 上以同一断言复现 |
-| MCP `baton_progress` + session brief 最新进度投影 | 🟡 已实现 | schema v3；包含待发起方验收的 `delivered`，排除 `closed`；MCP 沙箱双会话写入、只读投影和阻断语义定向测试通过 |
-| `goal-driven-execution` 技能 | 🟡 已接线 | 技能契约测试通过；通用规则，项目事实留在消费仓 |
-| `rw-start` 入口技能 | 🟡 已接线 | 本地技能发现与现有 MCP skills 路由测试通过；读摘要并判别续办 / 讨论 / 执行 |
-| MCP 官方 Skills 扩展兼容 | 🟡 已实现，待独立复审 | 协商 MCP `2026-07-28` 时暴露 SEP-2640 能力、技能/资源清单与 `resources/read`；旧协议保持兼容。端到端协议测试通过；消费客户端是否加载技能仍须逐客户端核验 |
-| 项目内定向验证与双盲审计 | 🟡 定向门禁通过，等待 R2 终裁 | handoffs + progress 46/46；MCP + Skills 68/68（含 block/flow/typed scalar fail-closed 负例）；CLI 契约 44/44。全量 `npm test`：特性分支 120/121、main 117/118；唯一失败均为 `receipt-hash-lock.test.mjs:189` 的同一既有 wait 回执漂移断言。独立复审待完成；不触碰消费方 GPU、租约或外部机器 |
+| `baton progress` append-only 仓内接口 | ✅ 已实现 | `progress-log` 独立沙箱用例通过；证据仓界和终态门禁经测试 |
+| MCP `baton_progress` + session brief 最新进度投影 | ✅ 已实现 | schema v3；包含待发起方验收的 `delivered`，排除 `closed`；MCP 沙箱双会话写入、只读投影和阻断语义定向测试通过 |
+| `goal-driven-execution` / `rw-start` 技能 | ✅ 已接线 | 技能契约、本地发现与 MCP Skills 路由测试通过；项目事实留在消费仓 |
+| MCP 官方 Skills 扩展兼容 | ✅ 已实现 | MCP `2026-07-28` 协商暴露 SEP-2640 能力、技能/资源清单与 `resources/read`；旧协议保持兼容。具体宿主是否加载技能仍须逐客户端核验 |
+| 全仓门禁与独立复审 | ✅ 已通过 | `npm test` 全仓退出 0；定向回归通过；双盲终审与 post-gate 审计均 GO。运行时未改消费方 GPU、租约或外部机器 |
 
 ## Related
 
