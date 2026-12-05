@@ -51,8 +51,8 @@ Vibe Coding 的三类失忆痛点对应三支柱：外部化状态、单窗口�
 |---|---|---|
 | `lab backlog ready` / `close` | ✅ 已实现 | `6a73d12`；待契约对齐 |
 | backlog README / 帮助 / 契约测试漂移修复 | ❌ 未开始 | P0，主干快路径 |
-| MCP `backlog_ready` 原子查询 | ❌ 未开始 | P1，先于聚合工具 |
-| `reasonweave_session_brief` 只读聚合 | ❌ 未开始 | P1，需 schema + 注册 + 主入口同 commit |
+| MCP `backlog_ready` 原子查询 | ✅ 已实现 | P1，复用 `lab backlog ready --json` |
+| `reasonweave_session_brief` 只读聚合 | ✅ 已实现 | P1，`cwd` + `lane` 必填，结构化 BLOCKED；26 项沙箱测试全绿 |
 | continuation 的 anchor commit 字段与增量窗口 | ❌ 未开始 | P1/P2 交界 |
 | 开窗/关窗 Skill SOP | ❌ 未开始 | P2，需 `arch/` 分支与审计工单 |
 
