@@ -3,9 +3,10 @@
 // 与 MCP `reasonweave_session_brief` 共用 src/core/session-projection.mjs，零双实现。
 // BLOCKED 用非零退出码（CLI 通道约定，区别于 MCP 的状态字段）。
 import path from 'node:path';
+import { readToolkitVersion } from '../../../bin/version.mjs';
 import { buildSessionBrief } from '../src/core/session-projection.mjs';
 
-const VERSION = '2.4.0';
+const VERSION = readToolkitVersion();
 
 function arg(name, fallback) {
   const flag = `--${name}`;
