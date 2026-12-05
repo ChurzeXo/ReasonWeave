@@ -55,8 +55,11 @@ Vibe Coding 的三类失忆痛点对应三支柱：外部化状态、单窗口�
 | `reasonweave_session_brief` 只读聚合 | ✅ 已实现 | P1，`cwd` + `lane` 必填，结构化 BLOCKED；26 项沙箱测试全绿 |
 | continuation 的 anchor commit 字段与增量窗口 | ✅ 已实现 | P2，`baton anchor` 落印；投影按 `anchor..HEAD` 读增量 |
 | 开窗/关窗 Skill SOP | ✅ 已实现 | P2，`session-window-sop` 原子技能 + 沙箱回归 |
+| review-gate 强制 pre-commit 钩子 | ✅ 已实现 | `8847a11`，dispatcher + 10-review-gate，35 条基线；T2 违规阻断实测 Exit 1 |
+| 投影 `breakpoint_summary` (schema v2) | ✅ 已实现 | `78121d1`，从 `## 断点摘要` 只读抽取 ≤3 行 |
+| `lab board` CLI 等价入口 | ✅ 已实现 | `78121d1`，与 MCP 共用 `session-projection.mjs`；BLOCKED 非零退出 |
 
-> 结论：P0/P1/P2 三段均已落地（见上表），并经独立审计工单 `07591b35-3b53-485f-bfad-532077a0d155-R1` 五项判据实测 GO；仅「注入 AGENTS.md / CLAUDE.md」一项仍待办。
+> 结论：P0/P1/P2 三段及后续三项补强（强制钩子 / 断点摘要 / CLI 入口）均已落地（见上表），并经独立审计工单 `07591b35-3b53-485f-bfad-532077a0d155-R1` 五项判据实测 GO。核心不变式已注入 `AGENTS.md` 与 `GEMINI.md`（指针）；`CLAUDE.md` 对齐另议。
 
 ## Consequences
 
@@ -78,7 +81,7 @@ Vibe Coding 的三类失忆痛点对应三支柱：外部化状态、单窗口�
 - [x] P0：修 `units/backlog/README.md` §3/§6 + CLI help + `tests/cli-contract.test.mjs`
 - [x] P1：`mcp-server` 暴露 `backlog_ready` 与 `reasonweave_session_brief`（T7 全接线）
 - [x] P2：`skills` + `handoffs` + `mcp-server` 协同，按 ADR-0020 开 `arch/` 分支与审计工单
-- [ ] Accepted 后把核心不变式注入 `AGENTS.md` / `CLAUDE.md` 的 Agent Guidelines
+- [x] Accepted 后把核心不变式注入 `AGENTS.md §Agent Guidelines`（本工单 `07591b35-3b53-485f-bfad-532077a0d155-01-R1`），并在 `GEMINI.md §关键红线速查` 添加指针；`CLAUDE.md` 未纳入本次范围，需另行对齐。
 
 ## Related
 
