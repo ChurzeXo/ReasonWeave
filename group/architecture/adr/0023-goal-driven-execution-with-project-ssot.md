@@ -76,4 +76,3 @@ ADR-0022 已建立跨窗口只读投影、continuation 断点和 anchor；Baton 
 - [MCP Skills extension overview](https://modelcontextprotocol.io/extensions/skills/overview)
 - [MCP extension client support matrix](https://modelcontextprotocol.io/extensions/client-matrix)
 - [OpenAI Skills activation and MCP boundary](https://developers.openai.com/plugins/concepts/skills)
-
