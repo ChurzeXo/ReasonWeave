@@ -29,6 +29,7 @@
 | 0020 | 多 Unit Git 分支管理、工作区物理隔离与提交原子性纪律 | 🔒 Frozen | 2026-11-30 | global / worktree / playbook / 全体 Unit | `0020-multi-unit-git-branching-and-isolation-discipline.md` |
 | 0021 | ReasonWeave Dual-Bridge 架构与 MCP 2.0 智能体工程基础设施演进 | Proposed | 2026-11-30 | handoffs / skills / orphan / review-gate / backlog / adr / global | `0021-mcp-2-dual-bridge-and-agent-engineering-infrastructure.md` |
 | 0022 | 跨窗口断点续传的只读投影、Backlog 关闭契约收敛与开窗/关窗 SOP | Accepted | 2026-12-05 | backlog / handoffs / mcp-server / skills / global | `0022-cross-window-checkpoint-read-only-projection-and-window-sop.md` |
+| 0023 | 项目事实源上的目标启动、驱动执行与可核验进度 | Proposed | 2026-12-05 | handoffs / mcp-server / skills / global | `0023-goal-driven-execution-with-project-ssot.md` |
 
 ## 状态说明
 - **Proposed** — 已起草，等待评审。不入 Agent 上下文。

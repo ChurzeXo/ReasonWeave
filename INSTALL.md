@@ -240,6 +240,7 @@ lab zspec guide                 # 面向 Agent 的 ZSpec 实施规范
 baton status [--for <lane|target> | --as <lane|target>]   # 待办入口（两者等价；加 --active 聚焦活跃）
 baton lane [<lane>|--clear]     # 绑定/清空当前终端会话身份锁，防跨角色漂移
 baton show <id> [--nonce]       # triage 摘要；审计工单取防伪令牌
+baton progress <id> --as <lane> --state in_progress|blocked --summary "..." [--next "..."] [--evidence-paths "a,b"] [--rejected "..."] # 追加项目工单进度，不改变生命周期状态
 baton new <target|lane> <type> "<标题>" [--workspace worktree]
 baton forward <id> [--async] [--wait] # 转递并挂起监听；支持多工单批量派发与聚合监听
 baton wait <id1> [id2 ...] [--any|--all]                  # 多工单聚合监听

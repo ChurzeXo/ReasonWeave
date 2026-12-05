@@ -150,6 +150,17 @@ describe('全 CLI 对称契约与版本单一事实源（SSOT）门禁测试', (
       });
     });
   }
+
+  it('baton progress 提供成功退出的命令用法和结构化字段提示', () => {
+    const batonPath = path.join(REPO_ROOT, 'units', 'handoffs', 'handoff.mjs');
+    const out = execSync(`node "${batonPath}" progress --help`, {
+      encoding: 'utf8',
+      stdio: 'pipe',
+    });
+    assert.match(out, /baton progress <id>/);
+    assert.match(out, /--state in_progress\|blocked/);
+    assert.match(out, /--summary/);
+  });
 });
 
 describe('文档与规约联动对账门禁（Doc-Code Invariant & Anti-Drift）', () => {
