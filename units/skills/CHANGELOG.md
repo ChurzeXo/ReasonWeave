@@ -1,10 +1,13 @@
 # units/skills 变更日志 (CHANGELOG)
 
-## [2.5.0] - 2026-12-05
+## [2.5.1] - 2026-12-06
 
-### Added (ADR-0023 · Proposed)
-- 新增 `rw-start` 入口技能：读项目规则与跨窗口只读摘要，判别续办 / 讨论 / 执行，为窗口声明唯一可验收目标，并按项目 ADR / Backlog / 任务事实源规则建立关联。
-- 新增 `goal-driven-execution` 通用技能：按单一可验收目标持续循环；进度、证据、阻断与否决方案留在项目现有任务事实源；三轮停滞后重评；不承诺宿主自动唤醒。
+### Added (ADR-0023 / ADR-0024)
+- 新增 `rw-start` 入口技能与 `goal-driven-execution` 通用技能：窗口围绕单一可验收目标工作，进度写入项目现有事实源，并支持新窗口复核后续办。
+- 新增 `rw-audit` 单工单审计 Skill 与 `rw-audit-matrix` 多维拆单 Skill；后者按项目事实动态定义正交维度，并要求每个维度使用独立工单与审计窗口。
+- Skills 指南补充按客户端安装/激活说明，明确 Skill 名称不保证各客户端都提供同名 slash command。
+
+## [2.5.0] - 2026-12-05
 
 ### Changed (ADR-0022 P2)
 - `session-window-sop` 关窗步骤明确断点摘要写入 `continuation` 工单的 `## 断点摘要` 段（≤3 行），与投影 `breakpoint_summary` 字段形成写入/读取闭环。

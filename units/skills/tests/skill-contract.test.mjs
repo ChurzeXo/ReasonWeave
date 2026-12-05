@@ -21,6 +21,8 @@ describe('units/skills: 技能契约与不变量门禁 (ADR-0015)', () => {
       'brainstorming',
       'goal-driven-execution',
       'rw-start',
+      'rw-audit',
+      'rw-audit-matrix',
     ];
     for (const req of required) {
       assert.ok(entries.includes(req), `缺失必须的技能: ${req}`);

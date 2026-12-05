@@ -28,11 +28,20 @@
 | **`brainstorming`** | `EXPLORE INTENT BEFORE BUILDING` | 遇到非简单单行改动，必须先收敛需求，列出方案权衡并形成简明 Design Doc |
 | **`goal-driven-execution`** | `ONE WINDOW, ONE VERIFIABLE GOAL` | 长任务持续对照验收证据推进；进度写入项目既有任务事实源；三轮无进展后换假设或明确受阻 |
 | **`rw-start`** | `READ THE PROJECT STATE, DECLARE ONE GOAL` | 新窗口先读项目状态，再识别续办、讨论或执行；适用时关联 ADR / Backlog / 当前验收目标 |
+| **`rw-audit`** | `ONE AUDIT TICKET, ONE WINDOW` | 为一个范围建立一份独立双盲审计工单，按项目自身事实设定验收条件 |
+| **`rw-audit-matrix`** | `ONE DIMENSION, ONE TICKET, ONE WINDOW` | 根据当前项目和变更动态推导正交维度，每维度单独建单并派往独立审计窗口 |
 | **`session-window-sop`** | `NO WINDOW WITHOUT A DECLARED SINGLE BOUNDARY AND A VERIFIED ANCHOR` | 开窗先取只读投影并声明唯一边界；关窗前门禁 + 原子提交 + `baton anchor` 落印（ADR-0022） |
 
 ### 新窗口入口 `rw-start`
 
 ReasonWeave MCP 服务可通过官方 MCP Skills 扩展发布技能清单与资源；客户端明确支持并实际启用扩展时优先使用宿主的原生 Skill 加载流程。只读取 `SKILL.md` 资源不代表已激活。未验证原生加载时，在 Codex 消费项目运行 `lab skills install --project` 安装到 `.agents/skills/`，然后用 `$rw-start <你的请求>` 或 `/skills` 选择器调用。其他宿主按自己的 Skill 调用方式操作；任意 `/rw-start` 形式只适用于明确支持命名 slash skill 的客户端。参见 [OpenAI Skills 调用说明](https://developers.openai.com/plugins/concepts/skills)。
+
+### 审计入口 `rw-audit` / `rw-audit-matrix`
+
+- `$rw-audit <范围>`：单份工单、一个独立审计窗口。
+- `$rw-audit-matrix <范围>`：按本仓结构和实际变更动态设计正交维度；每个维度单独建一份盲审工单并交给独立窗口。
+- Codex 使用 `$<skill>` 或 `/skills` 选择器；其他宿主使用其原生 Skill 加载/调用方式。只有宿主明确支持命名 slash Skill 时才使用 `/rw-audit` 或 `/rw-audit-matrix`。
+- 多窗口/后台唤醒能力由宿主决定。Skill 不会自行创建客户端窗口；无法确认分派或自动唤醒时必须说明并停在真实边界。
 
 ---
 
