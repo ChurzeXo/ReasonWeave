@@ -2,7 +2,7 @@
 
 All notable changes to this unit will be documented in this file.
 
-## [Unreleased] - 2026-12-05
+## [2.5.0] - 2026-12-05
 
 ### Fixed (session_id 契约与宿主身份映射)
 - 修复 Codex 未注入 `BATON_SESSION_ID` 时调用 `baton_status` 等工具报 `InvalidParams: session_id is required ... The host did not inject BATON_SESSION_ID` 的问题：原 `assertSessionId` 只识别 `BATON_SESSION_ID`，未归一化 Codex 注入的 `CODEX_THREAD_ID` / `CODEX_SESSION_ID`（以及 WorkBuddy/Claude/Cursor 等宿主别名）。
@@ -16,6 +16,9 @@ All notable changes to this unit will be documented in this file.
 
 ### Added (ADR-0022 P3)
 - 新增 CLI 等价入口 `lab board`（`units/mcp-server/bin/board-cli.mjs`，主入口已注册）：与 MCP 投影共用 `src/core/session-projection.mjs` 单一实现；`--lane` 必填，`--cwd/--json/--all-lanes/--limit` 可选；BLOCKED 非零退出码（CLI 通道），缺参退出码 2。INSTALL.md / 使用说明.md / README.md 命令矩阵同步。
+
+### Fixed (ADR-0013 · 发布前 CLI 契约对齐)
+- `lab board`（`board-cli.mjs`）`--version`/`--help` 原硬编码 `const VERSION = '2.4.0'`，违反 ADR-0013「严禁手写静态版本字面量」；改为 `readToolkitVersion()` 动态解析根 `package.json`，与其余 CLI 统一 Lockstep 版本来源。
 
 ### Changed (ADR-0022 P2 · schema v2)
 - `reasonweave_session_brief` schema `v1` → `v2`：`sources.handoffs.tickets[]` 新增 `breakpoint_summary`，从 `continuation` 工单的 `## 断点摘要`（兼容 `## 断点` / `## Resume Summary`）只读抽取最多 3 行正文；非 continuation 工单为空串。不写状态、不改 SSOT。

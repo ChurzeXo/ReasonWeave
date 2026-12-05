@@ -1,6 +1,6 @@
 # units/skills 变更日志 (CHANGELOG)
 
-## [Unreleased] - 2026-12-05
+## [2.5.0] - 2026-12-05
 
 ### Changed (ADR-0022 P2)
 - `session-window-sop` 关窗步骤明确断点摘要写入 `continuation` 工单的 `## 断点摘要` 段（≤3 行），与投影 `breakpoint_summary` 字段形成写入/读取闭环。

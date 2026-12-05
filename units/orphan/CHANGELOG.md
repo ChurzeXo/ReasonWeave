@@ -1,6 +1,6 @@
 # Changelog — units/orphan
 
-## [Unreleased] - 2026-12-02
+## [2.5.0] - 2026-12-02
 
 ### Added
 - **完整支持 `pyproject.toml` 与子目录清单发现**：`OrphanDepsSolver` 新增递归清单发现（覆盖子目录如 `mcp-server/pyproject.toml`），原生解析 PEP 621（`[project.dependencies]` / `[project.optional-dependencies]`）、Poetry（`[tool.poetry.dependencies]` / `dev-dependencies` / `group.<g>.dependencies`）与 uv（`[dependency-groups]`），兼容 CRLF 换行。

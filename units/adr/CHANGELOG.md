@@ -1,13 +1,13 @@
 # ADR System Changelog
 
-## v2.4.0 (2026-12-03)
-
-- **ADR 按改动文件召回 (`scripts/adr-match.mjs`)**：新增 `lab adr match [paths...] [--dir <repo>] [--limit <n>] [--include-accepted] [--json]`，默认读取 `git diff --name-only`，基于 `INDEX.md` 范围与正文路径/关键词匹配返回最相关的 Frozen ADR 编号、标题及 `H-1..H-n` 不变量摘要。
-
-## [Unreleased] - 2026-12-02
+## [2.5.0] - 2026-12-02
 
 - **跨平台 Node CLI (`scripts/adr-init.mjs`)**：新增纯 Node.js 版 `adr-init` 实现（原生适配 macOS / Linux / Windows，支持 `--version` / `--help` 与 CRLF 模板归一化），新增 `tests/adr-init.test.mjs` 三档沙箱回归测试。
 - **动态路径清理**：清除 `README.md`、`AGENTS.md`、`scripts/adr-init.sh` 及 `templates/*.md` 中的 `~/Documents/lab/...` 硬编码，统一改为 `$(lab path adr)` 与 `lab adr` / PowerShell 动态写法。
+
+## v2.4.0 (2026-12-03)
+
+- **ADR 按改动文件召回 (`scripts/adr-match.mjs`)**：新增 `lab adr match [paths...] [--dir <repo>] [--limit <n>] [--include-accepted] [--json]`，默认读取 `git diff --name-only`，基于 `INDEX.md` 范围与正文路径/关键词匹配返回最相关的 Frozen ADR 编号、标题及 `H-1..H-n` 不变量摘要。
 
 ## v2.0.0 (2026-12-01)
 

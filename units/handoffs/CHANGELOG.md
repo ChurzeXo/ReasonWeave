@@ -6,7 +6,7 @@
 
 ---
 
-## [Unreleased] - 2026-12-05 · 回执指纹锁定（防「状态先于会话结束」抢跑 · 未动 STUB_BODY，消费方无需重刷接入桩）
+## [2.5.0] - 2026-12-05 · 回执指纹锁定（防「状态先于会话结束」抢跑 · 未动 STUB_BODY，消费方无需重刷接入桩）
 
 - **关窗锚点子命令（ADR-0022 P2）**：新增 `baton anchor <id> --commit <hash> [--repo <path>]`，校验提交存在于目标仓当前历史后把完整 hash 写入 `continuation` 工单 frontmatter `anchor_commit`（只写锚点、不改状态）。新增 `tests/anchor-commit.test.mjs` 沙箱回归（合法提交落印 / 不存在 commit 拒绝）。
 
@@ -14,6 +14,7 @@
 - **wait 平息期撤销就绪**：平息循环检测到正文漂移时**幂等落盘**回退 `received`、清空 `delivered_at`、记录 `receipt_drifted_at`（只写一次，避免自身写入反复重置平息计时器触发 30s 硬上限）；唤醒前复核 `getReadyTickets()`，无就绪时严禁回退到漂移前的旧就绪列表 Exit 0 唤醒。`cmdReject` 同步清空 `receipt_hash`（保留 `rejected_receipt_hash` 防旧回执回弹）。
 - **兼容边界**：无 `receipt_hash` 的存量工单及 `--legacy-exempt` 跳过校验；仅改 frontmatter 元数据或 CRLF/LF 换行变化不判漂移。
 - **回归**：新增 `tests/receipt-hash-lock.test.mjs` 共 7 项（落印 / 漂移拒绝闭环 / 重新交付 / frontmatter 免误伤 / CRLF / 存量兼容 / wait 不唤醒）。未改五态状态机、CLI 参数与接入桩，版本号待合入 main 时统一决定。
+- **测试环境隔离加固（发布前）**：`tests/wait-blocked-receipt.test.mjs` 的 `cleanEnv` 夹具补全 `CODEBUDDY_SANDBOX_BROKER_SESSION_ID` / `WORKBUDDY_SANDBOX_BROKER_SESSION_ID` / `WORKBUDDY_AGENT` / `WORKBUDDY_CONVERSATION_ID` / `CLAUDE_CODE` / `CURSOR_AGENT` / `WINDSURF_AGENT` / `AI_AGENT` / `CONTINUE_GLOBAL_DIR` / `CODEX_SANDBOX_NETWORK_DISABLED` 等宿主信号变量，杜绝 WorkBuddy/CodeBuddy 注入的会话变量污染「宿主识别为 Codex」断言（曾导致 blocked 回执回归在 WorkBuddy 宿主下误判宿主为 CodeBuddy 而 fail）。
 
 ## [2.4.0] - 2026-12-03 · Baton accept 关联 backlog_id 一键闭环提示（未动 STUB_BODY，消费方无需重刷接入桩）
 
