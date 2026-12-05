@@ -602,7 +602,7 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
       assert.equal(lines[0].id, 1);
       assert.equal(lines[0].result.serverInfo.name, 'reasonweave-mcp-server');
       assert.equal(lines[1].id, 2);
-      assert.equal(lines[1].result.tools.length, 23);
+      assert.equal(lines[1].result.tools.length, 25);
     } finally {
       child.stdin.end();
       child.kill();
@@ -795,11 +795,11 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
     }
   });
 
-  it('Test 17: tools/list 为全部 23 个工具暴露准确的 MCP ToolAnnotations (readOnlyHint/destructiveHint)', async () => {
+  it('Test 17: tools/list 为全部 25 个工具暴露准确的 MCP ToolAnnotations (readOnlyHint/destructiveHint)', async () => {
     const server = createReasonWeaveMcpServer({ version: '0.2.4' });
     const listResp = await server.handleMessage({ jsonrpc: '2.0', id: 201, method: 'tools/list' });
     const tools = listResp.result.tools;
-    assert.equal(tools.length, 23);
+    assert.equal(tools.length, 25);
 
     const byName = new Map(tools.map((t) => [t.name, t]));
     const expectedReadOnly = [
@@ -807,6 +807,8 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
       'baton_show',
       'evidence_query',
       'backlog_list',
+      'backlog_ready',
+      'reasonweave_session_brief',
       'adr_match',
       'reasonweave_skills_list',
       'reasonweave_skills_get',
@@ -1170,6 +1172,67 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
         if (v === undefined) delete process.env[k];
         else process.env[k] = v;
       }
+      sandbox.cleanup();
+    }
+  });
+
+  it('ADR-0022 P1: backlog_ready 与 session_brief 只读投影给出 GO/BLOCKED', async () => {
+    const sandbox = createSandbox();
+    const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rw-brief-empty-'));
+    try {
+      fs.writeFileSync(
+        path.join(sandbox.bDir, '02-ready.md'),
+        ['---', 'id: 2', 'title: Ready item', 'type: future', 'priority: medium', 'status: open',
+          'owner: 待拍板', 'dep_on: none', 'created: 2026-12-05', 'updated: 2026-12-05', '---', '', '- Ready'].join('\n')
+      );
+      fs.writeFileSync(
+        path.join(sandbox.bDir, '03-blocked.md'),
+        ['---', 'id: 3', 'title: Blocked item', 'type: future', 'priority: medium', 'status: open',
+          'owner: 待拍板', 'dep_on: 2', 'created: 2026-12-05', 'updated: 2026-12-05', '---', '', '- Blocked'].join('\n')
+      );
+      execFileSync('git', ['-C', sandbox.dir, 'add', '-A'], { stdio: 'ignore' });
+      execFileSync('git', ['-C', sandbox.dir, '-c', 'user.email=test@example.com', '-c', 'user.name=Test', 'commit', '-m', 'init'], { stdio: 'ignore' });
+      const head = execFileSync('git', ['-C', sandbox.dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+      fs.writeFileSync(
+        path.join(sandbox.dir, '.handoffs', 'handoffs', '01-continuation.md'),
+        ['---', 'handoff_id: cont-1', 'type: continuation', 'status: draft', 'to_lane: impl',
+          `anchor_commit: ${head}`, '---', '', '# 续办'].join('\n')
+      );
+
+      const server = createReasonWeaveMcpServer({ cwd: sandbox.dir });
+      const readyResp = await server.handleMessage({
+        jsonrpc: '2.0', id: 401, method: 'tools/call',
+        params: { name: 'backlog_ready', arguments: { cwd: sandbox.dir } },
+      });
+      const ready = JSON.parse(readyResp.result.content[0].text);
+      assert.equal(ready.status, 'READY');
+      assert.equal(ready.ready_count, 2);
+      assert.equal(ready.blocked_count, 1);
+
+      const briefResp = await server.handleMessage({
+        jsonrpc: '2.0', id: 402, method: 'tools/call',
+        params: { name: 'reasonweave_session_brief', arguments: { cwd: sandbox.dir, lane: 'impl' } },
+      });
+      const brief = JSON.parse(briefResp.result.content[0].text);
+      assert.equal(briefResp.result.isError, false);
+      assert.equal(brief.verdict, 'GO');
+      assert.equal(brief.partial, false);
+      assert.equal(brief.sources.backlog.ready_count, 2);
+      assert.equal(brief.sources.handoffs.count, 1);
+      assert.equal(brief.sources.git.anchor_commit, head);
+      assert.equal(brief.sources.git.increment_complete, true);
+      assert.equal(brief.sources.git.head, head);
+
+      const blockedResp = await server.handleMessage({
+        jsonrpc: '2.0', id: 403, method: 'tools/call',
+        params: { name: 'reasonweave_session_brief', arguments: { cwd: emptyDir, lane: 'impl' } },
+      });
+      const blocked = JSON.parse(blockedResp.result.content[0].text);
+      assert.equal(blocked.verdict, 'BLOCKED');
+      assert.equal(blocked.partial, true);
+      assert.ok(blocked.warnings.length >= 2);
+    } finally {
+      fs.rmSync(emptyDir, { recursive: true, force: true });
       sandbox.cleanup();
     }
   });

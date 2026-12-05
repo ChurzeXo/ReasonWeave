@@ -2,6 +2,13 @@
 
 All notable changes to this unit will be documented in this file.
 
+## [Unreleased] - 2026-12-05
+
+### Added (ADR-0022 P1)
+- 新增只读工具 `backlog_ready`：复用 `lab backlog ready --json` 的依赖解析，输出结构化就绪/阻塞队列；CLI 调用失败时显式 `status: BLOCKED`。
+- 新增只读工具 `reasonweave_session_brief`：必填 `cwd` + `lane`，聚合 backlog ready、指定 lane 的 handoff/continuation、Git 增量（支持 continuation `anchor_commit` 的 `anchor..HEAD`，无 anchor 仅作有限预览）；结构化 `sources` / `partial` / `warnings` / `verdict`，任一必需源失败即 `BLOCKED`，不写状态、不认领工单。
+- 工具总数 23 → 25；README 工具清单与沙箱回归测试同步更新。
+
 ## [2.4.0] - 2026-12-03
 
 ### Added

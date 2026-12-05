@@ -92,19 +92,21 @@ units/mcp-server/
 │   │   ├── protocol.mjs          # MCP 协议常量、请求解析与响应编码
 │   │   ├── server.mjs            # StdioServer 实现，支持 Tools / Tasks / Skills / Elicitation
 │   │   └── elicitation-helper.mjs# Elicitation 交互授权核验与闭环辅助
-│   └── bridges/                  # 各 Unit 的工程桥梁 (22 项工具)
+│   └── bridges/                  # 各 Unit 的工程桥梁 (25 项工具)
 │       ├── task-bridge.mjs       # Baton 工单生命周期 ↔ MCP Tools & Tasks 映射
 │       ├── skills-bridge.mjs     # units/skills ↔ Skills over MCP 动态下发
 │       ├── gate-bridge.mjs       # Elicitation 交互门禁 (accept / reject / cancel / orphan clean)
 │       ├── evidence-bridge.mjs   # E1 客观证据直传与局部切片检索
-│       └── backlog-bridge.mjs    # docs/backlogs/ 待办捕获与交互式批量拍板
+│       ├── backlog-bridge.mjs    # docs/backlogs/ 待办捕获、就绪队列与交互式批量拍板
+│       ├── session-brief-bridge.mjs # ADR-0022 跨窗口只读投影（cwd + lane 必填）
+│       └── adr-bridge.mjs        # 按改动文件召回相关 ADR 不变量
 └── tests/
     └── mcp-server.test.mjs       # 隔离沙箱集成测试套件
 ```
 
 ---
 
-## 4. MCP 工具清单与使用要点（22 项工具 · 5 大 Bridge）
+## 4. MCP 工具清单与使用要点（25 项工具 · 7 大 Bridge）
 
 > 全局单实例挂载（不传固定 `--cwd`）时，建议**所有涉及仓库与会话的工具**均显式传入 `cwd`（目标仓绝对路径）和 `session_id`（当前对话 ID）。
 
@@ -129,8 +131,10 @@ units/mcp-server/
 | **Evidence** | `evidence_attach` | 将长日志/SAST 报告直传落盘 `.handoffs/evidence/` 并返回轻量哈希 | `title`, `content`, `ticket_id`, `format` |
 | **Evidence** | `evidence_query` | 按关键词或行号切片读取已挂载证据（防上下文膨胀） | `path`, `keyword`, `start_line`, `max_lines`（只读） |
 | **Backlog** | `backlog_list` | 列出 `docs/backlogs/` 活决策与待办条目 | `filter_status`（只读） |
+| **Backlog** | `backlog_ready` | 原子就绪队列：无未完成前置依赖的可开工项（复用 backlog CLI 依赖解析） | `cwd`（只读） |
+| **Session** | `reasonweave_session_brief` | 跨窗口冷启动只读投影：backlog ready + lane 内工单 + Git 增量；失败显式 `BLOCKED` | `cwd`, `lane` 必填；`session_id`, `all_lanes`, `limit` 可选（只读） |
 | **Backlog** | `backlog_triage` | 带 Elicitation 确认的批量拍板（采纳/延后/废弃/转工单） | `backlog_id`, `decision`, `confirmed`, `elicitation_id`, `notes` |
 | **Skills** | `reasonweave_skills_list` | 列出 4 项微观工程原子技能摘要 | 无（只读） |
 | **Skills** | `reasonweave_skills_get` | 按需动态拉取指定原子技能完整 Playbook | `name`（只读） |
 
-> **升级提示**：升级 `reasonweave` 后，请重启 / Refresh 宿主客户端内的 MCP 服务进程，使客户端重新拉取最新 22 项工具的 Schema。
+> **升级提示**：升级 `reasonweave` 后，请重启 / Refresh 宿主客户端内的 MCP 服务进程，使客户端重新拉取最新 25 项工具的 Schema。

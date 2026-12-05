@@ -1,8 +1,12 @@
 // backlog-bridge.mjs — units/backlog 待办捕获与交互式批量拍板桥接 (ADR-0021)
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { resolveBridgeCwd, TOOL_ANNOTATIONS } from '../core/bridge-utils.mjs';
 import { verifyOrRequestElicitation } from '../core/elicitation-helper.mjs';
+
+const BACKLOG_CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../backlog/backlog-cli.mjs');
 
 const CWD_PROP = {
   type: 'string',
@@ -102,6 +106,55 @@ export function registerBacklogBridge(server, bridgeOptions = {}) {
         ],
         isError: false,
       };
+    },
+    { annotations: TOOL_ANNOTATIONS.READ_ONLY }
+  );
+
+  // 1b. backlog_ready: 原子就绪队列（复用 backlog CLI 依赖解析，ADR-0022 P1）
+  server.registerTool(
+    'backlog_ready',
+    '列出 docs/backlogs/ 中无未完成前置依赖的可开工条目（只读，复用 backlog CLI 依赖图）',
+    {
+      type: 'object',
+      properties: { cwd: CWD_PROP },
+    },
+    async (args) => {
+      const cwd = resolveBridgeCwd(args, bridgeOptions);
+      try {
+        const raw = execFileSync(
+          process.execPath,
+          [BACKLOG_CLI, 'ready', '--dir', cwd, '--json'],
+          { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
+        );
+        const parsed = JSON.parse(raw);
+        return {
+          content: [{
+            type: 'text',
+            text: JSON.stringify({
+              source: 'backlog',
+              status: parsed.ready_count > 0 ? 'READY' : 'EMPTY',
+              ...parsed,
+            }, null, 2),
+          }],
+          isError: false,
+        };
+      } catch (err) {
+        return {
+          content: [{
+            type: 'text',
+            text: JSON.stringify({
+              source: 'backlog',
+              status: 'BLOCKED',
+              ready_count: 0,
+              blocked_count: 0,
+              ready: [],
+              blocked: [],
+              warnings: [`backlog CLI 调用失败: ${err.message}`],
+            }, null, 2),
+          }],
+          isError: true,
+        };
+      }
     },
     { annotations: TOOL_ANNOTATIONS.READ_ONLY }
   );

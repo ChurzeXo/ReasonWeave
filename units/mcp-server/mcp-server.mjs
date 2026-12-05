@@ -10,6 +10,7 @@ import { registerSkillsBridge } from './src/bridges/skills-bridge.mjs';
 import { registerGateBridge } from './src/bridges/gate-bridge.mjs';
 import { registerEvidenceBridge } from './src/bridges/evidence-bridge.mjs';
 import { registerBacklogBridge } from './src/bridges/backlog-bridge.mjs';
+import { registerSessionBriefBridge } from './src/bridges/session-brief-bridge.mjs';
 import { registerAdrBridge } from './src/bridges/adr-bridge.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -40,8 +41,11 @@ export function createReasonWeaveMcpServer(options = {}) {
   // 挂载 Evidence Bridge (客观证据大文件直传与切片提取)
   registerEvidenceBridge(server, options);
 
-  // 挂载 Backlog Bridge (待办捕获与交互式批量拍板)
+  // 挂载 Backlog Bridge (待办捕获与交互式批量拍板 + 原子就绪队列)
   registerBacklogBridge(server, options);
+
+  // 挂载 Session Brief Bridge (ADR-0022 跨窗口只读投影，cwd + lane 必填)
+  registerSessionBriefBridge(server, options);
 
   // 挂载 ADR Bridge (按改动文件召回 Frozen ADR 与不变量摘要)
   registerAdrBridge(server, options);
