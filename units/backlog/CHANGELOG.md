@@ -4,6 +4,10 @@
 
 - **依赖就绪队列与一键关单 (`backlog-cli.mjs`)**：新增 `lab backlog ready [--dir <repo>] [--json]`，解析 `docs/backlogs/[0-9]*.md` 中的 `dep_on` 与 `status`，仅输出未关闭且无未完成前置依赖的可开工列表；新增 `lab backlog close <id>` 支持一键将条目状态更新为 `closed`。
 
+## [Unreleased] - 2026-12-05
+
+- **关闭契约收敛（ADR-0022 P0）**：统一为「保留文件 + terminal `status`」，`cancelled` 等终态纳入统一判定；`list` / `status` 默认只统计活跃条目，`list --all` 查看归档，JSON 新增 `active_count` / `closed_count` / `total_count`；README §3/§6、AGENTS、模板与接入提示词同步，纯输出变更，调用方需按发布说明迁移。
+
 ## [Unreleased] - 2026-12-02
 
 - **跨平台公开 CLI (`backlog-cli.mjs`)**：新增 `lab backlog <list|status|show|add>` 纯 Node.js CLI（支持 `--json`、`--dir`、CRLF frontmatter 解析与 Windows 安全文件名 slug），新增 `tests/backlog-cli.test.mjs` 回归测试。

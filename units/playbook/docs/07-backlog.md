@@ -1,7 +1,7 @@
 # 07 — Backlog 捕获（接线规约）
 
 > **规范真相源已独立**：待办捕获的通用规范（捕获契约 / 记录规则 / 存储格式 / 依赖方铁律 / 回顾节奏）见 [`$(lab path backlog)/README.md`](../../backlog/README.md)。
-> **实现与 CLI**：跨平台 CLI `lab backlog <list|status|show|add>`（位于 `$(lab path backlog)/backlog-cli.mjs`）及 MCP 工具 `backlog_list` / `backlog_triage`。
+> **实现与 CLI**：跨平台 CLI `lab backlog <list|ready|status|show|add|close>`（`list --all` 可看终态归档；位于 `$(lab path backlog)/backlog-cli.mjs`）及 MCP 工具 `backlog_list` / `backlog_triage`。
 > 本手册**只保留 AEF 特有的「接线」**——即 backlog 与 CR / handoff / ADR / spec-kit 的路由边界。
 
 ## AEF 接线规则（铁律）

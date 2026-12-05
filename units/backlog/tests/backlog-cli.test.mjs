@@ -154,4 +154,46 @@ describe('units/backlog: backlog-cli.mjs cross-platform CLI', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('keeps closed entries on disk and separates active/closed in list and status', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'backlog-contract-test-'));
+    try {
+      execFileSync(process.execPath, [BACKLOG_CLI, 'add', 'Active one', '--dir', tmpDir, '--json'], { encoding: 'utf8' });
+      execFileSync(process.execPath, [BACKLOG_CLI, 'add', 'Will close', '--dir', tmpDir, '--json'], { encoding: 'utf8' });
+      fs.writeFileSync(
+        path.join(tmpDir, 'docs', 'backlogs', '3-cancelled.md'),
+        [
+          '---', 'id: 3', 'title: Cancelled item', 'type: keep', 'priority: low',
+          'status: cancelled', 'owner: 待拍板', 'dep_on: none', 'created: 2026-12-05',
+          'updated: 2026-12-05', '---', '', '- Cancelled before start',
+        ].join('\n')
+      );
+      execFileSync(process.execPath, [BACKLOG_CLI, 'close', '2', '--dir', tmpDir, '--json'], { encoding: 'utf8' });
+
+      const list = JSON.parse(execFileSync(
+        process.execPath, [BACKLOG_CLI, 'list', '--dir', tmpDir, '--json'], { encoding: 'utf8' }
+      ));
+      assert.equal(list.count, 1);
+      assert.equal(list.active_count, 1);
+      assert.equal(list.closed_count, 2);
+      assert.equal(list.entries[0].id, 1);
+
+      const all = JSON.parse(execFileSync(
+        process.execPath, [BACKLOG_CLI, 'list', '--all', '--dir', tmpDir, '--json'], { encoding: 'utf8' }
+      ));
+      assert.equal(all.count, 3);
+      assert.equal(all.closed_count, 2);
+      assert.ok(all.entries.some(e => e.status === 'cancelled'));
+
+      const status = JSON.parse(execFileSync(
+        process.execPath, [BACKLOG_CLI, 'status', '--dir', tmpDir, '--json'], { encoding: 'utf8' }
+      ));
+      assert.equal(status.open_count, 1);
+      assert.equal(status.closed_count, 2);
+      assert.equal(status.total_count, 3);
+      assert.ok(fs.existsSync(path.join(tmpDir, 'docs', 'backlogs', '2-will-close.md')));
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

@@ -94,5 +94,5 @@ flowchart TD
 ## 6. 生命周期与反膨胀守卫 (Lifecycle Clamping)
 
 1. **一任务一文件**：`docs/backlogs/<id>-<slug>.md`，纳入 git 跟踪；
-2. **关闭即删文件**：任务完成并通过验收后，**直接删除该 markdown 文件**（真实历史永久保存在 Git log 与交付回执中）。确保待办目录永远只保留活跃且最重要的活工作，坚决消灭“僵尸需求堆积”；
+2. **关闭保留文件 + terminal status**：任务完成并通过验收后，用 `lab backlog close <id>` 将 `status` 改为终态（`closed` / `cancelled` 等），**保留文件**（历史在 Git log 与交付回执中）。`list` / `status` 默认只呈现活跃工作，终态通过 `list --all` 查看；不得物理删除，否则依赖图会把「已满足」误判为 `missing`（ADR-0022）；
 3. **滞留报警**：CLI 工具（如 `baton check`）会自动巡检超过 7 天未流转推进的待办条目并提示预警，倒逼架构持续消化债务。

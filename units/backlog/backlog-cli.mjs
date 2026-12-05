@@ -15,9 +15,9 @@ function showHelp() {
 lab-backlog CLI — 待办捕获与活决策管理 (units/backlog v${BACKLOG_VERSION})
 
 用法:
-  lab backlog list [--dir <repo>] [--json]        列出 docs/backlogs/ 中的活条目
+  lab backlog list [--dir <repo>] [--json] [--all] 列出活跃条目（--all 含已关闭）
   lab backlog ready [--dir <repo>] [--json]       只输出未关闭且无未完成前置依赖的可开工列表
-  lab backlog status [--dir <repo>] [--json]      输出待办统计与汇报摘要
+  lab backlog status [--dir <repo>] [--json]      输出 open/closed 统计与汇报摘要
   lab backlog show <id> [--dir <repo>]            查看指定条目正文
   lab backlog close <id> [--dir <repo>] [--json]  将指定条目状态标记为 closed
   lab backlog add "<title>" [选项]                新增一条 backlog 文件
@@ -29,6 +29,7 @@ add 选项:
   --dep-on <target|none>         依赖方 (默认: none)
   --body "<line1|line2|line3>"   正文要点（可用 | 分隔多行）
   --dir <repo>                   目标仓库根目录 (默认: 当前目录)
+  --all                          仅 list 有效：包含已关闭（归档）条目
   --json                         以 JSON 格式输出
   -v, --version                  显示版本号
   -h, --help                     显示帮助信息
@@ -102,7 +103,7 @@ function parseEntry(filePath) {
 
 const CLOSED_STATUSES = new Set([
   'closed', 'done', 'resolved', 'completed', 'wontfix', 'archived',
-  '已关闭', '已完成', '已废弃',
+  'cancelled', 'canceled', '已关闭', '已完成', '已废弃', '已取消', '已归档',
 ]);
 
 function isClosedStatus(status) {
@@ -184,17 +185,30 @@ function main() {
 
   if (cmd === 'list') {
     const { exists, entries } = readEntries(repoDir);
+    const showAll = args.includes('--all');
+    const closed = entries.filter(e => isClosedStatus(e.status));
+    const active = entries.filter(e => !isClosedStatus(e.status));
+    const shown = showAll ? entries : active;
     if (isJson) {
-      console.log(JSON.stringify({ version: BACKLOG_VERSION, exists, count: entries.length, entries }, null, 2));
+      console.log(JSON.stringify({
+        version: BACKLOG_VERSION,
+        exists,
+        count: shown.length,
+        active_count: active.length,
+        closed_count: closed.length,
+        show_all: showAll,
+        entries: shown,
+      }, null, 2));
       return;
     }
-    if (!exists || entries.length === 0) {
-      console.log('📭 docs/backlogs/ 暂无待办条目。');
+    if (!exists || shown.length === 0) {
+      console.log(showAll ? '📭 docs/backlogs/ 暂无条目。' : '📭 docs/backlogs/ 暂无活跃待办条目。');
       return;
     }
-    console.log(`\n📋 Backlog 列表 (${entries.length} 项):`);
-    for (const e of entries) {
-      console.log(`  [${e.id}] (${e.type}/${e.priority}) ${e.title} — owner: ${e.owner} (${e.file})`);
+    console.log(`\n📋 Backlog 列表 (${shown.length} 项，活跃 ${active.length} / 已关闭 ${closed.length}):`);
+    for (const e of shown) {
+      const suffix = isClosedStatus(e.status) ? ` [${e.status}]` : '';
+      console.log(`  [${e.id}] (${e.type}/${e.priority}) ${e.title} — owner: ${e.owner} (${e.file})${suffix}`);
     }
     console.log();
     return;
@@ -291,25 +305,29 @@ function main() {
 
   if (cmd === 'status') {
     const { exists, entries } = readEntries(repoDir);
+    const active = entries.filter(e => !isClosedStatus(e.status));
+    const closed = entries.filter(e => isClosedStatus(e.status));
     const byType = { keep: 0, decide: 0, future: 0 };
-    for (const e of entries) {
+    for (const e of active) {
       if (e.type in byType) byType[e.type]++;
     }
     if (isJson) {
       console.log(JSON.stringify({
         version: BACKLOG_VERSION,
         exists,
-        open_count: entries.length,
+        open_count: active.length,
+        closed_count: closed.length,
+        total_count: entries.length,
         by_type: byType,
-        titles: entries.map(e => e.title),
+        titles: active.map(e => e.title),
       }, null, 2));
       return;
     }
-    if (!exists || entries.length === 0) {
+    if (!exists || active.length === 0) {
       console.log('backlog +0（暂无待拍板条目）');
       return;
     }
-    console.log(`backlog +${entries.length}（待你拍板：${entries.map(e => e.title).join('；')}）`);
+    console.log(`backlog +${active.length}（待你拍板：${active.map(e => e.title).join('；')}）`);
     return;
   }
 

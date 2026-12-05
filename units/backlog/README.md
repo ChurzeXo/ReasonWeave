@@ -1,7 +1,7 @@
 # Backlog — 待办捕获（独立可复用模块）
 
 > 本目录是「待办捕获（backlog）」制度的**单一事实源**，独立于任何具体项目 / playbook。
-> **实现入口**：跨平台 CLI `lab backlog <list|status|show|add>`（位于 `$(lab path backlog)/backlog-cli.mjs`）及 MCP 工具 `backlog_list` / `backlog_triage`；本地全局 skill 如有安装亦须与本 README 对齐，冲突时**以本 README 为准**。
+> **实现入口**：跨平台 CLI `lab backlog <list|ready|status|show|add|close>`（位于 `$(lab path backlog)/backlog-cli.mjs`，`list` 支持 `--all`）及 MCP 工具 `backlog_list` / `backlog_triage`；本地全局 skill 如有安装亦须与本 README 对齐，冲突时**以本 README 为准**。
 
 ## 0. 这是什么 / 为什么独立
 
@@ -50,8 +50,8 @@ backlog +1（待你拍板：#4 Poetry optional-deps 是否纳入 --strict）
 ## 3. 存储格式
 
 - 位置：`docs/backlogs/<id>-<slug>.md`，**一任务一文件**，入库 git（禁 `.gitignore`）。
-- **关闭即删文件**（git 留史），backlog 只含活工作。
-- **id**：仓库内递增数字。取号前先 `ls docs/backlogs/`——**已关闭但未删的条目仍占用 id**，撞号会造成二义；先删已关闭条目再取号，不留两个同名 id。
+- **关闭保留文件 + terminal `status`**（不物理删除；git 留史）。依赖解析需区分「已满足」与「缺失依赖」，删文件会让下游永久阻塞（ADR-0022）。
+- **id**：仓库内递增数字，**不复用**。取号前先 `ls docs/backlogs/`，已关闭条目仍占用 id；`lab backlog list` 默认只列活跃条目，`--all` 查看归档。
 
 frontmatter：
 
@@ -61,7 +61,7 @@ id: 3
 title: 截流告警加跨平台去重
 type: future   # keep(有意保留) | decide(待拍板) | future(未来功能)
 priority: medium   # low | medium | high
-status: open   # open；done/cancelled 即删文件
+status: open   # open | closed/cancelled 等终态（保留文件；终态统一判定见 ADR-0022）
 owner: 待拍板   # 人类/等待方；留「待拍板」=等你
 dep_on: none   # 依赖方；值域由项目铁律声明（docs/backlogs/IRONRULES.md），无依赖填 none
 handoff_ref: ''   # 已建交接 ID；无则空
@@ -103,12 +103,12 @@ updated: 2026-08-31
 ## 5. 回顾节奏
 
 - **任务收尾**：汇报末尾一行 `backlog +N（待你拍板：<标题列表>）`。
-- **批量拍板**：用户说「清一下 backlog」→ 列全部 open（按 priority）+ owner；用户给结论 `do / defer / cancel(删) / 转 handoff`。
+- **批量拍板**：用户说「清一下 backlog」→ 列全部活跃条目（按 priority）+ owner；用户给结论 `do / defer / cancel（status: cancelled，保留文件）/ 转 handoff`。
 - **跨 session**：不硬性清零；open 数量增长触发抽查。
 
 ## 6. 实现与跨平台调用（macOS / Linux / Windows）
 
-- **公开 CLI**：`lab backlog <add|list|show|status>`（物理文件 `$(lab path backlog)/backlog-cli.mjs`，纯 Node.js 原生实现，macOS / Linux / Windows 通用）。
+- **公开 CLI**：`lab backlog <add|list|ready|status|show|close>`（物理文件 `$(lab path backlog)/backlog-cli.mjs`，纯 Node.js 原生实现，macOS / Linux / Windows 通用）。`list` / `status` 默认只统计活跃条目，`list --all` 查看含终态的归档；`ready` 输出无未完成依赖的可开工项。
   - macOS / Linux / Git Bash：`node "$(lab path backlog)/backlog-cli.mjs" list`
   - Windows PowerShell：`node "$((lab path backlog))\backlog-cli.mjs" list`
 - **MCP 工具**：若已挂载 `reasonweave` MCP，可直接调用 `backlog_list` 与 `backlog_triage`（支持 Elicitation 拍板确认）。
