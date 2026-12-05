@@ -4,6 +4,7 @@
 - **跨平台 OpenGrep 安装器与 SHA-256 验签 (`opengrep-installer.mjs` + `opengrep-manifest.json`)**：支持 `darwin-arm64`、`darwin-x64`、`linux-x64`、`linux-arm64`、`win32-x64`（含 ARM64 模拟提示）平台资产解析、版本锁定（默认 `v1.30.2`）、`--offline-dir` 离线安装、`--sha256` / `--require-checksum` Fail-Closed 校验与 `--dry-run` 预览。
 - **结构化引擎自检 (`lab review-gate doctor [--json]`)**：支持 Mac/Linux 与 Windows `.exe`/`.cmd` (`%LOCALAPPDATA%\ReasonWeave\bin`) 探测，打印真实 `engine` / `version` / `fallback`。
 - **路径动态化**：清理 `README.md` 与 `templates/scan.sh` 中的 `~/Documents/lab/...` 硬编码与 macOS 单平台 `latest` curl 示例。
+- **强制 pre-commit 门禁与基线落地（`lab` 仓实例化）**：新增 `.githooks/pre-commit` 分发器（源 `units/preflight/templates/pre-commit`）+ `.githooks/pre-commit.d/10-review-gate` 子检查 + `.semgrepignore`；`scan.sh` 扩展名覆盖补 `mjs`（`SCAN_EXTS`）、规则集改 `p/default p/typescript`；新增 `units/review-gate/baseline/baseline.json` 35 条基线。`git config core.hooksPath .githooks` 挂载，故意违规提交 Exit 1 无新 commit、正常态 Exit 0。
 
 ## v2.0.0 (2026-12-01)
 - **全仓 Lockstep 版本收口**：`clean-runner.mjs` 通过 `bin/version.mjs` 统一读取根目录 `package.json`（`v2.0.0`），`VERSION.md` 同步对齐 `v2.0.0`。
