@@ -2,14 +2,19 @@
 
 All notable changes to this unit will be documented in this file.
 
-## [2.5.0] - 2026-12-05
+## [2.5.1] - 2026-12-06
 
-### Added (ADR-0023 · Proposed)
+### Added (ADR-0023)
 - 新增 `baton_progress` MCP 写工具，透传 Baton 的仓内 append-only 进度更新，沿用 `cwd` / `session_id` 身份门禁；不写 MCP Tasks 镜像或第二状态库。
 - `reasonweave_session_brief` schema `v2` → `v3`：开放工单增加最新结构化 progress 摘要（状态、摘要、下一步、证据路径、否决方案）；仍只读投影，不改变 ticket SSOT。
 - `reasonweave_session_brief/v3` 将 `delivered` 纳入活动工单投影，使新窗口能识别尚待发起方独立验收的交付；`closed` 终态仍排除。
 - 为 MCP `2026-07-28` 无握手客户端实现 `server/discover` 与 SEP-2640 Skills 扩展发现/读取：现代请求按自身 `_meta` 无状态处理，并响应扩展能力、`skills/list`、`skills/get`、`resources/list`、`resources/read` 和 URI 化带摘要/字节数的完整资源清单；旧版 `initialize` 仍最高协商到 `2025-11-25`，原兼容工具不变。定向协议测试验证服务端能力，不代表任何特定宿主已加载该 Skill。
 - 工具数 25 → 26；Skills 列表描述不再硬编码旧技能数。
+
+### Changed (ADR-0024)
+- MCP Skills Bridge 契约测试要求发现目录中的 `rw-audit` 与 `rw-audit-matrix`；生产桥继续通过 Skills catalog 动态发现技能，无新增专用路由或状态。
+
+## [2.5.0] - 2026-12-05
 
 ### Fixed (session_id 契约与宿主身份映射)
 - 修复 Codex 未注入 `BATON_SESSION_ID` 时调用 `baton_status` 等工具报 `InvalidParams: session_id is required ... The host did not inject BATON_SESSION_ID` 的问题：原 `assertSessionId` 只识别 `BATON_SESSION_ID`，未归一化 Codex 注入的 `CODEX_THREAD_ID` / `CODEX_SESSION_ID`（以及 WorkBuddy/Claude/Cursor 等宿主别名）。

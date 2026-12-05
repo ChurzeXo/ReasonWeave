@@ -438,6 +438,8 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
     assert.ok(names.includes('test-driven-development'));
     assert.ok(names.includes('systematic-debugging'));
     assert.ok(names.includes('rw-start'), 'MCP Skills Bridge 应公开窗口入口技能');
+    assert.ok(names.includes('rw-audit'), 'MCP Skills Bridge 应公开单份审计入口技能');
+    assert.ok(names.includes('rw-audit-matrix'), 'MCP Skills Bridge 应公开多维审计入口技能');
 
     // 2. skills/get
     const getResp = await server.handleMessage({
