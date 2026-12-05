@@ -34,4 +34,3 @@ MCP 服务通过现代协议 `server/discover` 公布 Skills 扩展（MCP `2026-
 4. 受保护操作、人类签核或外部设备步骤未获授权时，完成不依赖它们的工作后再清楚地等待，不用代理测试冒充真实结果。
 
 完整执行清单见 [goal-driven-execution skill](../../skills/catalog/goal-driven-execution/SKILL.md)；窗口交接继续遵循 [session-window-sop](../../skills/catalog/session-window-sop/SKILL.md)。
-
