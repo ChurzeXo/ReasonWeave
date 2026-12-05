@@ -26,6 +26,7 @@
 | **`test-driven-development`** | `NO PRODUCTION CODE WITHOUT A FAILING TEST FIRST` | 严禁先写实现再补虚假单测；强制先红后绿，写最小可过代码 |
 | **`verification-before-completion`** | `NO COMPLETION CLAIMS WITHOUT FRESH VERIFICATION EVIDENCE` | 严禁使用“应该修好了”臆测；必须当场运行完整测试命令核验 Exit 0 |
 | **`brainstorming`** | `EXPLORE INTENT BEFORE BUILDING` | 遇到非简单单行改动，必须先收敛需求，列出方案权衡并形成简明 Design Doc |
+| **`session-window-sop`** | `NO WINDOW WITHOUT A DECLARED SINGLE BOUNDARY AND A VERIFIED ANCHOR` | 开窗先取只读投影并声明唯一边界；关窗前门禁 + 原子提交 + `baton anchor` 落印（ADR-0022） |
 
 ---
 
