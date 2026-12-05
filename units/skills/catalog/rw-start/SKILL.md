@@ -66,4 +66,3 @@ After each meaningful step, compare evidence with every acceptance criterion. Co
 | “Create ADR, Backlog, and goal with the same text.” | Give each record one purpose and link them. |
 | “The checklist is checked, so it is done.” | Verify the underlying evidence and project acceptance rules. |
 | “The next window can infer the constraints.” | Persist constraints, evidence, rejected options, and the next action in the project source. |
-

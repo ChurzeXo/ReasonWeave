@@ -50,4 +50,3 @@ For Baton, record `in_progress` while work advances and `blocked` only when prog
 | “The next window can infer what I meant.” | Persist the goal, constraints, failed paths, evidence, and next action in the project SSOT. |
 | “The tool accepted the receipt, so the real system passed.” | State only what the evidence physically demonstrates. |
 | “I can make progress by touching the protected system.” | Stop before the action and request the required human operation or authorization. |
-
