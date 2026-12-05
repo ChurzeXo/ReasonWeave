@@ -1,9 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { createReasonWeaveMcpServer, getVersion } from '../mcp-server.mjs';
 import {
@@ -140,12 +141,14 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
     const out = execFileSync(process.execPath, [CLI_PATH, 'inspect'], { encoding: 'utf8' });
     assert.match(out, /baton_status/);
     assert.match(out, /baton_forward/);
+    assert.match(out, /baton_progress/);
     assert.match(out, /baton_lane/);
     assert.match(out, /reasonweave_skills_list/);
     assert.match(out, /gate_baton_accept/);
     assert.match(out, /evidence_attach/);
     assert.match(out, /backlog_list/);
     assert.match(out, /test-driven-development/);
+    assert.match(out, /goal-driven-execution/);
   });
 
   it('MCP 协议内核: 支持标准 initialize 握手与全部能力声明', async () => {
@@ -434,6 +437,7 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
     const names = listResp.result.skills.map((s) => s.name);
     assert.ok(names.includes('test-driven-development'));
     assert.ok(names.includes('systematic-debugging'));
+    assert.ok(names.includes('rw-start'), 'MCP Skills Bridge 应公开窗口入口技能');
 
     // 2. skills/get
     const getResp = await server.handleMessage({
@@ -444,6 +448,124 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
     });
     assert.equal(getResp.id, 11);
     assert.match(getResp.result.skill.content, /NO PRODUCTION CODE WITHOUT A FAILING TEST FIRST/);
+
+    const startResp = await server.handleMessage({
+      jsonrpc: '2.0',
+      id: 12,
+      method: 'skills/get',
+      params: { name: 'rw-start' },
+    });
+    assert.equal(startResp.id, 12);
+    assert.match(startResp.result.skill.content, /READ THE PROJECT STATE, DECLARE ONE GOAL/);
+  });
+
+  it('官方 MCP Skills 扩展：能力声明、完整清单、skills/get 与 resources/read 可校验 rw-start', async () => {
+    const server = createReasonWeaveMcpServer();
+    const requestMeta = { _meta: {
+      'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+      'io.modelcontextprotocol/clientInfo': { name: 'extension-host', version: '1.0' },
+      'io.modelcontextprotocol/clientCapabilities': {},
+    } };
+    const discover = await server.handleMessage({
+      jsonrpc: '2.0',
+      id: 20,
+      method: 'server/discover',
+      params: requestMeta,
+    });
+    assert.equal(discover.result.resultType, 'complete');
+    assert.deepEqual(discover.result.supportedVersions, ['2026-07-28']);
+    assert.deepEqual(discover.result.capabilities.resources, {});
+    assert.deepEqual(discover.result.capabilities.extensions['io.modelcontextprotocol/skills'], {});
+    assert.deepEqual(discover.result._meta['io.modelcontextprotocol/serverInfo'], {
+      name: 'reasonweave-mcp-server', version: getVersion(),
+    });
+
+    const initializeModern = await server.handleMessage({
+      jsonrpc: '2.0', id: 27, method: 'initialize',
+      params: { protocolVersion: '2026-07-28', capabilities: {}, clientInfo: { name: 'legacy-host', version: '1.0' } },
+    });
+    assert.equal(initializeModern.result.protocolVersion, '2025-11-25', 'modern clients must use server/discover, not initialize');
+    assert.ok(initializeModern.result.capabilities.tasks, 'initialize fallback preserves the legacy Task capability');
+
+    const tools = await server.handleMessage({ jsonrpc: '2.0', id: 24, method: 'tools/list', params: requestMeta });
+    assert.equal(tools.result.resultType, 'complete');
+    assert.equal(tools.result.ttlMs, 0);
+    assert.equal(tools.result.cacheScope, 'private');
+
+    const listed = await server.handleMessage({ jsonrpc: '2.0', id: 21, method: 'skills/list', params: requestMeta });
+    assert.equal(listed.result.resultType, 'complete');
+    assert.equal(listed.result.cacheScope, 'private');
+    const entry = listed.result.skills.find((skill) => skill.frontmatter?.name === 'rw-start');
+    assert.ok(entry, 'official skills/list must expose rw-start frontmatter');
+    assert.equal(entry.uri, 'skill://rw-start/SKILL.md');
+    const resourceList = await server.handleMessage({ jsonrpc: '2.0', id: 25, method: 'resources/list', params: requestMeta });
+    const skillResource = resourceList.result.resources.find((resource) => resource.uri === entry.uri);
+    assert.equal(skillResource.name, 'rw-start');
+    assert.equal(skillResource.description, entry.frontmatter.description);
+    assert.equal(skillResource.mimeType, 'text/markdown');
+    assert.equal(resourceList.result.resultType, 'complete');
+    const missingMeta = await server.handleMessage({
+      jsonrpc: '2.0', id: 26, method: 'skills/list',
+      params: { _meta: { 'io.modelcontextprotocol/protocolVersion': '2026-07-28' } },
+    });
+    assert.equal(missingMeta.error.code, -32602, '2026 requests without required extension metadata must fail closed');
+    const manifest = entry.resources.find((resource) => resource.uri === entry.uri);
+    assert.ok(manifest, 'the complete manifest must include SKILL.md');
+    const skillPath = path.join(REPO_ROOT_FOR_TEST, 'units/skills/catalog/rw-start/SKILL.md');
+    const skillBytes = fs.readFileSync(skillPath);
+    assert.equal(manifest.size, skillBytes.length);
+    assert.equal(manifest.digest, `sha256:${createHash('sha256').update(skillBytes).digest('hex')}`);
+
+    const fetched = await server.handleMessage({
+      jsonrpc: '2.0', id: 22, method: 'resources/read',
+      params: { ...requestMeta, uri: entry.uri },
+    });
+    assert.equal(fetched.result.contents[0].uri, entry.uri);
+    assert.equal(fetched.result.contents[0].text, skillBytes.toString('utf8'));
+
+    const byUri = await server.handleMessage({
+      jsonrpc: '2.0', id: 23, method: 'skills/get',
+      params: { ...requestMeta, uri: entry.uri },
+    });
+    assert.deepEqual(byUri.result.skill, entry);
+    assert.equal(byUri.result.resultType, 'complete');
+  });
+
+  it('官方 MCP Skills 扩展：不支持的 YAML block/flow/typed scalar 必须 fail-closed', () => {
+    const sandbox = createSandbox();
+    const previousCatalog = process.env.REASONWEAVE_SKILLS_DIR;
+    const unsupported = [
+      ['block', 'description: |'],
+      ['block-indent-chomp', 'description: |2-'],
+      ['block-chomp-indent', 'description: >+2'],
+      ['flow', 'description: [not-a-scalar]'],
+      ['typed', 'description: true'],
+      ['hex', 'description: 0x10'],
+      ['octal', 'description: 0o10'],
+      ['binary', 'description: 0b11'],
+      ['numeric-separator', 'description: 1_000'],
+    ];
+    try {
+      for (const [name, field] of unsupported) {
+        const catalog = path.join(sandbox.dir, `catalog-${name}`);
+        const skillDir = path.join(catalog, `bad-${name}`);
+        fs.mkdirSync(skillDir, { recursive: true });
+        fs.writeFileSync(
+          path.join(skillDir, 'SKILL.md'),
+          ['---', `name: bad-${name}`, field, '---', '', '# Invalid YAML value'].join('\n')
+        );
+        process.env.REASONWEAVE_SKILLS_DIR = catalog;
+        assert.throws(
+          () => createReasonWeaveMcpServer({ cwd: sandbox.dir }),
+          /Unsupported MCP Skill frontmatter scalar syntax/,
+          `${field} must not be published as a plain string`
+        );
+      }
+    } finally {
+      if (previousCatalog === undefined) delete process.env.REASONWEAVE_SKILLS_DIR;
+      else process.env.REASONWEAVE_SKILLS_DIR = previousCatalog;
+      sandbox.cleanup();
+    }
   });
 
   it('Gate Bridge: gate_baton_accept 未确认时返回 ELICITATION_REQUIRED 拦截卡片', async () => {
@@ -692,7 +814,7 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
     }
   });
 
-  it('Stdio E2E: 真实子进程通过 rw-mcp start 完成 JSON-RPC 握手与工具查询', async () => {
+  it('Stdio E2E: 真实子进程通过 rw-mcp start 支持旧握手与 MCP 2026 server/discover', async () => {
     const child = spawn(process.execPath, [CLI_PATH, 'start'], {
       stdio: ['pipe', 'pipe', 'pipe'],
     });
@@ -709,7 +831,7 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
           buffer = buffer.slice(idx + 1);
           if (line) {
             lines.push(JSON.parse(line));
-            if (lines.length >= 2) {
+            if (lines.length >= 4) {
               clearTimeout(timer);
               resolve();
             }
@@ -732,12 +854,22 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
         }) + '\n'
       );
       child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }) + '\n');
+      const modernParams = { _meta: {
+        'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+        'io.modelcontextprotocol/clientInfo': { name: 'modern-e2e', version: '1.0' },
+        'io.modelcontextprotocol/clientCapabilities': {},
+      } };
+      child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'server/discover', params: modernParams }) + '\n');
+      child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 4, method: 'skills/list', params: modernParams }) + '\n');
 
       await waitForResponses;
       assert.equal(lines[0].id, 1);
       assert.equal(lines[0].result.serverInfo.name, 'reasonweave-mcp-server');
       assert.equal(lines[1].id, 2);
-      assert.equal(lines[1].result.tools.length, 25);
+      assert.equal(lines[1].result.tools.length, 26);
+      assert.equal(lines[2].result.supportedVersions[0], '2026-07-28');
+      assert.equal(lines[2].result.capabilities.extensions['io.modelcontextprotocol/skills'] !== undefined, true);
+      assert.ok(lines[3].result.skills.some((skill) => skill.frontmatter?.name === 'rw-start'));
     } finally {
       child.stdin.end();
       child.kill();
@@ -930,11 +1062,11 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
     }
   });
 
-  it('Test 17: tools/list 为全部 25 个工具暴露准确的 MCP ToolAnnotations (readOnlyHint/destructiveHint)', async () => {
+  it('Test 17: tools/list 为全部 26 个工具暴露准确的 MCP ToolAnnotations (readOnlyHint/destructiveHint)', async () => {
     const server = createReasonWeaveMcpServer({ version: '0.2.4' });
     const listResp = await server.handleMessage({ jsonrpc: '2.0', id: 201, method: 'tools/list' });
     const tools = listResp.result.tools;
-    assert.equal(tools.length, 25);
+    assert.equal(tools.length, 26);
 
     const byName = new Map(tools.map((t) => [t.name, t]));
     const expectedReadOnly = [
@@ -963,6 +1095,10 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
     assert.equal(byName.get('gate_orphan_clean')?.annotations?.destructiveHint, true);
     assert.equal(byName.get('baton_new')?.annotations?.readOnlyHint, false);
     assert.equal(byName.get('baton_new')?.annotations?.destructiveHint, false);
+    assert.equal(byName.get('baton_progress')?.annotations?.readOnlyHint, false);
+    assert.equal(byName.get('baton_progress')?.annotations?.destructiveHint, false);
+    assert.deepEqual(byName.get('baton_progress')?.inputSchema?.required,
+      ['ticket_id', 'as', 'state', 'summary']);
     assert.equal(byName.get('baton_cancel')?.annotations?.readOnlyHint, false);
     assert.equal(byName.get('baton_archive')?.annotations?.readOnlyHint, false);
     assert.equal(byName.get('gate_baton_cancel')?.annotations?.readOnlyHint, false);
@@ -1110,7 +1246,7 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
     }
   });
 
-  it('Test 20: 双会话模型回归 — origin/receiver session_id 互换硬拦截，使用接收方自身 session_id 走通 lane→show→reject→receipt→accept→check', async () => {
+  it('Test 20: 双会话模型回归 — origin/receiver session_id 互换硬拦截，接收方自身 session_id 走通状态流转与进度记录', async () => {
     const sandbox = createSandbox();
     const savedEnv = {
       HANDOFF_LANE: process.env.HANDOFF_LANE,
@@ -1192,6 +1328,17 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
       });
       assert.equal(laneResp.result.isError, false, laneResp.result.content[0].text);
 
+      const statusResp = await server.handleMessage({
+        jsonrpc: '2.0',
+        id: 3041,
+        method: 'tools/call',
+        params: {
+          name: 'baton_status',
+          arguments: { cwd: sandbox.dir, session_id: receiverSession, current: true, as: 'audit' },
+        },
+      });
+      assert.equal(statusResp.result.isError, false, statusResp.result.content[0].text);
+
       const showResp = await server.handleMessage({
         jsonrpc: '2.0',
         id: 305,
@@ -1199,6 +1346,29 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
         params: { name: 'baton_show', arguments: { cwd: sandbox.dir, session_id: receiverSession, ticket_id: r1Id } },
       });
       assert.equal(showResp.result.isError, false, showResp.result.content[0].text);
+
+      const progressResp = await server.handleMessage({
+        jsonrpc: '2.0',
+        id: 3051,
+        method: 'tools/call',
+        params: {
+          name: 'baton_progress',
+          arguments: {
+            cwd: sandbox.dir,
+            session_id: receiverSession,
+            ticket_id: r1Id,
+            as: 'audit',
+            state: 'blocked',
+            summary: '等待补充边界测试',
+            next: '要求发起方补充测试后复审',
+            rejected: '仅凭单元测试通过不能证明接线完成',
+          },
+        },
+      });
+      assert.equal(progressResp.result.isError, false, progressResp.result.content[0].text);
+      const r1TextAfterProgress = fs.readFileSync(path.join(sandbox.dir, '.handoffs', 'handoffs', `${r1Id}.md`), 'utf8');
+      assert.match(r1TextAfterProgress, /## Progress Log \(append-only\)/);
+      assert.match(r1TextAfterProgress, /等待补充边界测试/);
 
       const rejectResp = await server.handleMessage({
         jsonrpc: '2.0',
@@ -1292,16 +1462,16 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
       });
       assert.equal(okAccept.result.isError, false, okAccept.result.content[0].text);
 
-      const checkResp = await server.handleMessage({
+      const finalStatusResp = await server.handleMessage({
         jsonrpc: '2.0',
         id: 311,
         method: 'tools/call',
         params: {
-          name: 'baton_check',
-          arguments: { cwd: sandbox.dir, session_id: originSession, ticket_id: r2Id },
+          name: 'baton_status',
+          arguments: { cwd: sandbox.dir, session_id: originSession, current: true, as: 'impl' },
         },
       });
-      assert.equal(checkResp.result.isError, false, checkResp.result.content[0].text);
+      assert.equal(finalStatusResp.result.isError, false, finalStatusResp.result.content[0].text);
     } finally {
       for (const [k, v] of Object.entries(savedEnv)) {
         if (v === undefined) delete process.env[k];
@@ -1332,7 +1502,21 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
         path.join(sandbox.dir, '.handoffs', 'handoffs', '01-continuation.md'),
         ['---', 'handoff_id: cont-1', 'type: continuation', 'status: draft', 'to_lane: impl',
           `anchor_commit: ${head}`, '---', '', '# 续办', '', '## 断点摘要',
-          '- 已完成 A 并跑通门禁', '- 下一步做 B', '- 注意 X 依赖 Y', '', '## 其它'].join('\n')
+          '- 已完成 A 并跑通门禁', '- 下一步做 B', '- 注意 X 依赖 Y', '',
+          '## Progress Log (append-only)', '### 2026-12-05T08:00:00.000Z', '- State: BLOCKED',
+          '- Summary: 等待独立测试机窗口', '- Next: 请求消费方安排窗口', '- Evidence: .handoffs/evidence/host.log',
+          '- Rejected option: 用本机模拟冒充实机', '', '## 其它'].join('\n')
+      );
+      fs.writeFileSync(
+        path.join(sandbox.dir, '.handoffs', 'handoffs', '02-delivered.md'),
+        ['---', 'handoff_id: delivered-1', 'type: feature', 'status: delivered', 'to_lane: impl', '---', '',
+          '# 已交付，等待发起方验收', '', '## Progress Log (append-only)',
+          '### 2026-12-05T08:30:00.000Z', '- State: IN_PROGRESS', '- Summary: 实现方已交付',
+          '- Next: 发起方独立复核', '- Evidence: .handoffs/evidence/delivered.log', '- Rejected option: (none)'].join('\n')
+      );
+      fs.writeFileSync(
+        path.join(sandbox.dir, '.handoffs', 'handoffs', '03-closed.md'),
+        ['---', 'handoff_id: closed-1', 'type: feature', 'status: closed', 'to_lane: impl', '---', '', '# 已闭环'].join('\n')
       );
 
       const server = createReasonWeaveMcpServer({ cwd: sandbox.dir });
@@ -1354,10 +1538,24 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
       assert.equal(brief.verdict, 'GO');
       assert.equal(brief.partial, false);
       assert.equal(brief.sources.backlog.ready_count, 2);
-      assert.equal(brief.sources.handoffs.count, 1);
-      assert.equal(brief.schema, 'reasonweave_session_brief/v2');
+      assert.equal(brief.sources.handoffs.count, 2);
+      assert.equal(brief.schema, 'reasonweave_session_brief/v3');
       assert.equal(brief.sources.handoffs.tickets[0].breakpoint_summary,
         '已完成 A 并跑通门禁 / 下一步做 B / 注意 X 依赖 Y');
+      assert.deepEqual(brief.sources.handoffs.tickets[0].progress, {
+        recorded_at: '2026-12-05T08:00:00.000Z', state: 'blocked',
+        summary: '等待独立测试机窗口', next: '请求消费方安排窗口',
+        evidence_paths: ['.handoffs/evidence/host.log'], rejected: '用本机模拟冒充实机',
+      });
+      const ticketsById = new Map(brief.sources.handoffs.tickets.map((ticket) => [ticket.id, ticket]));
+      assert.equal(ticketsById.get('delivered-1')?.status, 'delivered',
+        'delivered tickets remain visible while originator verification is pending');
+      assert.deepEqual(ticketsById.get('delivered-1')?.progress, {
+        recorded_at: '2026-12-05T08:30:00.000Z', state: 'in_progress',
+        summary: '实现方已交付', next: '发起方独立复核',
+        evidence_paths: ['.handoffs/evidence/delivered.log'], rejected: '',
+      });
+      assert.equal(ticketsById.has('closed-1'), false, 'closed tickets are terminal and excluded');
       assert.equal(brief.sources.git.anchor_commit, head);
       assert.equal(brief.sources.git.increment_complete, true);
       assert.equal(brief.sources.git.head, head);
@@ -1386,13 +1584,15 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
       const ver = execFileSync(process.execPath, [boardCli, '--version'], { encoding: 'utf8' }).trim();
       assert.match(ver, /^\d+\.\d+\.\d+$/);
 
-      // GO 路径（本仓）
-      const okOut = execFileSync(process.execPath,
+      // 当前仓可能因无 anchor 或工作区未提交而按 ADR-0022 正确返回 BLOCKED。
+      // CLI 退出码必须与同一只读投影中的 verdict 一致，不把脏工作区伪报为 GO。
+      const repoProjection = spawnSync(process.execPath,
         [boardCli, '--cwd', REPO_ROOT_FOR_TEST, '--lane', 'impl', '--limit', '2', '--json'],
         { encoding: 'utf8' });
-      const ok = JSON.parse(okOut);
-      assert.equal(ok.schema, 'reasonweave_session_brief/v2');
-      assert.equal(ok.verdict, 'GO');
+      const ok = JSON.parse(repoProjection.stdout);
+      assert.equal(ok.schema, 'reasonweave_session_brief/v3');
+      assert.ok(['GO', 'BLOCKED'].includes(ok.verdict));
+      assert.equal(repoProjection.status, ok.verdict === 'GO' ? 0 : 1);
 
       // BLOCKED 路径（空仓）→ 非零退出码
       let blockedOut = '';

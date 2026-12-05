@@ -119,6 +119,40 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
     { annotations: TOOL_ANNOTATIONS.WRITE_LOCAL }
   );
 
+  // Append progress to the existing project ticket; do not create an MCP-only ledger.
+  server.registerTool(
+    'baton_progress',
+    '向项目仓既有 Baton 工单追加结构化进度、阻断、证据与下一步；不改变工单状态机，也不创建第二事实源',
+    {
+      type: 'object',
+      required: ['ticket_id', 'as', 'state', 'summary'],
+      properties: {
+        cwd: CWD_PROP,
+        session_id: SESSION_PROP,
+        ticket_id: { type: 'string', description: '当前项目工单编号' },
+        as: { type: 'string', description: '工单接收 lane（必须与 to_lane 一致）' },
+        state: { type: 'string', enum: ['in_progress', 'blocked'], description: '本次进展状态；完成状态仍由 Baton 验收 FSM 决定' },
+        summary: { type: 'string', minLength: 1, maxLength: 500, description: '本轮实际进展或阻断事实' },
+        next: { type: 'string', maxLength: 300, description: '下一步，或留空' },
+        evidence_paths: { type: 'string', description: '项目仓内已存在证据路径，逗号分隔' },
+        rejected: { type: 'string', maxLength: 300, description: '被否决方案与原因，或留空' },
+      },
+    },
+    async (args) => {
+      const cwd = resolveBridgeCwd(args, bridgeOptions);
+      const cliArgs = ['progress', args.ticket_id, '--as', args.as, '--state', args.state, '--summary', args.summary, '--json'];
+      if (args.next) cliArgs.push('--next', args.next);
+      if (args.evidence_paths) cliArgs.push('--evidence-paths', args.evidence_paths);
+      if (args.rejected) cliArgs.push('--rejected', args.rejected);
+      const res = runBatonCli(cliArgs, { cwd, env: buildBatonEnv(args) });
+      return {
+        content: [{ type: 'text', text: res.stdout || res.error || '' }],
+        isError: res.exitCode !== 0,
+      };
+    },
+    { annotations: TOOL_ANNOTATIONS.WRITE_LOCAL }
+  );
+
   // 3. baton_show
   server.registerTool(
     'baton_show',

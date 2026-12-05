@@ -4,6 +4,13 @@ All notable changes to this unit will be documented in this file.
 
 ## [2.5.0] - 2026-12-05
 
+### Added (ADR-0023 · Proposed)
+- 新增 `baton_progress` MCP 写工具，透传 Baton 的仓内 append-only 进度更新，沿用 `cwd` / `session_id` 身份门禁；不写 MCP Tasks 镜像或第二状态库。
+- `reasonweave_session_brief` schema `v2` → `v3`：开放工单增加最新结构化 progress 摘要（状态、摘要、下一步、证据路径、否决方案）；仍只读投影，不改变 ticket SSOT。
+- `reasonweave_session_brief/v3` 将 `delivered` 纳入活动工单投影，使新窗口能识别尚待发起方独立验收的交付；`closed` 终态仍排除。
+- 为 MCP `2026-07-28` 无握手客户端实现 `server/discover` 与 SEP-2640 Skills 扩展发现/读取：现代请求按自身 `_meta` 无状态处理，并响应扩展能力、`skills/list`、`skills/get`、`resources/list`、`resources/read` 和 URI 化带摘要/字节数的完整资源清单；旧版 `initialize` 仍最高协商到 `2025-11-25`，原兼容工具不变。定向协议测试验证服务端能力，不代表任何特定宿主已加载该 Skill。
+- 工具数 25 → 26；Skills 列表描述不再硬编码旧技能数。
+
 ### Fixed (session_id 契约与宿主身份映射)
 - 修复 Codex 未注入 `BATON_SESSION_ID` 时调用 `baton_status` 等工具报 `InvalidParams: session_id is required ... The host did not inject BATON_SESSION_ID` 的问题：原 `assertSessionId` 只识别 `BATON_SESSION_ID`，未归一化 Codex 注入的 `CODEX_THREAD_ID` / `CODEX_SESSION_ID`（以及 WorkBuddy/Claude/Cursor 等宿主别名）。
 - 根因两点（两者都有）：① **schema 契约不一致**——`session_id` 在 JSON Schema 中声明为可选（`baton_lane` 甚至单列 `required: ['session_id']`，其余 14 个不列），但描述与运行时都要求必填，调用方按 Schema 省略后即被运行时拒绝；② **宿主环境变量映射缺失**——MCP 适配层只认 `BATON_SESSION_ID`，未对齐 CLI `units/handoffs` 的 `KNOWN_SESSION_ENV_KEYS`。

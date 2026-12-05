@@ -1,7 +1,7 @@
 # units/mcp-server — ReasonWeave MCP 2.0 智能体工程协议服务器
 
 **版本**: Lockstep (动态读取根目录 `package.json`，见 [`VERSION.md`](VERSION.md))  
-**定位**: 将 ReasonWeave 研发纪律机件（Baton、Skills、Review-Gate、Orphan、Backlog、ADR）无缝桥接为标准 MCP 2.0 服务的适配引擎。  
+**定位**: 将 ReasonWeave 研发纪律机件（Baton、Skills、Review-Gate、Orphan、Backlog、ADR）桥接为 MCP 服务的适配引擎。
 **关联合约**: ADR-0021 (ReasonWeave Dual-Bridge 架构与 MCP 2.0 演进)
 
 ---
@@ -10,7 +10,7 @@
 
 ReasonWeave 坚持 **CLI 为体，MCP 为翼（Dual-Bridge Invariant）**：
 - **CLI 物理门禁不可动摇**：本地 Git Hooks 门禁与 Node CLI 保障在无 UI 环境与 CI 环境下的确定性；
-- **MCP 协议赋予无感交互**：借助 MCP 2.0 的 **Tasks、Skills over MCP、Elicitation、File Uploads**，让 Claude Code、Antigravity、Cursor、WorkBuddy 等现代 AI 客户端获得：
+- **MCP 协议赋予无感交互**：借助 MCP Tasks、ReasonWeave Skills Bridge、Elicitation 与 File Uploads，让 Claude Code、Antigravity、Cursor、WorkBuddy 等现代 AI 客户端获得：
   1. **异步长任务不卡顿（Task Bridge）**：工单派发与流转原生转化为 MCP Tasks，客户端不再死锁，告别 Tier-2 假唤醒；
   2. **微观技能动态下发（Skills Bridge）**：SOP 与原子技能按需加载，无需在消费仓根目录堆放冗余的静态接入桩；
   3. **高危动作协议级确认（Gate Bridge）**：通过 Elicitation 阻断式弹出确认表单，根除 Agent 口头伪造与自审闭环；
@@ -92,9 +92,9 @@ units/mcp-server/
 │   │   ├── protocol.mjs          # MCP 协议常量、请求解析与响应编码
 │   │   ├── server.mjs            # StdioServer 实现，支持 Tools / Tasks / Skills / Elicitation
 │   │   └── elicitation-helper.mjs# Elicitation 交互授权核验与闭环辅助
-│   └── bridges/                  # 各 Unit 的工程桥梁 (25 项工具)
+│   └── bridges/                  # 各 Unit 的工程桥梁 (26 项工具)
 │       ├── task-bridge.mjs       # Baton 工单生命周期 ↔ MCP Tools & Tasks 映射
-│       ├── skills-bridge.mjs     # units/skills ↔ Skills over MCP 动态下发
+│       ├── skills-bridge.mjs     # units/skills ↔ ReasonWeave Skills Bridge 动态下发
 │       ├── gate-bridge.mjs       # Elicitation 交互门禁 (accept / reject / cancel / orphan clean)
 │       ├── evidence-bridge.mjs   # E1 客观证据直传与局部切片检索
 │       ├── backlog-bridge.mjs    # docs/backlogs/ 待办捕获、就绪队列与交互式批量拍板
@@ -106,7 +106,7 @@ units/mcp-server/
 
 ---
 
-## 4. MCP 工具清单与使用要点（25 项工具 · 7 大 Bridge）
+## 4. MCP 工具清单与使用要点（26 项工具 · 7 大 Bridge）
 
 > 全局单实例挂载（不传固定 `--cwd`）时，建议**所有涉及仓库与会话的工具**均显式传入 `cwd`（目标仓绝对路径）和 `session_id`（当前对话 ID）。
 
@@ -114,6 +114,7 @@ units/mcp-server/
 |---|---|---|---|
 | **Task** | `baton_status` | 查看工单流转状态与待办 | `cwd`, `session_id`, `as`, `current`, `active`, `json`（只读） |
 | **Task** | `baton_new` | 新建工程工单并锚定会话 | `to_lane`, `type`, `title`, `from_lane`, `workspace`, `profile` |
+| **Task** | `baton_progress` | 向开放的仓内工单追加进度 / 阻断 / 证据与下一步，不改变 FSM | `ticket_id`, `as`, `state`, `summary`, `next`, `evidence_paths`, `rejected` |
 | **Task** | `baton_show` | 读取工单摘要、判据与驳回流水（支持已归档工单） | `ticket_id`, `json`, `nonce`（只读） |
 | **Task** | `baton_forward` | 转递工单并同步 MCP Task（长等待请配合 CLI `baton forward <id> --wait`） | `ticket_id`, `blind`, `round`, `as`, `force_session` |
 | **Task** | `baton_receipt` | 登记回执草稿或一步直达交付（`deliver: true`） | `ticket_id`, `notes`, `evidence_paths`, `audit_nonce`, `auto_nonce`, `deliver`, `as` |
@@ -132,12 +133,14 @@ units/mcp-server/
 | **Evidence** | `evidence_query` | 按关键词或行号切片读取已挂载证据（防上下文膨胀） | `path`, `keyword`, `start_line`, `max_lines`（只读） |
 | **Backlog** | `backlog_list` | 列出 `docs/backlogs/` 活决策与待办条目 | `filter_status`（只读） |
 | **Backlog** | `backlog_ready` | 原子就绪队列：无未完成前置依赖的可开工项（复用 backlog CLI 依赖解析） | `cwd`（只读） |
-| **Session** | `reasonweave_session_brief` | 跨窗口冷启动只读投影（schema `v2`）：backlog ready + lane 内工单（continuation 含 `breakpoint_summary`）+ Git 增量；失败显式 `BLOCKED` | `cwd`, `lane` 必填；`session_id`, `all_lanes`, `limit` 可选（只读）。CLI 等价：`lab board --lane <lane>`（同源 `src/core/session-projection.mjs`，BLOCKED 非零退出） |
+| **Session** | `reasonweave_session_brief` | 跨窗口冷启动只读投影（schema `v3`）：backlog ready + lane 内活动工单（含待发起方验收的 `delivered`、断点与最新进度）+ Git 增量；`closed` 不回流；必需来源失败显式 `BLOCKED` | `cwd`, `lane` 必填；`session_id`, `all_lanes`, `limit` 可选（只读）。CLI 等价：`lab board --lane <lane>`（同源 `src/core/session-projection.mjs`，BLOCKED 非零退出） |
 | **Backlog** | `backlog_triage` | 带 Elicitation 确认的批量拍板（采纳/延后/废弃/转工单） | `backlog_id`, `decision`, `confirmed`, `elicitation_id`, `notes` |
-| **Skills** | `reasonweave_skills_list` | 列出 4 项微观工程原子技能摘要 | 无（只读） |
+| **Skills** | `reasonweave_skills_list` | 列出官方微观工程原子技能摘要（兼容 Bridge） | 无（只读） |
 | **Skills** | `reasonweave_skills_get` | 按需动态拉取指定原子技能完整 Playbook | `name`（只读） |
 
-> **升级提示**：升级 `reasonweave` 后，请重启 / Refresh 宿主客户端内的 MCP 服务进程，使客户端重新拉取最新 25 项工具的 Schema。
+> **升级提示**：升级 `reasonweave` 后，请重启 / Refresh 宿主客户端内的 MCP 服务进程，使客户端重新拉取最新 26 项工具的 Schema。
+
+> **Skills 兼容边界（ADR-0023）**：MCP `2026-07-28` 是无握手现代协议：客户端先用 `server/discover` 发现 `supportedVersions` 与能力，然后每个请求自带 `_meta`；旧协议仍通过 `initialize` 协商至 `2025-11-25`。现代发现结果声明 `io.modelcontextprotocol/skills` 扩展，并提供 URI 化完整资源清单、SHA-256 摘要/字节数、`skills/list`、`skills/get` 和 `resources/read`；旧版继续保留 `reasonweave_skills_list/get` 与旧 `skills/list/get` 路由。当前打包技能使用简单 YAML 标量 frontmatter；不支持的 frontmatter 语法或符号链接资源会 fail-closed，不发布不完整清单。原生扩展只提供可发现、可读取的 Skill 资源，宿主仍须按自己的加载与审批流程实际激活技能；`resources/read` 单独不能证明 Agent 已将内容作为 Skill 加载。SEP-2640 的扩展生命周期仍为 Beta；官方客户端矩阵当前将 ChatGPT 标为 Partial，且未单列 Codex Desktop，因此不能承诺任一未实测客户端会发现或激活 Skill，也不能承诺出现 `/rw-start` 命令。Codex 本地明确入口为 `$rw-start` 或 `/skills` 选择器。参考 [扩展规范](https://modelcontextprotocol.io/extensions/skills/overview)、[SEP-2640](https://modelcontextprotocol.io/seps/2640-skills-extension)、[客户端矩阵](https://modelcontextprotocol.io/extensions/client-matrix) 与 [OpenAI Skills 文档](https://developers.openai.com/plugins/concepts/skills)。
 
 ---
 

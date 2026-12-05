@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 
 const CORE_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const BACKLOG_CLI = path.resolve(CORE_DIR, '../../../backlog/backlog-cli.mjs');
-const OPEN_STATUSES = new Set(['draft', 'forwarded', 'received', 'open']);
+// delivered remains active until the originator verifies and closes the ticket.
+const OPEN_STATUSES = new Set(['draft', 'forwarded', 'received', 'delivered', 'open']);
 
 function run(cmd, args, opts = {}) {
   try {
@@ -52,6 +53,38 @@ export function extractBreakpointSummary(raw) {
   return picked.join(' / ');
 }
 
+const PROGRESS_HEADING = /^##\s+Progress Log \(append-only\)\s*$/i;
+
+/** Read only the most recent structured progress entry from the ticket SSOT. */
+function extractLatestProgress(raw) {
+  const lines = raw.replace(/\r\n/g, '\n').split('\n');
+  const heading = lines.findIndex((line) => PROGRESS_HEADING.test(line.trim()));
+  if (heading < 0) return null;
+  const entries = [];
+  let current = null;
+  for (const line of lines.slice(heading + 1)) {
+    const match = line.trim().match(/^###\s+(\S.*)$/);
+    if (match) {
+      if (current) entries.push(current);
+      current = { recorded_at: match[1], state: '', summary: '', next: '', evidence_paths: [], rejected: '' };
+      continue;
+    }
+    if (!current) continue;
+    const field = line.trim().match(/^-\s+(State|Summary|Next|Evidence|Rejected option):\s*(.*)$/i);
+    if (!field) continue;
+    const key = field[1].toLowerCase();
+    if (key === 'state') current.state = field[2].toLowerCase();
+    else if (key === 'summary') current.summary = field[2];
+    else if (key === 'next') current.next = field[2] === '(none)' ? '' : field[2];
+    else if (key === 'evidence') current.evidence_paths = field[2] === '(none)' ? [] : field[2].split(',').map((item) => item.trim()).filter(Boolean);
+    else if (key === 'rejected option') current.rejected = field[2] === '(none)' ? '' : field[2];
+  }
+  if (current) entries.push(current);
+  const latest = entries.at(-1);
+  if (!latest || !latest.summary || !['in_progress', 'blocked'].includes(latest.state)) return null;
+  return latest;
+}
+
 function readTicket(dir, file) {
   const raw = fs.readFileSync(path.join(dir, file), 'utf8').replace(/\r\n/g, '\n');
   const fmMatch = raw.match(/^---\n([\s\S]*?)\n---/);
@@ -64,6 +97,7 @@ function readTicket(dir, file) {
     }
   }
   const type = fm.type || fm.task_type || '';
+  const progress = extractLatestProgress(raw);
   return {
     id: fm.handoff_id || file.replace(/\.md$/, ''),
     type,
@@ -71,6 +105,7 @@ function readTicket(dir, file) {
     to_lane: fm.to_lane || fm.target || '',
     anchor_commit: fm.anchor_commit || '',
     breakpoint_summary: /^continuation$/i.test(type) ? extractBreakpointSummary(raw) : '',
+    progress,
     file,
   };
 }
@@ -185,7 +220,7 @@ export function buildSessionBrief({
   const git = collectGit(cwd, handoffs.tickets, safeLimit, warnings);
   const partial = !backlog.ok || !handoffs.ok || !git.ok;
   return {
-    schema: 'reasonweave_session_brief/v2',
+    schema: 'reasonweave_session_brief/v3',
     cwd,
     lane,
     session_id: sessionId,

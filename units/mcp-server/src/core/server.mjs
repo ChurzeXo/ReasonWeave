@@ -9,6 +9,10 @@ import {
   createNotification,
 } from './protocol.mjs';
 
+function pathExtensionMimeType(uri) {
+  return uri.toLowerCase().endsWith('.md') ? 'text/markdown' : 'application/octet-stream';
+}
+
 export class McpServer {
   constructor(options = {}) {
     this.name = options.name || 'reasonweave-mcp-server';
@@ -16,6 +20,7 @@ export class McpServer {
     this.tools = new Map();
     this.tasks = new Map(); // task_id -> task_meta
     this.skills = new Map(); // skill_name -> skill_meta
+    this.skillsProtocol = { skills: new Map(), resources: new Map() };
     this.elicitations = new Map(); // elicitation_id -> state
     this.initialized = false;
   }
@@ -82,6 +87,47 @@ export class McpServer {
     }));
   }
 
+  registerSkillsProtocol(catalog) {
+    this.skillsProtocol = catalog || { skills: new Map(), resources: new Map() };
+  }
+
+  hasModernProtocolMeta(params) {
+    const meta = params?._meta;
+    return meta?.['io.modelcontextprotocol/protocolVersion'] === '2026-07-28'
+      && meta?.['io.modelcontextprotocol/clientCapabilities'] !== undefined;
+  }
+
+  createProtocolResponse(id, result, modern = false) {
+    if (modern) {
+      result = {
+        resultType: 'complete',
+        ...result,
+        _meta: {
+          ...result?._meta,
+          'io.modelcontextprotocol/serverInfo': { name: this.name, version: this.version },
+        },
+      };
+    }
+    return createResponse(id, result);
+  }
+
+  skillsPage(params = {}) {
+    const all = Array.from(this.skillsProtocol.skills.values());
+    const pageSize = 50;
+    const offset = this.pageOffset(params.cursor);
+    const skills = all.slice(offset, offset + pageSize);
+    const result = { resultType: 'complete', skills, ttlMs: 0, cacheScope: 'private' };
+    if (offset + pageSize < all.length) result.nextCursor = String(offset + pageSize);
+    return result;
+  }
+
+  pageOffset(cursor) {
+    if (cursor === undefined) return 0;
+    if (typeof cursor !== 'string' || !/^(0|[1-9][0-9]*)$/.test(cursor)) return 0;
+    const offset = Number(cursor);
+    return Number.isSafeInteger(offset) ? offset : 0;
+  }
+
   /**
    * 注册一个 MCP 工具
    * @param {string} name
@@ -140,23 +186,34 @@ export class McpServer {
     // 通知类请求（无 id）
     const isNotification = id === undefined || id === null;
 
+    const requestProtocolVersion = params?._meta?.['io.modelcontextprotocol/protocolVersion'];
+    const isModern = requestProtocolVersion === '2026-07-28';
+    if (method !== 'initialize' && method !== 'notifications/initialized'
+      && requestProtocolVersion !== undefined && requestProtocolVersion !== '2026-07-28') {
+      return createError(id, -32022, `Unsupported protocol version: ${requestProtocolVersion}`, { supported: ['2026-07-28'] });
+    }
+    if (method !== 'initialize' && method !== 'notifications/initialized' && isModern && !this.hasModernProtocolMeta(params)) {
+      return createError(id, ErrorCodes.InvalidParams, 'MCP 2026 request metadata is required');
+    }
+
     try {
       switch (method) {
         case 'initialize': {
           this.initialized = true;
           const supportedVersions = ['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25'];
           const clientVer = typeof params?.protocolVersion === 'string' ? params.protocolVersion : '';
-          const negotiatedVersion = supportedVersions.includes(clientVer) ? clientVer : MCP_PROTOCOL_VERSION;
+          const negotiatedVersion = supportedVersions.includes(clientVer) ? clientVer : '2025-11-25';
+          const capabilities = {
+            tools: { listChanged: false },
+            experimental: {
+              elicitation: { form: true },
+            },
+          };
+          capabilities.tasks = { list: {}, cancel: {} };
+          capabilities.experimental.skills = { list: true };
           const result = {
             protocolVersion: negotiatedVersion,
-            capabilities: {
-              tools: { listChanged: false },
-              tasks: { list: {}, cancel: {} },
-              experimental: {
-                skills: { list: true },
-                elicitation: { form: true },
-              },
-            },
+            capabilities,
             serverInfo: {
               name: this.name,
               version: this.version,
@@ -165,25 +222,75 @@ export class McpServer {
           return createResponse(id, result);
         }
 
+        case 'server/discover': {
+          if (!isModern || !this.hasModernProtocolMeta(params)) {
+            return createError(id, ErrorCodes.InvalidParams, 'server/discover requires MCP 2026-07-28 request metadata');
+          }
+          return this.createProtocolResponse(id, {
+            supportedVersions: ['2026-07-28'],
+            capabilities: {
+              tools: { listChanged: false },
+              resources: {},
+              extensions: { 'io.modelcontextprotocol/skills': {} },
+            },
+            ttlMs: 0,
+            cacheScope: 'public',
+          }, true);
+        }
+
         case 'notifications/initialized': {
           // 客户端握手确认通知
           return null;
         }
 
         case 'ping': {
-          return createResponse(id, {});
+          return this.createProtocolResponse(id, {}, isModern);
         }
 
         case 'resources/list': {
-          return createResponse(id, { resources: [] });
+          if (isModern) {
+            const allResources = Array.from(this.skillsProtocol.resources.values()).map(({ uri, name, description }) => ({
+              uri,
+              name,
+              description: uri.endsWith('/SKILL.md')
+                ? description
+                : `ReasonWeave skill resource: ${name}`,
+              mimeType: pathExtensionMimeType(uri),
+            }));
+            const pageSize = 50;
+            const offset = this.pageOffset(params?.cursor);
+            const resources = allResources.slice(offset, offset + pageSize);
+            const result = { resources, ttlMs: 0, cacheScope: 'private' };
+            if (offset + pageSize < allResources.length) result.nextCursor = String(offset + pageSize);
+            return this.createProtocolResponse(id, result, true);
+          }
+          return this.createProtocolResponse(id, { resources: [] }, false);
+        }
+
+        case 'resources/read': {
+          if (!isModern) {
+            return createError(id, ErrorCodes.MethodNotFound, 'Method not supported: resources/read');
+          }
+          const resource = this.skillsProtocol.resources.get(params?.uri);
+          if (!resource) return createError(id, ErrorCodes.InvalidParams, `Resource not found: ${params?.uri}`);
+          const bytes = resource.read();
+          const content = bytes.toString('utf8');
+          const contentItem = Buffer.from(content, 'utf8').equals(bytes)
+            ? { uri: params.uri, mimeType: pathExtensionMimeType(params.uri), text: content }
+            : { uri: params.uri, mimeType: 'application/octet-stream', blob: bytes.toString('base64') };
+          return this.createProtocolResponse(id, { contents: [contentItem], ttlMs: 0, cacheScope: 'private' }, true);
         }
 
         case 'resources/templates/list': {
-          return createResponse(id, { resourceTemplates: [] });
+          return this.createProtocolResponse(id, isModern
+            ? { resourceTemplates: [], ttlMs: 0, cacheScope: 'private' }
+            : { resourceTemplates: [] }, isModern);
         }
 
         case 'prompts/list': {
-          return createResponse(id, { prompts: [] });
+          return this.createProtocolResponse(id, isModern
+            ? { prompts: [], ttlMs: 0, cacheScope: 'private' }
+            : { prompts: [] }, isModern);
         }
 
         case 'tools/list': {
@@ -193,7 +300,9 @@ export class McpServer {
             inputSchema: t.inputSchema,
             ...(t.annotations ? { annotations: t.annotations } : {}),
           }));
-          return createResponse(id, { tools: list });
+          return this.createProtocolResponse(id, isModern
+            ? { tools: list, ttlMs: 0, cacheScope: 'private' }
+            : { tools: list }, isModern);
         }
 
         case 'tools/call': {
@@ -217,19 +326,19 @@ export class McpServer {
               content = [{ type: 'text', text: JSON.stringify(output, null, 2) }];
             }
 
-            return createResponse(id, {
+            return this.createProtocolResponse(id, {
               content,
               isError: Boolean(output?.isError),
-            });
+            }, isModern);
           } catch (handlerErr) {
             // v2.1.6：session_id 校验失败（SessionIdError）返回干净的 InvalidParams 指引，不带堆栈噪音
             if (handlerErr?.code === 'INVALID_SESSION_ID') {
-              return createResponse(id, {
+              return this.createProtocolResponse(id, {
                 content: [{ type: 'text', text: handlerErr.message }],
                 isError: true,
-              });
+              }, isModern);
             }
-            return createResponse(id, {
+            return this.createProtocolResponse(id, {
               content: [
                 {
                   type: 'text',
@@ -237,12 +346,12 @@ export class McpServer {
                 },
               ],
               isError: true,
-            });
+            }, isModern);
           }
         }
 
         case 'tasks/list': {
-          return createResponse(id, { tasks: this.listTasks() });
+          return this.createProtocolResponse(id, { tasks: this.listTasks() }, isModern);
         }
 
         case 'tasks/get': {
@@ -251,7 +360,7 @@ export class McpServer {
           if (!task) {
             return createError(id, ErrorCodes.InvalidParams, `Task not found: ${taskId}`);
           }
-          return createResponse(id, { task });
+          return this.createProtocolResponse(id, { task }, isModern);
         }
 
         case 'tasks/cancel': {
@@ -262,20 +371,28 @@ export class McpServer {
           }
           task.status = 'cancelled';
           task.updatedAt = new Date().toISOString();
-          return createResponse(id, { task });
+          return this.createProtocolResponse(id, { task }, isModern);
         }
 
         case 'skills/list': {
-          return createResponse(id, { skills: this.listSkills() });
+          if (isModern) {
+            return this.createProtocolResponse(id, this.skillsPage(params), true);
+          }
+          return this.createProtocolResponse(id, { skills: this.listSkills() }, false);
         }
 
         case 'skills/get': {
+          if (isModern) {
+            const skill = this.skillsProtocol.skills.get(params?.uri);
+            if (!skill) return createError(id, ErrorCodes.InvalidParams, `Skill not found: ${params?.uri}`);
+            return this.createProtocolResponse(id, { skill, ttlMs: 0, cacheScope: 'private' }, true);
+          }
           const skillName = params?.name || params?.skill;
           const skill = this.getSkill(skillName);
           if (!skill) {
             return createError(id, ErrorCodes.InvalidParams, `Skill not found: ${skillName}`);
           }
-          return createResponse(id, { skill });
+          return this.createProtocolResponse(id, { skill }, false);
         }
 
         case 'elicitation/get': {
@@ -284,7 +401,7 @@ export class McpServer {
           if (!item) {
             return createError(id, ErrorCodes.InvalidParams, `Elicitation not found: ${elicitId}`);
           }
-          return createResponse(id, { elicitation: item });
+          return this.createProtocolResponse(id, { elicitation: item }, isModern);
         }
 
         case 'elicitation/respond': {
@@ -295,7 +412,7 @@ export class McpServer {
           if (!ok) {
             return createError(id, ErrorCodes.InvalidParams, `Elicitation not found: ${elicitId}`);
           }
-          return createResponse(id, { success: true, elicitation: this.getElicitation(elicitId) });
+          return this.createProtocolResponse(id, { success: true, elicitation: this.getElicitation(elicitId) }, isModern);
         }
 
         default: {
