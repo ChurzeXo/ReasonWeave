@@ -109,7 +109,7 @@ docs/                辅助文档与待办 (docs/backlogs/)
 
 1. **发版前提与原子提交顺序**：
    - 必须且仅能在工作树干净的 `main` 分支执行发版。
-   - 若涉及多个 Unit，必须遵循「**先共享底座（如 `bin/`），后业务 Unit，最后根文档与发布快照**」的原子 commit 顺序拆分提交；严禁跳过 `.git/hooks/pre-commit`（`node --check` + `lab-orphan check-diff --staged`）。
+   - 若涉及多个 Unit，必须遵循「**先共享底座（如 `bin/`），后业务 Unit，最后根文档与发布快照**」的原子 commit 顺序拆分提交；严禁跳过 `.githooks/pre-commit` 分发器（`10-review-gate` SAST 扫描 + `30-orphan-guard` 孤儿/接线对账）。
 2. **Lockstep 版本与接入桩判定矩阵**：
    - **升版规则**：修订根目录 `package.json` `"version"`（单一事实源），同步更新全部 10 个 `units/*/VERSION.md` 首行至同版本号；**仅在实际发生变更的 Unit** 的 `CHANGELOG.md` 写入条目。
    - **接入桩规则（`stub:sha256`）**：若本轮修改了 `units/handoffs/handoff.mjs` 中的 `STUB_BODY_ZH` / `STUB_BODY_EN`，必须运行 `baton install` 刷新 `AGENTS.md` / `CLAUDE.md` / `GEMINI.md` / `README.md` 及全局载体；若未改 `STUB_BODY`，严禁制造无意义桩变更，应在发布说明中明示「消费方无需重刷接入桩」。
@@ -134,7 +134,7 @@ docs/                辅助文档与待办 (docs/backlogs/)
 
 1. **垂直切片铁律**：严禁水平单层交付。任何新增原语、CLI 子命令、`export` 符号或路由，必须在**同一次提交**内完成 `底层实现 → 注册表/Schema 声明 → 主入口可见（bin/lab.mjs、index.mjs、package.json bin）` 闭环。
 2. **DoD 接线与三层正交判据**：单元测试通过**不等于**完成，必须附接线证据（"系统的哪个主入口现在能实际触发它"）。业务仓按三层正交解耦落地：L1（静态双向拓扑零差集，禁追逐无穷表达式/反射黑名单，反射归 OpenGrep SAST）→ L2（唯一 `.venv` 运行时非空产出 + 失败传播 + `--verify-mutations`，接入 CI 与 `preflight.conf` `RECONCILE_CMD`）→ L3（真机/外设产出非对称 Ed25519 + 新鲜度硬门限）。
-3. **物理门禁**：本仓 Fast Gate 挂载于 `.git/hooks/pre-commit`（软链至 `$HOME/dev-templates/hooks/pre-commit-node`，SSOT 为 `units/orphan/templates/wiring/pre-commit-node.sh.template`），提交时自动执行 `node --check` + `lab-orphan check-diff --staged`；被拦截时按输出的「缺失清单 + 修复动作」自愈，**禁止用 `--no-verify` 绕过**（紧急豁免仅限 `SKIP_WIRING_GATE=1`，且需在回执/PR 补交 Wiring Proof）。
+3. **物理门禁**：本仓 Fast Gate 挂载于 `core.hooksPath=.githooks` 的 `.githooks/pre-commit` 分发器，依次执行 `.githooks/pre-commit.d/10-review-gate`（OpenGrep/Ruff SAST，基线外新 finding 拦截）与 `30-orphan-guard`（`lab-orphan check-diff --staged` 孤儿/接线对账）；被拦截时按输出的「缺失清单 + 修复动作」自愈，**禁止用 `--no-verify` 绕过**（紧急豁免仅限 `SKIP_WIRING_GATE=1`，且需在回执/PR 补交 Wiring Proof）。
 4. **交割审计与自主呈批开单**：审计方（`to_lane: audit`）第一道防线为孤儿与接线检查，新增导出无生产调用者一律驳回。发现本任务新引入断链当场修完复测；发现越界/历史/跨端断链禁静默跳过或越界硬改，须附 `文件:行号` + L1/L2 复现证据，主动询问人类是否执行 `baton new` 开单整改。
 
 <!-- handoff-stub:v2.1 begin -->
