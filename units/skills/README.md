@@ -34,7 +34,13 @@
 
 ### 新窗口入口 `rw-start`
 
-ReasonWeave MCP 服务可通过官方 MCP Skills 扩展发布技能清单与资源；客户端明确支持并实际启用扩展时优先使用宿主的原生 Skill 加载流程。只读取 `SKILL.md` 资源不代表已激活。未验证原生加载时，在 Codex 消费项目运行 `lab skills install --project` 安装到 `.agents/skills/`，然后用 `$rw-start <你的请求>` 或 `/skills` 选择器调用。其他宿主按自己的 Skill 调用方式操作；任意 `/rw-start` 形式只适用于明确支持命名 slash skill 的客户端。参见 [OpenAI Skills 调用说明](https://developers.openai.com/plugins/concepts/skills)。
+ReasonWeave MCP 服务可通过官方 MCP Skills 扩展发布技能清单与资源；客户端明确支持并实际启用扩展时优先使用宿主的原生 Skill 加载流程。只读取 `SKILL.md` 资源不代表已激活。
+
+- **Codex**：在消费项目运行 `lab skills install --project --client codex`，使用 `$rw-start <你的请求>` 或 `/skills`。Codex 的旧 Custom Prompts 斜杠命令机制已弃用，不提供受支持的根级 `/rw-start` 注册方式。
+- **Claude Code**：运行 `lab skills install --project --client claude-code`；技能安装至 `.claude/skills/`，可直接使用 `/rw-start`、`/rw-audit` 和 `/rw-audit-matrix`。用户级安装可加 `--global`。
+- **其他宿主**：按该客户端实际支持的 Skill 目录和调用机制安装；只在宿主明确支持命名 slash skill 时才声称存在对应 `/rw-*` 命令。
+
+参见 [OpenAI Skills 调用说明](https://developers.openai.com/plugins/concepts/skills)与 [Claude Code Skills 文档](https://code.claude.com/docs/en/skills)。
 
 ### 审计入口 `rw-audit` / `rw-audit-matrix`
 
@@ -56,8 +62,14 @@ lab-skills list
 # 2. 一键安装/挂载到当前项目（.agents/skills/）
 lab skills install --project
 
+# 2a. 安装到 Claude Code 项目目录，启用 /rw-* 原生命令
+lab skills install --project --client claude-code
+
 # 3. 一键安装/挂载到用户全局目录（~/.agents/skills/）
 lab skills install --global
+
+# 3a. 安装到 Claude Code 用户级目录（~/.claude/skills/）
+lab skills install --global --client claude-code
 
 # 4. 校验当前技能目录的体积（<20KB）与 Markdown 链接有效性
 lab skills check

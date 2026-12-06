@@ -26,8 +26,9 @@ ReasonWeave Skills CLI · v${VERSION} (units/skills)
   lab-skills review <base> <head>   生成审查用差分包文件
 
 安装选项:
-  --project                         安装到当前项目 (.agents/skills/) [默认]
-  --global                          安装到用户全局 (~/.agents/skills/)
+  --project                         安装到所选客户端的项目级 Skills 目录 [默认]
+  --global                          安装到所选客户端的用户级 Skills 目录
+  --client <codex|claude-code>      选择宿主发现目录 (默认: codex)
   --copy                            使用物理复制代替符号链接 (默认: 软链)
 `);
 }
@@ -82,22 +83,43 @@ function checkSkills() {
 }
 
 function installSkills(options = {}) {
-  const targetDir = options.global
-    ? path.join(os.homedir(), '.agents', 'skills')
-    : path.join(process.cwd(), '.agents', 'skills');
+  const client = options.client || 'codex';
+  const skillRoot = client === 'claude-code' ? '.claude' : '.agents';
+  const baseDir = options.global ? os.homedir() : process.cwd();
+  const targetDir = path.join(baseDir, skillRoot, 'skills');
 
   fs.mkdirSync(targetDir, { recursive: true });
 
   const skills = listSkills();
   const installed = [];
 
+  for (const skill of skills) {
+    const destDir = path.join(targetDir, skill.name);
+    let stat;
+    try { stat = fs.lstatSync(destDir); } catch (error) {
+      if (error.code === 'ENOENT') continue;
+      throw error;
+    }
+    if (stat.isSymbolicLink()) {
+      let existingTarget = '';
+      try { existingTarget = fs.realpathSync(destDir); } catch {}
+      if (existingTarget === fs.realpathSync(path.dirname(skill.path))) continue;
+    }
+    throw new Error(`Skill 目标已存在，拒绝覆盖: ${destDir}`);
+  }
+
   for (const s of skills) {
     const srcDir = path.dirname(s.path);
     const destDir = path.join(targetDir, s.name);
 
-    if (fs.existsSync(destDir)) {
-      // Clean up existing link or directory
-      fs.rmSync(destDir, { recursive: true, force: true });
+    try {
+      const existingTarget = fs.realpathSync(destDir);
+      if (existingTarget === fs.realpathSync(srcDir)) {
+        installed.push({ name: s.name, dest: destDir });
+        continue;
+      }
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
     }
 
     if (options.copy) {
@@ -143,12 +165,23 @@ function run(args = process.argv.slice(2)) {
   if (cmd === 'install') {
     const isGlobal = args.includes('--global');
     const isCopy = args.includes('--copy');
-    const result = installSkills({ global: isGlobal, copy: isCopy });
-    console.log(`✅ 成功安装 ${result.installed.length} 项微观技能至: ${result.targetDir}`);
-    for (const item of result.installed) {
-      console.log(`  • ${item.name} -> ${item.dest}`);
+    const clientIndex = args.indexOf('--client');
+    const client = clientIndex >= 0 ? args[clientIndex + 1] : 'codex';
+    if (!['codex', 'claude-code'].includes(client)) {
+      console.error(`不支持的客户端: ${client || '(空)'}。可选: codex, claude-code`);
+      process.exit(2);
     }
-    process.exit(0);
+    try {
+      const result = installSkills({ global: isGlobal, copy: isCopy, client });
+      console.log(`✅ 成功安装 ${result.installed.length} 项微观技能至: ${result.targetDir}`);
+      for (const item of result.installed) {
+        console.log(`  • ${item.name} -> ${item.dest}`);
+      }
+      process.exit(0);
+    } catch (error) {
+      console.error(`❌ Skills 安装失败: ${error.message}`);
+      process.exit(1);
+    }
   }
 
   if (cmd === 'brief') {
