@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { parseAdrFilename, parseIndexEntries } from './adr-registry.mjs';
 
 const ADR_DIR_CANDIDATES = [
   path.join('group', 'architecture', 'adr'),
@@ -43,22 +44,9 @@ function getChangedPaths(repoDir) {
 function parseIndexTable(indexPath) {
   const map = new Map();
   if (!fs.existsSync(indexPath)) return map;
-  const raw = fs.readFileSync(indexPath, 'utf8').replace(/\r\n/g, '\n');
-  for (const line of raw.split('\n')) {
-    if (!line.trim().startsWith('|')) continue;
-    const cols = line.split('|').slice(1, -1).map(c => c.trim());
-    if (cols.length < 6) continue;
-    const id = cols[0];
-    if (!/^\d{3,4}$/.test(id)) continue;
-    const fileCol = cols[5].replace(/`/g, '').trim();
-    map.set(id, {
-      id,
-      title: cols[1],
-      status: cols[2],
-      date: cols[3],
-      scope: cols[4],
-      file: fileCol,
-    });
+  const raw = fs.readFileSync(indexPath, 'utf8');
+  for (const entry of parseIndexEntries(raw)) {
+    map.set(entry.id, entry);
   }
   return map;
 }
@@ -165,15 +153,16 @@ export function matchAdrs({ cwd = process.cwd(), paths = [], includeAccepted = f
   }
 
   const indexMap = parseIndexTable(path.join(adrInfo.dir, 'INDEX.md'));
-  const files = fs.readdirSync(adrInfo.dir)
-    .filter(f => /^\d{3,4}-.*\.md$/i.test(f))
-    .sort();
+  const parsedFiles = fs.readdirSync(adrInfo.dir)
+    .map(f => parseAdrFilename(f))
+    .filter(Boolean)
+    .sort((a, b) => a.num - b.num || a.file.localeCompare(b.file));
 
   const { tokens, dirPrefixes } = tokenizePaths(targetPaths);
   const results = [];
 
-  for (const file of files) {
-    const id = file.match(/^(\d{3,4})-/)[1];
+  for (const pf of parsedFiles) {
+    const { id, file } = pf;
     const fullPath = path.join(adrInfo.dir, file);
     const content = fs.readFileSync(fullPath, 'utf8').replace(/\r\n/g, '\n');
     const idxMeta = indexMap.get(id);

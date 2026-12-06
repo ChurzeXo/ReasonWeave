@@ -1,5 +1,11 @@
 # ADR System Changelog
 
+## [2.6.2] - 2026-12-06
+
+- **同步兼容 `ADR-NNN-*.md` 与 3 列 `INDEX.md` 至召回与占号输出 (`scripts/adr-match.mjs` + `scripts/adr-registry.mjs`)**：
+  - `adr-match.mjs` 复用 `adr-registry.mjs` 导出的 `parseAdrFilename()` 与 `parseIndexEntries()`，支持召回 `ADR-NNN-*.md` 与 3 列 Markdown 链接格式 `INDEX.md` 中的 Frozen/Accepted ADR。
+  - `reserveAdr()` 新增 `detectAdrStyle()`：当目标仓库既有 ADR 文件或 `INDEX.md` 采用 `ADR-NNN-*.md` + 3 列 `[ADR-NNN](./...)` 风格时，自动按对应风格生成 `suggestedFile`、正文标题（`# ADR-NNN: ...`）与 3 列 `indexRow`，同时保持原有 `NNNN-*.md` + 6 列表格向后兼容。
+
 ## [2.6.1] - 2026-12-06
 
 - **兼容 `ADR-NNN-*.md` 命名与 3 列 `INDEX.md` (`scripts/adr-registry.mjs`)**：

@@ -145,4 +145,47 @@ describe('units/adr: adr-init.mjs cross-platform CLI', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('matches ADR-NNN-*.md with 3-column Markdown link INDEX.md', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'adr-match-tappy-'));
+    try {
+      const adrDir = path.join(tmpDir, 'group', 'architecture', 'adr');
+      fs.mkdirSync(adrDir, { recursive: true });
+      fs.writeFileSync(path.join(adrDir, 'INDEX.md'), [
+        '# ADR INDEX',
+        '',
+        '| ID | 标题 | 状态 |',
+        '|---|---|---|',
+        '| [ADR-016](./ADR-016-main-module-split.md) | main.py 模块拆分 | 🔒 Frozen (2026-10-16) |',
+        '| [ADR-018](./ADR-018-draft-only.md) | 草案条目 | Proposed (2026-10-22) |',
+      ].join('\n'));
+
+      fs.writeFileSync(path.join(adrDir, 'ADR-016-main-module-split.md'), [
+        '# ADR-016: main.py 模块拆分',
+        '- **状态（Status）**：🔒 Frozen（2026-10-16）',
+        '- **关联证据**：`mcp-server/main.py`',
+        '',
+        '## Invariants',
+        '- **H-1**: 禁止 `from main import` 循环依赖',
+      ].join('\n'));
+
+      fs.writeFileSync(path.join(adrDir, 'ADR-018-draft-only.md'), [
+        '# ADR-018: 草案条目',
+        '- **状态（Status）**：Proposed（2026-10-22）',
+        '涉及 `mcp-server/main.py`',
+      ].join('\n'));
+
+      const res = JSON.parse(execFileSync(
+        process.execPath,
+        [ADR_INIT_MJS, 'match', 'mcp-server/main.py', '--dir', tmpDir, '--json'],
+        { encoding: 'utf8' }
+      ));
+      assert.equal(res.matched.length, 1);
+      assert.equal(res.matched[0].id, '0016');
+      assert.equal(res.matched[0].file, 'group/architecture/adr/ADR-016-main-module-split.md');
+      assert.ok(res.matched[0].invariants.some(i => i.startsWith('H-1:')));
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

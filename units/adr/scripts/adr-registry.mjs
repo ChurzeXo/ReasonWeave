@@ -66,7 +66,7 @@ function resolveAdrRepoContext(cwd = process.cwd()) {
  * 解析 ADR 文件名（兼容 NNN-*.md、NNNN-*.md、ADR-NNN-*.md 与 ADR-NNNN-*.md），
  * 并归一化为纯数字编号与 4 位零填充 ID。
  */
-function parseAdrFilename(filename) {
+export function parseAdrFilename(filename) {
   const base = path.basename(String(filename || '').trim());
   const m = base.match(/^(?:ADR-)?(\d{3,4})-.*\.md$/i);
   if (!m) return null;
@@ -107,7 +107,7 @@ function extractIndexIdAndLink(col0) {
   };
 }
 
-function parseIndexEntries(rawMarkdown) {
+export function parseIndexEntries(rawMarkdown) {
   const entries = [];
   const text = String(rawMarkdown || '').replace(/\r\n/g, '\n');
   for (const line of text.split('\n')) {
@@ -350,6 +350,69 @@ function scanAllSightings(ctx, { includeRemotes = false } = {}) {
   return { sightings, activeReservations };
 }
 
+function detectAdrStyle(adrDir) {
+  let adrPrefixedCount = 0;
+  let bareCount = 0;
+  let threeDigitCount = 0;
+  let fourDigitCount = 0;
+
+  if (adrDir && fs.existsSync(adrDir)) {
+    for (const f of fs.readdirSync(adrDir)) {
+      const m = f.match(/^(ADR-)?(\d{3,4})-.*\.md$/i);
+      if (!m) continue;
+      if (m[1]) adrPrefixedCount++;
+      else bareCount++;
+      if (m[2].length === 3) threeDigitCount++;
+      else fourDigitCount++;
+    }
+  }
+
+  let threeColCount = 0;
+  let sixPlusColCount = 0;
+  let linkCol0Count = 0;
+  let indexAdrPrefixCount = 0;
+  let indexThreeDigitCount = 0;
+  let indexFourDigitCount = 0;
+
+  const idxPath = adrDir ? path.join(adrDir, 'INDEX.md') : '';
+  if (idxPath && fs.existsSync(idxPath)) {
+    const raw = fs.readFileSync(idxPath, 'utf8').replace(/\r\n/g, '\n');
+    for (const line of raw.split('\n')) {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith('|')) continue;
+      const cols = trimmed.split('|').slice(1, -1).map((c) => c.trim());
+      if (cols.length < 3 || /^[-:\s]+$/.test(cols[0])) continue;
+      const parsedId = extractIndexIdAndLink(cols[0]);
+      if (!parsedId) continue;
+      if (cols.length === 3) threeColCount++;
+      else if (cols.length >= 6) sixPlusColCount++;
+      if (parsedId.linkFile) linkCol0Count++;
+      if (/\bADR-\d{3,4}\b/i.test(cols[0])) indexAdrPrefixCount++;
+      const numToken = cols[0].match(/(\d{3,4})/);
+      if (numToken) {
+        if (numToken[1].length === 3) indexThreeDigitCount++;
+        else indexFourDigitCount++;
+      }
+    }
+  }
+
+  const useAdrPrefix = (adrPrefixedCount + bareCount > 0)
+    ? adrPrefixedCount > bareCount
+    : indexAdrPrefixCount > 0;
+  const idWidth = (threeDigitCount + fourDigitCount > 0)
+    ? (threeDigitCount > fourDigitCount ? 3 : 4)
+    : (indexThreeDigitCount > indexFourDigitCount ? 3 : 4);
+  const useThreeColIndex = threeColCount > 0 && threeColCount >= sixPlusColCount;
+  const useLinkCol0 = linkCol0Count > 0 || (useThreeColIndex && useAdrPrefix);
+
+  return {
+    useAdrPrefix,
+    idWidth,
+    useThreeColIndex,
+    useLinkCol0,
+  };
+}
+
 function slugifyTitle(title, fallbackId) {
   const ascii = String(title || '')
     .toLowerCase()
@@ -386,10 +449,14 @@ export function reserveAdr({
     }
     const nextNum = maxNum + 1;
     const padded = String(nextNum).padStart(4, '0');
-    const cleanTitle = String(title || '').trim() || `ADR ${padded}`;
-    const slug = slugifyTitle(cleanTitle, padded);
-    const suggestedFile = `${padded}-${slug}.md`;
+    const style = detectAdrStyle(ctx.adrInfo.dir);
+    const displayNum = String(nextNum).padStart(style.idWidth, '0');
+    const displayId = style.useAdrPrefix ? `ADR-${displayNum}` : displayNum;
+    const cleanTitle = String(title || '').trim() || `ADR ${displayNum}`;
+    const slug = slugifyTitle(cleanTitle, displayNum);
+    const suggestedFile = `${displayId}-${slug}.md`;
     const now = new Date();
+    const today = now.toISOString().slice(0, 10);
     const ttlMs = (Number.isFinite(Number(ttlHours)) && Number(ttlHours) > 0 ? Number(ttlHours) : 24) * 3600 * 1000;
 
     const record = {
@@ -416,11 +483,11 @@ export function reserveAdr({
       let body = '';
       if (tplPath) {
         body = fs.readFileSync(tplPath, 'utf8').replace(/\r\n/g, '\n')
-          .replace(/^# ADR-NNNN: <决策标题>/m, `# ADR-${padded}: ${cleanTitle}`)
-          .replace(/^# ADR-XXX: <标题>/m, `# ADR-${padded}: ${cleanTitle}`)
-          .replace(/YYYY-MM-DD/g, now.toISOString().slice(0, 10));
+          .replace(/^# ADR-NNNN: <决策标题>/m, `# ADR-${displayNum}: ${cleanTitle}`)
+          .replace(/^# ADR-XXX: <标题>/m, `# ADR-${displayNum}: ${cleanTitle}`)
+          .replace(/YYYY-MM-DD/g, today);
       } else {
-        body = `# ADR-${padded}: ${cleanTitle}\n\n**Status:** Proposed\n**Date:** ${now.toISOString().slice(0, 10)}\n\n## Context\n\n`;
+        body = `# ADR-${displayNum}: ${cleanTitle}\n\n**Status:** Proposed\n**Date:** ${today}\n\n## Context\n\n`;
       }
       createdPath = path.join(ctx.adrInfo.dir, suggestedFile);
       if (!fs.existsSync(createdPath)) {
@@ -428,7 +495,11 @@ export function reserveAdr({
       }
     }
 
-    const indexRow = `| ${padded} | ${cleanTitle} | Proposed | ${now.toISOString().slice(0, 10)} | ${scope || 'global'} | \`${suggestedFile}\` |`;
+    const indexRow = style.useThreeColIndex
+      ? (style.useLinkCol0
+          ? `| [${displayId}](./${suggestedFile}) | ${cleanTitle} | Proposed (${today}) |`
+          : `| ${displayId} | ${cleanTitle} | Proposed (${today}) |`)
+      : `| ${displayId} | ${cleanTitle} | Proposed | ${today} | ${scope || 'global'} | \`${suggestedFile}\` |`;
 
     return {
       ok: true,

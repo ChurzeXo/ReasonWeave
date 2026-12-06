@@ -230,10 +230,26 @@ describe('units/adr: 并发占号 (reserve) 与跨分支/跨工作树撞号预�
       assert.ok(!collideJson.collisions.some((c) => c.id === '0001'), '同源 ADR-001 不应误报撞号');
 
       // 3. reserve 应跨 worktree/分支/3列INDEX 避开 115 与 116，分配 0117
-      const resv = runAdr(tmpDir, ['reserve', 'Next Compatible ADR', '--dir', tmpDir, '--json']);
+      // 且沿用目标仓库的 ADR-NNN-*.md + 3 列 [ADR-NNN](./...) 风格（含 --create 正文标题）
+      fs.mkdirSync(path.join(adrDir, 'templates'), { recursive: true });
+      fs.writeFileSync(
+        path.join(adrDir, 'templates', 'adr-template.md'),
+        '# ADR-XXX: <标题>\n\n- **状态（Status）**：Proposed\n- **冻结日期**：YYYY-MM-DD\n'
+      );
+      const resv = runAdr(tmpDir, ['reserve', 'Next Compatible ADR', '--create', '--dir', tmpDir, '--json']);
       assert.equal(resv.status, 0, resv.stderr);
       const resvJson = JSON.parse(resv.stdout);
       assert.equal(resvJson.id, '0117');
+      assert.equal(resvJson.suggestedFile, 'ADR-117-next-compatible-adr.md');
+      assert.equal(resvJson.suggestedPath, 'group/architecture/adr/ADR-117-next-compatible-adr.md');
+      assert.match(
+        resvJson.indexRow,
+        /^\|\s*\[ADR-117\]\(\.\/ADR-117-next-compatible-adr\.md\)\s*\|\s*Next Compatible ADR\s*\|\s*Proposed \(\d{4}-\d{2}-\d{2}\)\s*\|$/
+      );
+      assert.ok(fs.existsSync(resvJson.createdPath), '--create 应生成 ADR-117-... 草案文件');
+      const createdBody = fs.readFileSync(resvJson.createdPath, 'utf8');
+      assert.match(createdBody, /^# ADR-117: Next Compatible ADR/m);
+      fs.rmSync(resvJson.createdPath);
 
       // 4. 3 列 INDEX.md 断链检查 & NNN 与 ADR-NNN 同号混用去重检查
       fs.writeFileSync(
