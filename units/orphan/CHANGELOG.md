@@ -1,5 +1,9 @@
 # Changelog — units/orphan
 
+## [Unreleased]
+
+- **CLI 参数 Fail-Closed 加固 (`bin/lab-orphan.mjs`)**：全子命令支持 `--help` / `-h`，接入 `bin/cli-args.mjs` 校验 `--out` / `--stack` / `--base` / `--candidates` 取值并拦截未知选项。
+
 ## [2.5.0] - 2026-12-02
 
 ### Added

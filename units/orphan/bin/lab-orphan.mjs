@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readToolkitVersion } from '../../../bin/version.mjs';
+import { hasHelpFlag, hasVersionFlag, parseCliArgs } from '../../../bin/cli-args.mjs';
 import { Solver } from '../core/solver.mjs';
 import { SolverProtocol } from '../core/protocol-s1-s3.mjs';
 import { DiffChecker } from '../core/diff-checker.mjs';
@@ -70,13 +71,19 @@ async function runTestSolver() {
   }
 }
 
-async function runScan() {
-  const isJson = args.includes('--json');
-  const includeAlive = args.includes('--include-alive');
-  const outIdx = args.indexOf('--out');
-  const outFile = outIdx !== -1 && args[outIdx + 1] ? args[outIdx + 1] : null;
-  const stackIdx = args.indexOf('--stack');
-  const stack = stackIdx !== -1 && args[stackIdx + 1] ? args[stackIdx + 1] : 'auto';
+async function runScan(subArgs) {
+  const parsed = parseCliArgs(subArgs, {
+    booleanFlags: ['--json', '--include-alive'],
+    valueFlags: ['--out', '--stack'],
+  });
+  if (!parsed.ok) {
+    console.error(`❌ ${parsed.message}`);
+    process.exit(2);
+  }
+  const isJson = parsed.flags.has('--json');
+  const includeAlive = parsed.flags.has('--include-alive');
+  const outFile = parsed.values['--out'] || null;
+  const stack = parsed.values['--stack'] || 'auto';
 
   const solver = new Solver({
     repoDir: process.cwd(),
@@ -117,11 +124,18 @@ async function runScan() {
   console.log();
 }
 
-async function runCheckDiff() {
-  const isStaged = args.includes('--staged');
-  const isJson = args.includes('--json');
-  const baseIdx = args.indexOf('--base');
-  const base = baseIdx !== -1 && args[baseIdx + 1] ? args[baseIdx + 1] : 'HEAD~1';
+async function runCheckDiff(subArgs) {
+  const parsed = parseCliArgs(subArgs, {
+    booleanFlags: ['--staged', '--json'],
+    valueFlags: ['--base'],
+  });
+  if (!parsed.ok) {
+    console.error(`❌ ${parsed.message}`);
+    process.exit(2);
+  }
+  const isStaged = parsed.flags.has('--staged');
+  const isJson = parsed.flags.has('--json');
+  const base = parsed.values['--base'] || 'HEAD~1';
 
   const checker = new DiffChecker({
     repoDir: process.cwd(),
@@ -154,10 +168,17 @@ async function runCheckDiff() {
   process.exit(0);
 }
 
-async function runClean() {
-  const isDryRun = args.includes('--dry-run') || !args.includes('--force');
-  const candIdx = args.indexOf('--candidates');
-  const candFile = candIdx !== -1 && args[candIdx + 1] ? args[candIdx + 1] : null;
+async function runClean(subArgs) {
+  const parsed = parseCliArgs(subArgs, {
+    booleanFlags: ['--dry-run', '--force'],
+    valueFlags: ['--candidates'],
+  });
+  if (!parsed.ok) {
+    console.error(`❌ ${parsed.message}`);
+    process.exit(2);
+  }
+  const isDryRun = parsed.flags.has('--dry-run') || !parsed.flags.has('--force');
+  const candFile = parsed.values['--candidates'] || null;
 
   console.log(`\n🧹 Orphan Clean 安全修剪清理器 ${isDryRun ? '(模拟演练 Dry-Run)' : ''}:`);
 
@@ -204,10 +225,17 @@ async function runClean() {
   }
 }
 
-async function runCheckDeps() {
-  const isStrict = args.includes('--strict') || args.includes('--fail-on-orphans');
-  const isJson = args.includes('--json');
-  const includeOptional = args.includes('--include-optional');
+async function runCheckDeps(subArgs) {
+  const parsed = parseCliArgs(subArgs, {
+    booleanFlags: ['--strict', '--fail-on-orphans', '--json', '--include-optional'],
+  });
+  if (!parsed.ok) {
+    console.error(`❌ ${parsed.message}`);
+    process.exit(2);
+  }
+  const isStrict = parsed.flags.has('--strict') || parsed.flags.has('--fail-on-orphans');
+  const isJson = parsed.flags.has('--json');
+  const includeOptional = parsed.flags.has('--include-optional');
   const solver = new OrphanDepsSolver({ repoDir: process.cwd() });
   const report = await solver.scanDetailed({ includeOptional });
 
@@ -276,8 +304,15 @@ async function runCheckDeps() {
   }
 }
 
-async function runScanSecrets() {
-  const isStrict = args.includes('--strict') || args.includes('--fail-on-findings');
+async function runScanSecrets(subArgs) {
+  const parsed = parseCliArgs(subArgs, {
+    booleanFlags: ['--strict', '--fail-on-findings'],
+  });
+  if (!parsed.ok) {
+    console.error(`❌ ${parsed.message}`);
+    process.exit(2);
+  }
+  const isStrict = parsed.flags.has('--strict') || parsed.flags.has('--fail-on-findings');
   const solver = new OrphanDepsSolver({ repoDir: process.cwd() });
   const findings = solver.scanSecrets();
   if (findings.length === 0) {
@@ -296,38 +331,41 @@ async function runScanSecrets() {
 }
 
 // ── 路由执行 ──────────────────────────────────────────────────────────
+if (hasVersionFlag(args) || command === 'version') {
+  console.log(`lab-orphan CLI · v${ORPHAN_VERSION} (units/orphan)`);
+  process.exit(0);
+}
+if (args.length === 0 || hasHelpFlag(args) || command === 'help') {
+  showHelp();
+  process.exit(0);
+}
+
+const subArgs = args.slice(1);
 switch (command) {
-  case '--version':
-  case '-v':
-  case 'version':
-    console.log(`lab-orphan CLI · v${ORPHAN_VERSION} (units/orphan)`);
-    process.exit(0);
-    break;
   case 'test-solver':
   case 'test':
     await runTestSolver();
     break;
   case 'scan':
-    await runScan();
+    await runScan(subArgs);
     break;
   case 'check-diff':
-    await runCheckDiff();
+    await runCheckDiff(subArgs);
     break;
   case 'check-deps':
   case 'orphan-deps':
-    await runCheckDeps();
+    await runCheckDeps(subArgs);
     break;
   case 'scan-secrets':
   case 'secrets':
-    await runScanSecrets();
+    await runScanSecrets(subArgs);
     break;
   case 'clean':
-    await runClean();
+    await runClean(subArgs);
     break;
-  case 'help':
-  case '--help':
-  case '-h':
   default:
+    console.error(`❌ 未知命令: ${command}`);
     showHelp();
+    process.exit(2);
     break;
 }
