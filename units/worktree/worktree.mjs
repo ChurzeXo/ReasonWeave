@@ -32,6 +32,13 @@ function runCmd(cmd, options = {}) {
 }
 
 function getRepoRoot() {
+  const commonDirRaw = runCmd('git rev-parse --git-common-dir', { ignoreError: true });
+  if (commonDirRaw) {
+    const commonDir = path.resolve(process.cwd(), commonDirRaw);
+    if (path.basename(commonDir) === '.git') {
+      return path.dirname(commonDir);
+    }
+  }
   const root = runCmd('git rev-parse --show-toplevel', { ignoreError: true });
   if (!root) {
     console.error('❌ 错误: 当前目录不在 Git 仓库管理下，无法使用 worktree 隔离。');
@@ -220,6 +227,8 @@ function list(options = {}) {
   const blocks = rawList.split('\n\n').filter(Boolean);
 
   const worktreeBase = path.join(repoRoot, '.worktrees');
+  let normBase = worktreeBase;
+  try { normBase = fs.realpathSync(worktreeBase); } catch {}
 
   for (const block of blocks) {
     const lines = block.split('\n');
@@ -233,7 +242,9 @@ function list(options = {}) {
       if (line.startsWith('branch ')) branch = line.replace('branch ', '').trim();
     }
 
-    if (wtPath.startsWith(worktreeBase)) {
+    let normWt = wtPath;
+    try { if (wtPath) normWt = fs.realpathSync(wtPath); } catch {}
+    if (normWt && (normWt.startsWith(normBase + path.sep) || wtPath.startsWith(worktreeBase + path.sep))) {
       const ticketId = path.basename(wtPath);
       entries.push({ ticketId, path: wtPath, head: head.substring(0, 7), branch });
     }

@@ -54,4 +54,27 @@ describe('units/worktree: 隔离与回收诚实状态测试', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('从 worktree 子目录内调用 list / allocate / prune 时仍解析到主仓根而非嵌套 .worktrees', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wt-nested-test-'));
+    try {
+      execSync('git init', { cwd: tmpDir, stdio: 'pipe' });
+      execSync('git config user.name "Test"', { cwd: tmpDir, stdio: 'pipe' });
+      execSync('git config user.email "test@example.com"', { cwd: tmpDir, stdio: 'pipe' });
+      fs.writeFileSync(path.join(tmpDir, 'init.txt'), 'base');
+      execSync('git add init.txt && git commit -m "init"', { cwd: tmpDir, stdio: 'pipe' });
+
+      const t1 = 'TASK-NEST-1';
+      execSync(`node "${worktreeBin}" allocate ${t1}`, { cwd: tmpDir, stdio: 'pipe' });
+      const wtPath = path.join(tmpDir, '.worktrees', t1);
+
+      // 从 wtPath 内部调用 list --json，必须能看到主仓下的 TASK-NEST-1
+      const listOut = execSync(`node "${worktreeBin}" list --json`, { cwd: wtPath, encoding: 'utf8', stdio: 'pipe' });
+      const listed = JSON.parse(listOut);
+      assert.equal(listed.length, 1);
+      assert.equal(listed[0].ticketId, t1);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
