@@ -11,6 +11,7 @@ import path from 'node:path';
 import { execSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { readToolkitVersion } from '../../bin/version.mjs';
+import { hasHelpFlag, parseCliArgs } from '../../bin/cli-args.mjs';
 import { doctorReviewGate, installOpenGrep } from './opengrep-installer.mjs';
 
 const SCRIPT_ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -292,39 +293,28 @@ ${commands.join('\n')}
   }
 }
 
-function getFlagValue(argv, flag) {
-  const idx = argv.indexOf(flag);
-  return idx !== -1 && idx + 1 < argv.length && !argv[idx + 1].startsWith('--') ? argv[idx + 1] : undefined;
-}
-
-function runDoctor(jsonMode) {
-  const report = doctorReviewGate();
-  if (jsonMode) {
-    console.log(JSON.stringify({ review_gate_version: REVIEW_GATE_VERSION, ...report }, null, 2));
-    process.exit(0);
+async function runInstallOpenGrep(argv) {
+  const parsed = parseCliArgs(argv, {
+    booleanFlags: ['--require-checksum', '--dry-run', '--json'],
+    valueFlags: ['--version', '--sha256', '--offline-dir', '--install-dir', '--asset-name'],
+  });
+  const jsonMode = argv.includes('--json');
+  if (!parsed.ok) {
+    if (jsonMode) {
+      console.error(JSON.stringify({ installed: false, error: parsed.message }, null, 2));
+    } else {
+      console.error(`❌ ${parsed.message}`);
+    }
+    process.exit(2);
   }
-  console.log(`\n🛡️  Review Gate 引擎自检 (v${REVIEW_GATE_VERSION} · ${report.platform}/${report.arch}):`);
-  console.log(`  - active engine  : ${report.engine} (fallback=${report.fallback})`);
-  console.log(`  - version        : ${report.version || 'N/A'}`);
-  console.log(`  - opengrep       : ${report.opengrep.available ? `✅ ${report.opengrep.path} (${report.opengrep.version})` : `❌ 未安装 (期望资产: ${report.expected_asset || 'N/A'}, 推荐锁定版本: ${report.pinned_version})`}`);
-  console.log(`  - ruff fallback  : ${report.ruff.available ? `✅ ${report.ruff.path} (${report.ruff.version})` : '未安装'}`);
-  if (report.engine === 'none') {
-    console.log(`\n💡 安装指引: lab review-gate install-opengrep [--version ${report.pinned_version}] [--sha256 <hex>]\n`);
-  } else {
-    console.log();
-  }
-  process.exit(0);
-}
-
-async function runInstallOpenGrep(argv, jsonMode) {
   const opts = {
-    version: getFlagValue(argv, '--version'),
-    sha256: getFlagValue(argv, '--sha256'),
-    requireChecksum: argv.includes('--require-checksum'),
-    offlineDir: getFlagValue(argv, '--offline-dir'),
-    installDir: getFlagValue(argv, '--install-dir'),
-    assetName: getFlagValue(argv, '--asset-name'),
-    dryRun: argv.includes('--dry-run'),
+    version: parsed.values['--version'],
+    sha256: parsed.values['--sha256'],
+    requireChecksum: parsed.flags.has('--require-checksum'),
+    offlineDir: parsed.values['--offline-dir'],
+    installDir: parsed.values['--install-dir'],
+    assetName: parsed.values['--asset-name'],
+    dryRun: parsed.flags.has('--dry-run'),
   };
   try {
     const res = await installOpenGrep(opts);
@@ -386,13 +376,30 @@ install-opengrep 选项:
 `);
 }
 
+function runDoctor(jsonMode) {
+  const report = doctorReviewGate();
+  if (jsonMode) {
+    console.log(JSON.stringify({ review_gate_version: REVIEW_GATE_VERSION, ...report }, null, 2));
+    process.exit(0);
+  }
+  console.log(`\n🛡️  Review Gate 引擎自检 (v${REVIEW_GATE_VERSION} · ${report.platform}/${report.arch}):`);
+  console.log(`  - active engine  : ${report.engine} (fallback=${report.fallback})`);
+  console.log(`  - version        : ${report.version || 'N/A'}`);
+  console.log(`  - opengrep       : ${report.opengrep.available ? `✅ ${report.opengrep.path} (${report.opengrep.version})` : `❌ 未安装 (期望资产: ${report.expected_asset || 'N/A'}, 推荐锁定版本: ${report.pinned_version})`}`);
+  console.log(`  - ruff fallback  : ${report.ruff.available ? `✅ ${report.ruff.path} (${report.ruff.version})` : '未安装'}`);
+  if (report.engine === 'none') {
+    console.log(`\n💡 安装指引: lab review-gate install-opengrep [--version ${report.pinned_version}] [--sha256 <hex>]\n`);
+  } else {
+    console.log();
+  }
+  process.exit(0);
+}
+
 // CLI 解析
-const isJson = args.includes('--json');
-const isAutoReceipt = args.includes('--auto-receipt');
-const cmdIdx = args.indexOf('--cmd');
-const explicitCmd = cmdIdx !== -1 ? args[cmdIdx + 1] : undefined;
-const wtIdx = args.indexOf('--worktree');
-const explicitWt = wtIdx !== -1 ? args[wtIdx + 1] : undefined;
+if (hasHelpFlag(args) || args.length === 0 || command === 'help') {
+  showHelp();
+  process.exit(0);
+}
 
 switch (command) {
   case '--version':
@@ -401,25 +408,39 @@ switch (command) {
     console.log(`baton-audit-runner CLI · v${REVIEW_GATE_VERSION} (units/review-gate)`);
     process.exit(0);
     break;
-  case 'doctor':
-    runDoctor(isJson);
+  case 'doctor': {
+    const parsed = parseCliArgs(args.slice(1), { booleanFlags: ['--json'] });
+    if (!parsed.ok) {
+      console.error(`❌ ${parsed.message}`);
+      process.exit(2);
+    }
+    runDoctor(parsed.flags.has('--json'));
     break;
+  }
   case 'install-opengrep':
-    await runInstallOpenGrep(args.slice(1), isJson);
+    await runInstallOpenGrep(args.slice(1));
     break;
   case 'run':
-  case 'check':
-    runAudit(args[1], {
-      cmd: explicitCmd,
-      worktree: explicitWt,
-      autoReceipt: isAutoReceipt,
-      json: isJson,
+  case 'check': {
+    const parsed = parseCliArgs(args.slice(1), {
+      booleanFlags: ['--auto-receipt', '--json'],
+      valueFlags: ['--cmd', '--worktree'],
+      allowNegativeValueFlags: ['--cmd'],
+    });
+    if (!parsed.ok) {
+      console.error(`❌ ${parsed.message}`);
+      process.exit(2);
+    }
+    runAudit(parsed.positionals[0], {
+      cmd: parsed.values['--cmd'],
+      worktree: parsed.values['--worktree'],
+      autoReceipt: parsed.flags.has('--auto-receipt'),
+      json: parsed.flags.has('--json'),
     });
     break;
-  case 'help':
-  case '--help':
-  case '-h':
+  }
   default:
+    console.error(`❌ 未知命令: ${command}`);
     showHelp();
-    break;
+    process.exit(2);
 }

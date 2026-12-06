@@ -1,5 +1,9 @@
 # Changelog — review-gate
 
+## [Unreleased]
+
+- **CLI 参数 Fail-Closed 加固 (`clean-runner.mjs`)**：`run` / `doctor` / `install-opengrep` 统一支持 `--help` / `-h` 并校验选项取值与未知选项（保留 `install-opengrep --version <tag>` 语义）。
+
 ## [2.5.0] - 2026-12-02
 - **跨平台 OpenGrep 安装器与 SHA-256 验签 (`opengrep-installer.mjs` + `opengrep-manifest.json`)**：支持 `darwin-arm64`、`darwin-x64`、`linux-x64`、`linux-arm64`、`win32-x64`（含 ARM64 模拟提示）平台资产解析、版本锁定（默认 `v1.30.2`）、`--offline-dir` 离线安装、`--sha256` / `--require-checksum` Fail-Closed 校验与 `--dry-run` 预览。
 - **结构化引擎自检 (`lab review-gate doctor [--json]`)**：支持 Mac/Linux 与 Windows `.exe`/`.cmd` (`%LOCALAPPDATA%\ReasonWeave\bin`) 探测，打印真实 `engine` / `version` / `fallback`。
