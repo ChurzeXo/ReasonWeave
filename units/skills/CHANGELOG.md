@@ -1,6 +1,13 @@
 # units/skills 变更日志 (CHANGELOG)
 
-## [Unreleased]
+## [2.5.2] - 2026-12-06
+
+### Added
+- Claude Code 安装目标 `--client claude-code`：工作流 Skills 可在 Claude Code 中作为 `/rw-*` 原生命令使用；Codex 保持 `$rw-*` / `/skills` 入口。
+
+### Fixed
+- Skills 安装器会拒绝覆盖消费方同名技能，并在冲突时避免部分安装。
+
 
 ### Added
 - 增加 `--client codex|claude-code` 安装目标；Claude Code 项目/用户级安装到其原生 Skills 目录，可直接调用 `/rw-*`。
