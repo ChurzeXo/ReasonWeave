@@ -1,6 +1,6 @@
 # Changelog — units/worktree
 
-## [Unreleased]
+## [2.5.3] - 2026-12-06
 
 ### Fixed
 - `getRepoRoot()` 优先通过 `git rev-parse --git-common-dir` 解析主仓根目录，避免从 `.worktrees/<id>` 子目录内部调用 `baton-worktree` 时误把工作树自身当成主仓根；`list` 同步基于 `realpathSync` 对齐路径前缀。

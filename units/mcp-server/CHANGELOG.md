@@ -2,7 +2,7 @@
 
 All notable changes to this unit will be documented in this file.
 
-## [Unreleased]
+## [2.5.3] - 2026-12-06
 
 ### Fixed
 - `baton_lane` 移除 `lane` 字段硬编码 `enum: ['impl', 'audit', 'arch']`，恢复对 `coordinator` 及 `.handoff-hub.json` 自定义 lane 的支持；`baton_new` 投影元数据的默认 `from_lane` 与 CLI `impl -> coordinator` 推导对齐。
