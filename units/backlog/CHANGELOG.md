@@ -1,6 +1,6 @@
 # Backlog System Changelog
 
-## [Unreleased]
+## [2.6.3] - 2026-12-06
 
 - **CLI 参数 Fail-Closed 加固 (`backlog-cli.mjs`)**：全子命令优先响应 `--help` / `-h` 与 `--version` / `-v`；接入 `bin/cli-args.mjs` 拦截值参数吞并 `--flag`（如 `--dir --json`）与未知选项，并支持参数置于位置参数之前。
 

@@ -1,6 +1,6 @@
 # Changelog — units/worktree
 
-## [Unreleased]
+## [2.6.3] - 2026-12-06
 
 - **CLI 参数 Fail-Closed 加固 (`worktree.mjs`)**：全子命令优先响应 `--help` / `-h`，接入 `bin/cli-args.mjs` 严格拦截未知选项（防止 `clean-all --dry-run` 等误删工作区）、缺失值参数及非法 `scope` 子动作。
 

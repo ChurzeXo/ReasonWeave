@@ -1,6 +1,6 @@
 # Changelog — preflight
 
-## [Unreleased]
+## [2.6.3] - 2026-12-06
 
 - **CLI 参数 Fail-Closed 加固 (`preflight-cli.mjs`)**：全子命令支持 `--help` / `-h`；`inspect` / `update` 校验 `--dir` 取值并拦截未知选项（Exit 2）。
 

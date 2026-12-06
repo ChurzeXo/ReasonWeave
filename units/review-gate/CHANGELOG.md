@@ -1,6 +1,6 @@
 # Changelog — review-gate
 
-## [Unreleased]
+## [2.6.3] - 2026-12-06
 
 - **CLI 参数 Fail-Closed 加固 (`clean-runner.mjs`)**：`run` / `doctor` / `install-opengrep` 统一支持 `--help` / `-h` 并校验选项取值与未知选项（保留 `install-opengrep --version <tag>` 语义）。
 

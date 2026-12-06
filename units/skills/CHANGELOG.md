@@ -1,6 +1,6 @@
 # units/skills 变更日志 (CHANGELOG)
 
-## [Unreleased]
+## [2.6.3] - 2026-12-06
 
 - **CLI 参数 Fail-Closed 加固 (`skills.mjs` + `bin/task-brief.mjs` + `bin/review-package.mjs`)**：`install` / `list` / `check` / `brief` / `review` 均支持 `--help` / `-h` 零副作用打印至 stdout，并拦截未知选项与空 `--client` 取值。
 

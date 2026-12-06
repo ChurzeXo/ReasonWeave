@@ -1,6 +1,6 @@
 # ADR System Changelog
 
-## [Unreleased]
+## [2.6.3] - 2026-12-06
 
 - **CLI Fail-Closed 加固与 `--dry-run` 预览 (`scripts/adr-init.mjs` + `scripts/adr-registry.mjs`)**：
   - `adr-init` 空参数或 `--help` / `-h` 统一打印帮助并以 Exit 0 退出，不再静默在当前目录初始化 `./adr/`；全部子命令（`reserve` / `check` / `reservations` / `match`）均支持 `--help` / `-h`。
