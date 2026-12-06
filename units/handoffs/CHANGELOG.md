@@ -4,6 +4,11 @@
 > **当前契约与唯一真相源仍是 [`README.md`](README.md)**；行为规范只以 README 为准，本文件仅供追溯。
 > 条目逐字保留原始变更记录（含被后续版本推翻的历史留痕），不做回改。
 
+## [Unreleased]
+
+- 修复 `baton anchor --help` / `-h` 在缺少工单参数时误以 Exit 2 退出的问题；帮助文本改写至 stdout 并以 Exit 0 结束，缺参仍保持 Exit 2。
+- 增加 `anchor --help`、`anchor -h` 与缺参负向回归覆盖。
+
 ---
 
 ## [2.5.1] - 2026-12-06 · 目标进度与窗口工作流（更新 STUB_BODY，消费方升级后需重跑 baton install）

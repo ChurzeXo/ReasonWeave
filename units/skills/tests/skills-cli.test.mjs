@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -83,6 +83,44 @@ describe('units/skills: CLI 物理契约与沙箱安装测试 (ADR-0013 / ADR-00
 
       const skillFile = path.join(installedSkillsDir, 'systematic-debugging', 'SKILL.md');
       assert.ok(fs.existsSync(skillFile));
+    } finally {
+      sandbox.cleanup();
+    }
+  });
+
+  it('install --client claude-code 将技能挂载到 .claude/skills/，作为宿主原生斜杠技能', () => {
+    const sandbox = createSandbox();
+    try {
+      execFileSync(process.execPath, [CLI_PATH, 'install', '--project', '--client', 'claude-code'], {
+        cwd: sandbox.dir,
+        encoding: 'utf8',
+      });
+      const installed = path.join(sandbox.dir, '.claude', 'skills');
+      for (const name of ['rw-start', 'rw-audit', 'rw-audit-matrix']) {
+        const skillDir = path.join(installed, name);
+        assert.ok(fs.lstatSync(skillDir).isSymbolicLink());
+        assert.ok(fs.existsSync(path.join(skillDir, 'SKILL.md')));
+      }
+    } finally {
+      sandbox.cleanup();
+    }
+  });
+
+  it('install 拒绝覆盖同名消费方技能并保留原内容', () => {
+    const sandbox = createSandbox();
+    try {
+      const protectedSkill = path.join(sandbox.dir, '.claude', 'skills', 'rw-start');
+      fs.mkdirSync(protectedSkill, { recursive: true });
+      fs.writeFileSync(path.join(protectedSkill, 'SKILL.md'), 'consumer-owned');
+      const result = spawnSync(process.execPath, [CLI_PATH, 'install', '--client', 'claude-code'], {
+        cwd: sandbox.dir,
+        encoding: 'utf8',
+      });
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /拒绝覆盖/);
+      assert.equal(fs.readFileSync(path.join(protectedSkill, 'SKILL.md'), 'utf8'), 'consumer-owned');
+      assert.equal(fs.existsSync(path.join(sandbox.dir, '.claude', 'skills', 'brainstorming')), false,
+        '发现冲突时应在写入任何官方 Skill 前失败');
     } finally {
       sandbox.cleanup();
     }

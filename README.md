@@ -76,12 +76,15 @@ npm link
 
 ### 可复用 Agent 工作流 Skills
 
-ReasonWeave 的 Skills 可按项目安装，也可由已支持的 MCP Skills 客户端原生加载。消费项目安装后，按客户端的调用方式使用 `rw-start`、`rw-audit` 或 `rw-audit-matrix`；**Skill 名称不会自动变成所有客户端通用的 `/命令`**。Codex 可用 `$rw-start` 或 `/skills` 选择器；其他客户端按其原生 Skill 机制调用。
+ReasonWeave 的 Skills 可按宿主安装。**Codex 使用 `$rw-start` 或 `/skills`；Claude Code 可把同一批 Skills 暴露为字面 `/rw-start`、`/rw-audit` 和 `/rw-audit-matrix`。**不同客户端的命令注册机制不通用。
 
 ```bash
 cd /path/to/your-project
-lab skills install --project
+lab skills install --project --client codex       # Codex: $rw-start 或 /skills
+lab skills install --project --client claude-code # Claude Code: /rw-start 等
 ```
+
+Codex 目前不提供受支持的根级自定义 `/rw-*` 注册方式；其旧 [Custom Prompts](https://developers.openai.com/codex/custom-prompts) 机制已弃用。不要把 `/prompts:rw-start` 或 Skill 名称误称为 Codex 的 `/rw-start` 命令。
 
 安装细节、客户端激活边界及审计入口区别见 [Skills 使用与安装指南](units/skills/README.md#新窗口入口-rw-start) 和 [INSTALL.md](INSTALL.md#skills-安装与客户端调用)。
 
