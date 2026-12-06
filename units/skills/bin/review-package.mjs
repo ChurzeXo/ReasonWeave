@@ -4,9 +4,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 
-function printUsage() {
-  console.error('用法: review-package <base_commit> <head_commit> [outfile]');
-  console.error('示例: review-package main HEAD review.diff');
+function printUsage(toStdout = false) {
+  const out = toStdout ? console.log : console.error;
+  out('用法: review-package <base_commit> <head_commit> [outfile]');
+  out('示例: review-package main HEAD review.diff');
 }
 
 export function generateReviewPackage(base, head, options = {}) {
@@ -63,6 +64,10 @@ export function generateReviewPackage(base, head, options = {}) {
 }
 
 export function run(args = process.argv.slice(2)) {
+  if (args.includes('--help') || args.includes('-h')) {
+    printUsage(true);
+    process.exit(0);
+  }
   if (args.length < 2) {
     printUsage();
     process.exit(1);

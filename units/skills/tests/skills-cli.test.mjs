@@ -142,4 +142,31 @@ describe('units/skills: CLI 物理契约与沙箱安装测试 (ADR-0013 / ADR-00
       sandbox.cleanup();
     }
   });
+
+  it('Fail-Closed 守卫：install --help / brief --help 不写入磁盘，未知选项退出 2', () => {
+    const sandbox = createSandbox();
+    try {
+      const helpInstall = execFileSync(process.execPath, [CLI_PATH, 'install', '--help'], {
+        cwd: sandbox.dir,
+        encoding: 'utf8',
+      });
+      assert.match(helpInstall, /ReasonWeave Skills CLI/);
+      assert.deepEqual(fs.readdirSync(sandbox.dir), []);
+
+      const helpBrief = execFileSync(process.execPath, [CLI_PATH, 'brief', '--help'], {
+        cwd: sandbox.dir,
+        encoding: 'utf8',
+      });
+      assert.match(helpBrief, /task-brief/);
+
+      const unknownFlag = spawnSync(process.execPath, [CLI_PATH, 'install', '--dry-run'], {
+        cwd: sandbox.dir,
+        encoding: 'utf8',
+      });
+      assert.equal(unknownFlag.status, 2);
+      assert.deepEqual(fs.readdirSync(sandbox.dir), []);
+    } finally {
+      sandbox.cleanup();
+    }
+  });
 });

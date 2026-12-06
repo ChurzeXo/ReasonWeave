@@ -3,9 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-function printUsage() {
-  console.error('用法: task-brief <plan_file> <task_id> [outfile]');
-  console.error('示例: task-brief docs/plan.md 2 task-2-brief.md');
+function printUsage(toStdout = false) {
+  const out = toStdout ? console.log : console.error;
+  out('用法: task-brief <plan_file> <task_id> [outfile]');
+  out('示例: task-brief docs/plan.md 2 task-2-brief.md');
 }
 
 export function extractTaskBrief(planContent, targetTaskId) {
@@ -57,6 +58,10 @@ export function extractTaskBrief(planContent, targetTaskId) {
 }
 
 export function run(args = process.argv.slice(2)) {
+  if (args.includes('--help') || args.includes('-h')) {
+    printUsage(true);
+    process.exit(0);
+  }
   if (args.length < 2) {
     printUsage();
     process.exit(1);

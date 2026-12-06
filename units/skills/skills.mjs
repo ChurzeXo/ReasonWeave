@@ -4,6 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { readToolkitVersion } from '../../bin/version.mjs';
+import { hasHelpFlag, hasVersionFlag, parseCliArgs } from '../../bin/cli-args.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -137,17 +138,32 @@ function installSkills(options = {}) {
 function run(args = process.argv.slice(2)) {
   const cmd = args[0];
 
-  if (!cmd || cmd === '--help' || cmd === '-h' || cmd === 'help') {
+  if (cmd === 'brief') {
+    import('./bin/task-brief.mjs').then((m) => m.run(args.slice(1)));
+    return;
+  }
+
+  if (cmd === 'review') {
+    import('./bin/review-package.mjs').then((m) => m.run(args.slice(1)));
+    return;
+  }
+
+  if (!cmd || cmd === '--help' || cmd === '-h' || cmd === 'help' || hasHelpFlag(args)) {
     printHelp();
     process.exit(0);
   }
 
-  if (cmd === '--version' || cmd === '-v' || cmd === 'version') {
+  if (cmd === '--version' || cmd === '-v' || cmd === 'version' || hasVersionFlag(args)) {
     console.log(`v${VERSION}`);
     process.exit(0);
   }
 
   if (cmd === 'list') {
+    const parsed = parseCliArgs(args.slice(1), {});
+    if (!parsed.ok) {
+      console.error(`❌ ${parsed.message}`);
+      process.exit(2);
+    }
     const skills = listSkills();
     console.log(`\n📦 官方微观工程原子技能库 (v${VERSION}):\n`);
     for (const s of skills) {
@@ -158,15 +174,27 @@ function run(args = process.argv.slice(2)) {
   }
 
   if (cmd === 'check') {
+    const parsed = parseCliArgs(args.slice(1), {});
+    if (!parsed.ok) {
+      console.error(`❌ ${parsed.message}`);
+      process.exit(2);
+    }
     const ok = checkSkills();
     process.exit(ok ? 0 : 1);
   }
 
   if (cmd === 'install') {
-    const isGlobal = args.includes('--global');
-    const isCopy = args.includes('--copy');
-    const clientIndex = args.indexOf('--client');
-    const client = clientIndex >= 0 ? args[clientIndex + 1] : 'codex';
+    const parsed = parseCliArgs(args.slice(1), {
+      booleanFlags: ['--project', '--global', '--copy'],
+      valueFlags: ['--client'],
+    });
+    if (!parsed.ok) {
+      console.error(`❌ ${parsed.message}`);
+      process.exit(2);
+    }
+    const isGlobal = parsed.flags.has('--global');
+    const isCopy = parsed.flags.has('--copy');
+    const client = parsed.values['--client'] || 'codex';
     if (!['codex', 'claude-code'].includes(client)) {
       console.error(`不支持的客户端: ${client || '(空)'}。可选: codex, claude-code`);
       process.exit(2);
@@ -182,16 +210,6 @@ function run(args = process.argv.slice(2)) {
       console.error(`❌ Skills 安装失败: ${error.message}`);
       process.exit(1);
     }
-  }
-
-  if (cmd === 'brief') {
-    import('./bin/task-brief.mjs').then((m) => m.run(args.slice(1)));
-    return;
-  }
-
-  if (cmd === 'review') {
-    import('./bin/review-package.mjs').then((m) => m.run(args.slice(1)));
-    return;
   }
 
   console.error(`未知命令: ${cmd}。运行 lab-skills --help 查看帮助。`);
