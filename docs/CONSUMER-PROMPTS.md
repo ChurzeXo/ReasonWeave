@@ -151,7 +151,7 @@ baton install && baton link --check && lab doctor && baton check
   - [ ] `backlog`（待办捕获，`docs/backlogs/`）
   - [ ] `preflight`（不变量探针与提交门禁）
   - [ ] `review-gate`（代码静态扫描与评审防线）
-  - [ ] `handoffs`（工作流交接中枢，`baton` / `handoff` 命令，ReasonWeave v2.6.3）
+  - [ ] `handoffs`（工作流交接中枢，`baton` / `handoff` 命令，ReasonWeave v2.7.0）
   - [ ] `worktree`（物理工作树隔离，`baton-worktree`）
   - [ ] `orphan`（死代码与孤儿资产清道夫，`lab orphan`）
   - [ ] `spec-guard` / `drift-gate`（架构规约与漂移守卫）
@@ -188,7 +188,7 @@ baton install && baton link --check && lab doctor && baton check
    - 待办捕获：按 `$(lab path backlog)/README.md` 将待办记录至 `docs/backlogs/`。
    - 提交门禁：按 `$(lab path preflight)/README.md` 将 `$(lab path preflight)/templates/preflight.sh` 接入为提交前检查。
    - 代码质量：按 `$(lab path review-gate)/README.md` 接入本地扫描。
-   - 任务交接：运行 `baton install` 注入标准接入桩（ReasonWeave v2.6.3，双会话模型：工单基础 ID 关联发起方 origin_session，接收方使用自身会话 ID，严禁跨会话处理工单）。
+   - 任务交接：运行 `baton install` 注入标准接入桩（ReasonWeave v2.7.0，双会话模型：工单基础 ID 关联发起方 origin_session，接收方使用自身会话 ID，严禁跨会话处理工单）。
 3. **铁律**：严禁复制规则全文，只保留动态指针。接入后运行一次 `git status` 汇报。
 ```
 
@@ -196,7 +196,7 @@ baton install && baton link --check && lab doctor && baton check
 
 ### 场景五：已接入消费方升级到最新版能力库
 
-> 📋 **适用场景**：本项目已接入 lab 能力库，lab 仓刚发布功能更新（当前 **ReasonWeave Lockstep v2.6.3**，包含 **全仓统一版本号与接入桩 `stub:sha256` 指纹解耦、MCP 双桥优先策略与 `ToolAnnotations`、声明式 Role-Action 权能矩阵与会话-工单互斥粘性锁 (ADR-0019)、Windows 文件锁指数退避自愈、动态角色权能锚定 Banner、防角色漂移物理白名单、确定性 FSM 授权 (ADR-0018)、宿主后台任务契约与自主续办协议、跨客户端交接角色锚定 (ADR-0016)、双会话模型（工单基础 ID 关联发起方 origin_session，接收方使用自身会话 ID）、严禁跨会话处理工单硬门禁 (`CROSS_SESSION_MUTATION_BLOCKED`)、自主双盲审计分诊协议、密码学审计凭据与 `--auto-nonce` 自动绑定**，以及 `orphan`、`spec-guard`、`worktree`、`mcp-server`、`skills` 等全部 CLI）。
+> 📋 **适用场景**：本项目已接入 lab 能力库，lab 仓刚发布功能更新（当前 **ReasonWeave Lockstep v2.7.0**，包含 **全仓统一版本号与接入桩 `stub:sha256` 指纹解耦、MCP 双桥优先策略与 `ToolAnnotations`、声明式 Role-Action 权能矩阵与会话-工单互斥粘性锁 (ADR-0019)、Windows 文件锁指数退避自愈、动态角色权能锚定 Banner、防角色漂移物理白名单、确定性 FSM 授权 (ADR-0018)、宿主后台任务契约与自主续办协议、跨客户端交接角色锚定 (ADR-0016)、双会话模型（工单基础 ID 关联发起方 origin_session，接收方使用自身会话 ID）、严禁跨会话处理工单硬门禁 (`CROSS_SESSION_MUTATION_BLOCKED`)、自主双盲审计分诊协议、密码学审计凭据与 `--auto-nonce` 自动绑定**，以及 `orphan`、`spec-guard`、`worktree`、`mcp-server`、`skills` 等全部 CLI）。
 > 📋 **使用方式**：复制下方整块 Markdown，发给**本项目**的 AI Agent 会话；每个消费方仓各发一次。上游细节见 [INSTALL.md §4](../INSTALL.md)。
 
 ````markdown
@@ -204,7 +204,7 @@ baton install && baton link --check && lab doctor && baton check
 
 背景：本机是「单一 lab 仓 + 软链 / 动态指针」模型，没有 submodule、npm 版本依赖或 commit 钉值，因此不需要逐仓 bump 版本号。但有两样东西不会自动刷新，必须显式处理：
 ① 全局 CLI 的 bin shim（含 lab-orphan / spec-guard / drift-gate / agent-baton / rw-mcp / lab-skills 等）只在 npm link / npm install -g 时生成；
-② 全仓已升级为 **ReasonWeave v2.6.3 Lockstep 统一版本**，接入桩已改用 `stub:sha256` 内容指纹校验（与具体小版本号解耦），旧桩留在各载体里会被 `baton link --check` 判「桩内容漂移」并 exit 1，需要重跑 `baton install` 对齐。
+② 全仓已升级为 **ReasonWeave v2.7.0 Lockstep 统一版本**，接入桩已改用 `stub:sha256` 内容指纹校验（与具体小版本号解耦），旧桩留在各载体里会被 `baton link --check` 判「桩内容漂移」并 exit 1，需要重跑 `baton install` 对齐。
 
 ### 执行工序（按顺序，全部在终端真实运行，不要只静态读码）
 1. 定位并更新 lab / reasonweave：
@@ -215,7 +215,7 @@ baton install && baton link --check && lab doctor && baton check
 3. 在**本项目根目录**刷新接入桩并自检：
    ```bash
    baton install             # 幂等：刷新项目载体 + 全局载体的接入桩（需固定中文桩可加 --lang zh）
-   baton link --check        # 必须 RC=0，显示「桩指纹一致」且版本对齐 v2.6.3
+   baton link --check        # 必须 RC=0，显示「桩指纹一致」且版本对齐 v2.7.0
    baton check               # 本仓交接 / 回执合规自检；历史存量工单告警不阻断当前工单
    ```
 4. 核对新能力可达（只读）：
@@ -233,8 +233,8 @@ baton install && baton link --check && lab doctor && baton check
 - 不要修改 lab 仓内任何文件；本项目之外的仓库一律不动。
 
 ### 验收判据（全部实测满足才算完成）
-- [ ] `baton link --check` / `baton doctor` RC=0，输出「桩版本 == 引擎版本 (v2.6.3)」及 `stub:sha256` 一致
-- [ ] `lab doctor` RC=0（全部内部 CLI 均统一显示 `v2.6.3`）；`baton check` RC=0
+- [ ] `baton link --check` / `baton doctor` RC=0，输出「桩版本 == 引擎版本 (v2.7.0)」及 `stub:sha256` 一致
+- [ ] `lab doctor` RC=0（全部内部 CLI 均统一显示 `v2.7.0`）；`baton check` RC=0
 - [ ] `lab path orphan`、`lab path spec-guard`、`lab path mcp-server` 可解析且对应 README.md 存在
 - [ ] 各载体接入桩唯一且携带最新 `stub:sha256`
 - [ ] `git status --porcelain` 只有接入桩刷新带来的预期改动，无意外文件
@@ -256,7 +256,7 @@ baton install && baton link --check && lab doctor && baton check
 请将本项目已接入的架构规约与漂移守卫升级至 spec-guard v2.0，并对全仓 ADR 与生产代码执行实测对账与治愈。
 
 ### 背景与升级目标
-上位能力库 `lab-agent-toolkit` (units/spec-guard) 已正式发布 v2.6.3，重点落地三大工业级守卫机件：
+上位能力库 `lab-agent-toolkit` (units/spec-guard) 已正式发布 v2.7.0，重点落地三大工业级守卫机件：
 1. **实测数据机器信任根（ADR-064 对账）**：任何包含量化性能指标（ms, s, MB, FPS, %, Tokens, P95, INT8 等）的 ADR，严禁纯文本自述，必须显式引用 `evidence_ref: evidence/*.json` 与不可伪造的机器签名摘要（`digest: sha256:...`），容差恒等于 0%；
 2. **生产代码物理接线探针（No-Cheat 铁律）**：反查 ADR 决策在生产代码（排除测试目录）中的真实存活性，严厉拦截 `🔒Frozen` 但生产代码零符号命中的孤儿决策（ORPHAN_DECISION）；
 3. **全景三元热力表**：一键输出「断言 (Assertion) ↔ 证据 (Evidence) ↔ 接线 (Wiring)」三元闭环。
@@ -269,7 +269,7 @@ baton install && baton link --check && lab doctor && baton check
 - 确认全局已挂载最新能力库：
   ```bash
   which spec-guard || (cd ~/Documents/lab && npm link)
-  spec-guard --help  # 确认输出 (v2.6.3)
+  spec-guard --help  # 确认输出 (v2.7.0)
   ```
 
 #### 2. 全仓三元体检与基线摸底
@@ -388,7 +388,7 @@ baton install && baton link --check && lab doctor && baton check
   which lab baton lab-orphan spec-guard
   lab doctor && baton doctor
   ```
-- 接入桩以 `stub:sha256` 内容指纹为准（由 `baton install` 刷新，Lockstep v2.6.3）：
+- 接入桩以 `stub:sha256` 内容指纹为准（由 `baton install` 刷新，Lockstep v2.7.0）：
   ```bash
   baton link --check
   ```
@@ -469,7 +469,7 @@ baton install && baton link --check && lab doctor && baton check
    - `lab orphan check-deps` 清理了哪些冗余依赖包；
    - `lab orphan scan-secrets` 凭证扫描与环境变量化情况。
 2. **规范挂载情况**：
-   - 接入桩以 `stub:sha256` 内容指纹为准（由 `baton install` 刷新，Lockstep v2.6.3）；
+   - 接入桩以 `stub:sha256` 内容指纹为准（由 `baton install` 刷新，Lockstep v2.7.0）；
    - SDD / RePPIT 规范与 Tier 1/2 分级执行确认。
 3. **最终 `git status` 变更文件列表与验证结论**。
 ````

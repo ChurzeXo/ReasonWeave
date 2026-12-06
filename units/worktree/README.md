@@ -1,6 +1,6 @@
 # units/worktree — Agent 物理隔离调度与全景巡检引擎
 
-**版本**：v2.6.3（Lockstep）  
+**版本**：v2.7.0（Lockstep）  
 **定位**：多 Agent 并发物理隔离、全景 worktree 巡检与作用域防混装的基础设施引擎。
 
 ---

@@ -1,6 +1,6 @@
 # Changelog — units/worktree
 
-## [Unreleased]
+## [2.7.0] - 2026-12-06
 
 ### Added
 - **单工作树快速 Scope 拦截 (`scope check`)**：新增 `baton-worktree scope check [--path <dir>] [--staged] [--files <p1,p2,...>] [--protect-main] [--allow-main <globs>] [--require-scope] [--json]`，面向 Git `pre-commit` 与 AI Agent `PreToolUse`：
