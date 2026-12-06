@@ -54,7 +54,7 @@
 改完模板 / 脚本后，运行自动化单测套件（在系统临时目录隔离执行，不污染真实项目）：
 
 ```bash
-node --test units/adr/tests/adr-init.test.mjs
+node --test units/adr/tests/adr-init.test.mjs units/adr/tests/adr-reserve.test.mjs
 ```
 
 异常档位应 exit 2：

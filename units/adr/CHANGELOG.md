@@ -1,5 +1,13 @@
 # ADR System Changelog
 
+## [Unreleased]
+
+- **并发 ADR 编号防撞 (`scripts/adr-registry.mjs` + `adr-init.mjs`)**：
+  - 新增 `lab adr reserve "<title>" [--scope <unit>] [--tier <tier>] [--ttl-hours <n>] [--create] [--dir <repo>] [--json]`：基于 `<gitCommonDir>/adr-reservations.lock` 原子文件锁与共享账本，综合扫描当前目录、全部活跃 worktree、所有本地（及可选远程）分支树与 `INDEX.md`，确定性占号下一个 4 位 `ADR-NNNN` 编号。
+  - 新增 `lab adr check [--staged] [--include-remotes] [--dir <repo>] [--json]`：预检同号多文件、`INDEX.md` 断链与跨 worktree/未合入分支撞号（撞号返回 Exit 1）。
+  - 新增 `lab adr reservations [--release <id>] [--prune] [--dir <repo>] [--json]`：查看、释放或清理过期/已落盘占号记录。
+  - 新增沙箱回归测试 `units/adr/tests/adr-reserve.test.mjs`。
+
 ## [2.5.0] - 2026-12-02
 
 - **跨平台 Node CLI (`scripts/adr-init.mjs`)**：新增纯 Node.js 版 `adr-init` 实现（原生适配 macOS / Linux / Windows，支持 `--version` / `--help` 与 CRLF 模板归一化），新增 `tests/adr-init.test.mjs` 三档沙箱回归测试。
