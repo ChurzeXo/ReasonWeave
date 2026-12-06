@@ -207,4 +207,40 @@ describe('units/worktree: 隔离、回收诚实状态与全景巡检测试', () 
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('Fail-Closed 守卫：subcommand --help 零副作用退出 0，未知参数与缺值退出 2', () => {
+    const tmpDir = initRepo('wt-guard-');
+    try {
+      const helpOut = execFileSync(process.execPath, [WORKTREE_BIN, 'allocate', '--help'], {
+        cwd: tmpDir,
+        encoding: 'utf8',
+      });
+      assert.match(helpOut, /Baton Worktree CLI/);
+
+      execFileSync(process.execPath, [WORKTREE_BIN, 'allocate', 't-keep'], {
+        cwd: tmpDir,
+        encoding: 'utf8',
+      });
+      const dryClean = spawnSync(process.execPath, [WORKTREE_BIN, 'clean-all', '--dry-run'], {
+        cwd: tmpDir,
+        encoding: 'utf8',
+      });
+      assert.equal(dryClean.status, 2);
+      assert.ok(fs.existsSync(path.join(tmpDir, '.worktrees', 't-keep')), '未知选项绝不能触发删除 worktree');
+
+      const badBase = spawnSync(process.execPath, [WORKTREE_BIN, 'list', '--base', '--json'], {
+        cwd: tmpDir,
+        encoding: 'utf8',
+      });
+      assert.equal(badBase.status, 2);
+
+      const badScope = spawnSync(process.execPath, [WORKTREE_BIN, 'scope', 'delete', 't-keep'], {
+        cwd: tmpDir,
+        encoding: 'utf8',
+      });
+      assert.equal(badScope.status, 2);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

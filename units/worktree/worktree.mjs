@@ -11,6 +11,7 @@ import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { readToolkitVersion } from '../../bin/version.mjs';
+import { hasHelpFlag, hasVersionFlag, parseCliArgs } from '../../bin/cli-args.mjs';
 
 const SCRIPT_ROOT = path.dirname(fileURLToPath(import.meta.url));
 const WORKTREE_VERSION = readToolkitVersion(SCRIPT_ROOT);
@@ -849,7 +850,11 @@ function resolveTargetWorktreePath(repoRoot, idOrPath, explicitPath) {
 
 function handleScopeCommand(subArgs) {
   const action = subArgs[0] || 'show';
-  const opts = parseCliFlags(subArgs.slice(1));
+  if (!['set', 'show', 'clear', 'rm'].includes(action)) {
+    console.error(`❌ 未知 scope 子命令: ${action}（须为 set | show | clear | rm）`);
+    process.exit(2);
+  }
+  const opts = parseCliArgsStrict(subArgs.slice(1));
   const { repoRoot, commonDir } = getGitContext();
   const targetPath = resolveTargetWorktreePath(repoRoot, opts.positionals[0], opts.path);
 
@@ -895,6 +900,10 @@ function handleScopeCommand(subArgs) {
 }
 
 function status(ticketId) {
+  if (!ticketId) {
+    console.error('❌ 用法: baton-worktree status <ticket-id>');
+    process.exit(2);
+  }
   const cleanId = sanitizeId(ticketId);
   const { repoRoot } = getGitContext();
   const targetPath = path.join(repoRoot, '.worktrees', cleanId);
@@ -962,57 +971,62 @@ Baton Worktree CLI — Agent 物理隔离调度引擎 (units/worktree v${WORKTRE
 `);
 }
 
-function parseCliFlags(argv) {
-  const opts = {
-    json: false,
-    force: false,
-    all: false,
-    strict: false,
-    base: undefined,
-    ttlHours: undefined,
-    include: [],
-    exclude: [],
-    owner: undefined,
-    path: undefined,
-    failOn: undefined,
-    positionals: [],
-  };
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a === '--json') opts.json = true;
-    else if (a === '--force' || a === '-f') opts.force = true;
-    else if (a === '--all' || a === '-a') opts.all = true;
-    else if (a === '--strict') opts.strict = true;
-    else if (a === '--base' && i + 1 < argv.length) opts.base = argv[++i];
-    else if (a === '--ttl-hours' && i + 1 < argv.length) {
-      const n = Number(argv[++i]);
-      if (Number.isFinite(n) && n >= 0) opts.ttlHours = n;
-    }
-    else if ((a === '--scope' || a === '--include') && i + 1 < argv.length) {
-      opts.include.push(...parsePatterns(argv[++i]));
-    }
-    else if (a === '--exclude' && i + 1 < argv.length) {
-      opts.exclude.push(...parsePatterns(argv[++i]));
-    }
-    else if (a === '--owner' && i + 1 < argv.length) opts.owner = argv[++i];
-    else if (a === '--path' && i + 1 < argv.length) opts.path = argv[++i];
-    else if (a === '--fail-on' && i + 1 < argv.length) opts.failOn = argv[++i];
-    else if (!a.startsWith('-')) opts.positionals.push(a);
+function parseCliArgsStrict(argv) {
+  const parsed = parseCliArgs(argv, {
+    booleanFlags: ['--json', '--force', '-f', '--all', '-a', '--strict'],
+    valueFlags: ['--base', '--ttl-hours', '--scope', '--include', '--exclude', '--owner', '--path', '--fail-on'],
+  });
+  if (!parsed.ok) {
+    console.error(`❌ ${parsed.message}`);
+    process.exit(2);
   }
-  return opts;
+  let ttlHours;
+  if (parsed.values['--ttl-hours'] !== undefined) {
+    const n = Number(parsed.values['--ttl-hours']);
+    if (!Number.isFinite(n) || n < 0) {
+      console.error(`❌ 无效的 --ttl-hours 取值: ${parsed.values['--ttl-hours']}`);
+      process.exit(2);
+    }
+    ttlHours = n;
+  }
+  const include = [];
+  for (const val of [...(parsed.multiValues['--scope'] || []), ...(parsed.multiValues['--include'] || [])]) {
+    include.push(...parsePatterns(val));
+  }
+  const exclude = [];
+  for (const val of (parsed.multiValues['--exclude'] || [])) {
+    exclude.push(...parsePatterns(val));
+  }
+  return {
+    json: parsed.flags.has('--json'),
+    force: parsed.flags.has('--force') || parsed.flags.has('-f'),
+    all: parsed.flags.has('--all') || parsed.flags.has('-a'),
+    strict: parsed.flags.has('--strict'),
+    base: parsed.values['--base'],
+    ttlHours,
+    include,
+    exclude,
+    owner: parsed.values['--owner'],
+    path: parsed.values['--path'],
+    failOn: parsed.values['--fail-on'],
+    positionals: parsed.positionals,
+  };
 }
 
 const args = process.argv.slice(2);
-const command = args[0] || 'help';
-const parsedOpts = parseCliFlags(args.slice(1));
+if (hasVersionFlag(args) || args[0] === 'version') {
+  console.log(`baton-worktree CLI · v${WORKTREE_VERSION} (units/worktree)`);
+  process.exit(0);
+}
+if (args.length === 0 || hasHelpFlag(args) || args[0] === 'help') {
+  showHelp();
+  process.exit(0);
+}
+
+const command = args[0];
+const parsedOpts = command === 'scope' ? null : parseCliArgsStrict(args.slice(1));
 
 switch (command) {
-  case '--version':
-  case '-v':
-  case 'version':
-    console.log(`baton-worktree CLI · v${WORKTREE_VERSION} (units/worktree)`);
-    process.exit(0);
-    break;
   case 'allocate':
   case 'alloc':
     allocate(parsedOpts.positionals[0], parsedOpts);
@@ -1037,10 +1051,8 @@ switch (command) {
   case 'clean-all':
     cleanAll(parsedOpts);
     break;
-  case 'help':
-  case '--help':
-  case '-h':
   default:
+    console.error(`❌ 未知命令: ${command}`);
     showHelp();
-    break;
+    process.exit(2);
 }
