@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { readToolkitVersion } from '../../bin/version.mjs';
+import { hasHelpFlag, hasVersionFlag, parseCliArgs } from '../../bin/cli-args.mjs';
 
 const UNIT_ROOT = path.dirname(fileURLToPath(import.meta.url));
 const TEMPLATES_DIR = path.join(UNIT_ROOT, 'templates');
@@ -49,14 +50,6 @@ lab-preflight CLI — 仓库不变量探针与模板漂移检测器 (units/prefl
   drifted      与当前源模板存在差异（无定制标记，可安全同步）
   missing      目标文件尚未安装
 `);
-}
-
-function getFlagValue(argv, flag) {
-  const idx = argv.indexOf(flag);
-  if (idx !== -1 && idx + 1 < argv.length) {
-    return argv[idx + 1];
-  }
-  return undefined;
 }
 
 function normalizeLF(text) {
@@ -204,17 +197,28 @@ function main() {
   const args = process.argv.slice(2);
   const cmd = args[0] || 'help';
 
-  if (cmd === '--version' || cmd === '-v' || cmd === 'version') {
+  if (cmd === '--version' || cmd === '-v' || cmd === 'version' || hasVersionFlag(args)) {
     console.log(`lab-preflight CLI · v${PREFLIGHT_VERSION} (units/preflight)`);
     process.exit(0);
   }
-  if (cmd === '--help' || cmd === '-h' || cmd === 'help') {
+  if (cmd === '--help' || cmd === '-h' || cmd === 'help' || hasHelpFlag(args)) {
     showHelp();
     process.exit(0);
   }
 
-  const isJson = args.includes('--json');
-  const repoDir = path.resolve(getFlagValue(args, '--dir') || process.cwd());
+  const subArgs = args.slice(1);
+  const parsed = parseCliArgs(subArgs, {
+    booleanFlags: cmd === 'update' ? ['--json', '--dry-run', '--apply'] : ['--json'],
+    valueFlags: ['--dir'],
+    allowUnknownFlags: cmd === 'run',
+  });
+  if (!parsed.ok) {
+    console.error(`❌ ${parsed.message}`);
+    process.exit(2);
+  }
+
+  const isJson = parsed.flags.has('--json');
+  const repoDir = path.resolve(parsed.values['--dir'] || process.cwd());
 
   if (cmd === 'inspect') {
     const report = inspectRepo(repoDir);

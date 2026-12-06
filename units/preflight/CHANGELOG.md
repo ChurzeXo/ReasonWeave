@@ -1,5 +1,9 @@
 # Changelog — preflight
 
+## [Unreleased]
+
+- **CLI 参数 Fail-Closed 加固 (`preflight-cli.mjs`)**：全子命令支持 `--help` / `-h`；`inspect` / `update` 校验 `--dir` 取值并拦截未知选项（Exit 2）。
+
 ## [2.6.0] - 2026-12-06
 
 - **新增 A6 受保护 Tracked 运行态/证据文件污染守卫（`templates/preflight.sh`）**：

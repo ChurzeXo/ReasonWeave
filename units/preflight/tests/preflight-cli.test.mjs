@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -342,6 +342,31 @@ describe('units/preflight: preflight-cli.mjs template drift inspector', () => {
       const pf = inspectReport.templates.find(t => t.target === 'scripts/preflight.sh');
       assert.equal(pf.status, 'customized');
       assert.ok(pf.customization_reasons.includes('var:PROTECTED_TRACKED_PATHS'));
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('Fail-Closed 守卫：subcommand --help 退出 0，缺值或未知选项退出 2', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'preflight-guard-'));
+    try {
+      const helpOut = execFileSync(process.execPath, [PREFLIGHT_CLI, 'update', '--help'], {
+        cwd: tmpDir,
+        encoding: 'utf8',
+      });
+      assert.match(helpOut, /lab preflight update/);
+
+      const badDir = spawnSync(process.execPath, [PREFLIGHT_CLI, 'inspect', '--dir', '--json'], {
+        cwd: tmpDir,
+        encoding: 'utf8',
+      });
+      assert.equal(badDir.status, 2);
+
+      const unknownFlag = spawnSync(process.execPath, [PREFLIGHT_CLI, 'update', '--bogus', '--dir', tmpDir], {
+        cwd: tmpDir,
+        encoding: 'utf8',
+      });
+      assert.equal(unknownFlag.status, 2);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
