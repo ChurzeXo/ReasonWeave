@@ -26,6 +26,26 @@ describe('units/adr: adr-init.mjs cross-platform CLI', () => {
       assert.match(out, /adr-init/);
       assert.ok(out.includes(PKG_VERSION));
     }
+
+    // Bare invocation (0 args) must show help without creating ./adr in cwd
+    const emptyTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'adr-empty-guard-'));
+    try {
+      const bareOut = execFileSync(process.execPath, [ADR_INIT_MJS], {
+        cwd: emptyTmp,
+        encoding: 'utf8',
+      });
+      assert.match(bareOut, /adr-init/);
+      assert.deepEqual(fs.readdirSync(emptyTmp), []);
+
+      const badFlag = spawnSync(process.execPath, [ADR_INIT_MJS, '--bogus'], {
+        cwd: emptyTmp,
+        encoding: 'utf8',
+      });
+      assert.equal(badFlag.status, 2);
+      assert.deepEqual(fs.readdirSync(emptyTmp), []);
+    } finally {
+      fs.rmSync(emptyTmp, { recursive: true, force: true });
+    }
   });
 
   it('initializes light, standard, and frozen tiers cleanly', () => {

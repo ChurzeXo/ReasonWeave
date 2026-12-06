@@ -429,9 +429,34 @@ export function reserveAdr({
   tier = 'standard',
   ttlHours = 24,
   create = false,
+  dryRun = false,
   includeRemotes = false,
   adrHome = null,
 } = {}) {
+  const cleanTitle = String(title || '').trim();
+  if (!cleanTitle) {
+    return {
+      ok: false,
+      error: 'MISSING_TITLE',
+      message: '缺少 ADR 标题，请提供非空标题（例如: lab adr reserve "My Decision"）。',
+    };
+  }
+  if (!['light', 'standard', 'frozen'].includes(tier)) {
+    return {
+      ok: false,
+      error: 'INVALID_TIER',
+      message: `未知档位: ${tier}（须 light|standard|frozen）`,
+    };
+  }
+  const ttlNum = Number(ttlHours);
+  if (!Number.isFinite(ttlNum) || ttlNum <= 0) {
+    return {
+      ok: false,
+      error: 'INVALID_TTL',
+      message: `无效的 --ttl-hours 取值: ${ttlHours}（须为大于 0 的数字）`,
+    };
+  }
+
   const ctx = resolveAdrRepoContext(cwd);
   if (!ctx.adrInfo) {
     return {
@@ -441,7 +466,7 @@ export function reserveAdr({
     };
   }
 
-  return withReservationLock(ctx.ledgerPath, () => {
+  const computeReservation = () => {
     const { sightings, activeReservations } = scanAllSightings(ctx, { includeRemotes });
     let maxNum = 0;
     for (const s of sightings) {
@@ -452,12 +477,11 @@ export function reserveAdr({
     const style = detectAdrStyle(ctx.adrInfo.dir);
     const displayNum = String(nextNum).padStart(style.idWidth, '0');
     const displayId = style.useAdrPrefix ? `ADR-${displayNum}` : displayNum;
-    const cleanTitle = String(title || '').trim() || `ADR ${displayNum}`;
     const slug = slugifyTitle(cleanTitle, displayNum);
     const suggestedFile = `${displayId}-${slug}.md`;
     const now = new Date();
     const today = now.toISOString().slice(0, 10);
-    const ttlMs = (Number.isFinite(Number(ttlHours)) && Number(ttlHours) > 0 ? Number(ttlHours) : 24) * 3600 * 1000;
+    const ttlMs = ttlNum * 3600 * 1000;
 
     const record = {
       id: padded,
@@ -471,6 +495,29 @@ export function reserveAdr({
       reservedAt: now.toISOString(),
       expiresAt: new Date(now.getTime() + ttlMs).toISOString(),
     };
+
+    const indexRow = style.useThreeColIndex
+      ? (style.useLinkCol0
+          ? `| [${displayId}](./${suggestedFile}) | ${cleanTitle} | Proposed (${today}) |`
+          : `| ${displayId} | ${cleanTitle} | Proposed (${today}) |`)
+      : `| ${displayId} | ${cleanTitle} | Proposed | ${today} | ${scope || 'global'} | \`${suggestedFile}\` |`;
+
+    if (dryRun) {
+      return {
+        ok: true,
+        dryRun: true,
+        repoDir: ctx.repoDir,
+        adrDir: ctx.adrInfo.rel,
+        id: padded,
+        number: nextNum,
+        suggestedFile,
+        suggestedPath: `${ctx.adrInfo.rel}/${suggestedFile}`,
+        createdPath: null,
+        indexRow,
+        reservation: record,
+        scannedSources: sightings.length,
+      };
+    }
 
     const nextReservations = [...activeReservations, record];
     writeLedgerUnsafe(ctx.ledgerPath, nextReservations);
@@ -495,14 +542,9 @@ export function reserveAdr({
       }
     }
 
-    const indexRow = style.useThreeColIndex
-      ? (style.useLinkCol0
-          ? `| [${displayId}](./${suggestedFile}) | ${cleanTitle} | Proposed (${today}) |`
-          : `| ${displayId} | ${cleanTitle} | Proposed (${today}) |`)
-      : `| ${displayId} | ${cleanTitle} | Proposed | ${today} | ${scope || 'global'} | \`${suggestedFile}\` |`;
-
     return {
       ok: true,
+      dryRun: false,
       repoDir: ctx.repoDir,
       adrDir: ctx.adrInfo.rel,
       id: padded,
@@ -514,7 +556,12 @@ export function reserveAdr({
       reservation: record,
       scannedSources: sightings.length,
     };
-  });
+  };
+
+  if (dryRun) {
+    return computeReservation();
+  }
+  return withReservationLock(ctx.ledgerPath, computeReservation);
 }
 
 export function checkAdrCollisions({
@@ -587,7 +634,7 @@ export function checkAdrCollisions({
   // 3. 若传 --staged，限定检查暂存区涉及的 ADR ID；否则检查本工作区所有 ADR ID
   let targetIds = new Set(localFileById.keys());
   if (staged && ctx.isGitRepo) {
-    const stagedOut = runGit(['diff', '--cached', '--name-only'], ctx.repoDir) || '';
+    const stagedOut = runGit(['diff', '--cached', '--name-only', '--diff-filter=ACMR'], ctx.repoDir) || '';
     const stagedIds = new Set();
     for (const p of stagedOut.split(/\r?\n/)) {
       const norm = p.trim().replace(/\\/g, '/');

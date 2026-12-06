@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readToolkitVersion } from '../../../bin/version.mjs';
+import { hasHelpFlag, hasVersionFlag, parseCliArgs } from '../../../bin/cli-args.mjs';
 import { matchAdrs } from './adr-match.mjs';
 import { reserveAdr, checkAdrCollisions, manageReservations } from './adr-registry.mjs';
 
@@ -19,15 +20,15 @@ adr-init — 为新项目初始化 ADR 仓库 (units/adr v${ADR_VERSION})
   lab adr <target-dir> [tier:light|standard|frozen] [project-name]
   lab adr match [paths...] [--dir <repo>] [--limit <n>] [--include-accepted] [--json]
                                   按改动文件召回最相关的 Frozen ADR 及不变量 H-1..H-n 摘要
-  lab adr reserve "<title>" [--scope <unit>] [--tier <tier>] [--ttl-hours <n>] [--create] [--dir <repo>] [--json]
-                                  跨 worktree/分支原子占号下一个 ADR-NNNN（可选生成 Proposed 草案）
+  lab adr reserve "<title>" [--scope <unit>] [--tier <tier>] [--ttl-hours <n>] [--create] [--dry-run] [--include-remotes] [--dir <repo>] [--json]
+                                  跨 worktree/分支原子占号下一个 ADR（--dry-run 仅预览不写账本）
   lab adr check [--staged] [--include-remotes] [--dir <repo>] [--json]
                                   跨 worktree/未合入分支/INDEX.md 撞号与完整性预检
   lab adr reservations [--release <id>] [--prune] [--dir <repo>] [--json]
                                   查看、释放或清理并发 ADR 占号记录
 
 参数:
-  target-dir    目标仓库目录（默认为当前目录 .）
+  target-dir    目标仓库目录（使用 "." 表示当前目录）
   tier          规范档位: light | standard | frozen（默认 standard）
   project-name  项目名称（默认取目标目录名）
 
@@ -37,41 +38,62 @@ adr-init — 为新项目初始化 ADR 仓库 (units/adr v${ADR_VERSION})
 `);
 }
 
+function exitArgError(message, { isJson = false, engine = 'adr-init', error = 'INVALID_ARGS' } = {}) {
+  if (isJson) {
+    console.log(JSON.stringify({ version: ADR_VERSION, engine, fallback: false, ok: false, error, message }, null, 2));
+  } else {
+    console.error(`❌ ${message}`);
+  }
+  process.exit(2);
+}
+
 function main() {
   const args = process.argv.slice(2);
   const first = args[0];
+
+  if (args.length === 0 || first === '--help' || first === '-h' || first === 'help') {
+    showHelp();
+    process.exit(0);
+  }
 
   if (first === '--version' || first === '-v' || first === 'version') {
     console.log(`adr-init CLI · v${ADR_VERSION} (units/adr)`);
     process.exit(0);
   }
 
-  if (first === '--help' || first === '-h' || first === 'help') {
-    showHelp();
-    process.exit(0);
-  }
-
   if (first === 'reserve') {
-    const isJson = args.includes('--json');
-    const create = args.includes('--create');
-    const includeRemotes = args.includes('--include-remotes');
-    const getVal = (flag) => {
-      const idx = args.indexOf(flag);
-      return idx !== -1 && idx + 1 < args.length ? args[idx + 1] : undefined;
-    };
-    const dirArg = getVal('--dir') || process.cwd();
-    const scope = getVal('--scope') || 'global';
-    const tier = getVal('--tier') || 'standard';
-    const ttlRaw = getVal('--ttl-hours');
-    const ttlHours = ttlRaw !== undefined ? Number(ttlRaw) : 24;
-    const valFlags = new Set(['--dir', '--scope', '--tier', '--ttl-hours']);
-    const titleParts = [];
-    for (let i = 1; i < args.length; i++) {
-      if (valFlags.has(args[i])) { i++; continue; }
-      if (args[i].startsWith('-')) continue;
-      titleParts.push(args[i]);
+    const subArgs = args.slice(1);
+    if (hasHelpFlag(subArgs)) {
+      showHelp();
+      process.exit(0);
     }
-    const title = titleParts.join(' ').trim();
+    if (hasVersionFlag(subArgs)) {
+      console.log(`adr-init CLI · v${ADR_VERSION} (units/adr)`);
+      process.exit(0);
+    }
+    const isJson = subArgs.includes('--json');
+    const parsed = parseCliArgs(subArgs, {
+      booleanFlags: ['--json', '--create', '--dry-run', '--include-remotes'],
+      valueFlags: ['--dir', '--scope', '--tier', '--ttl-hours'],
+    });
+    if (!parsed.ok) {
+      exitArgError(parsed.message, { isJson, engine: 'adr-reserve', error: parsed.error });
+    }
+    const title = parsed.positionals.join(' ').trim();
+    if (!title) {
+      exitArgError(
+        '缺少 ADR 标题。用法: lab adr reserve "<title>" [--scope <unit>] [--tier <tier>] [--create] [--dry-run] [--dir <repo>]',
+        { isJson, engine: 'adr-reserve', error: 'MISSING_TITLE' }
+      );
+    }
+    const dirArg = parsed.values['--dir'] || process.cwd();
+    const scope = parsed.values['--scope'] || 'global';
+    const tier = parsed.values['--tier'] || 'standard';
+    const ttlRaw = parsed.values['--ttl-hours'];
+    const ttlHours = ttlRaw !== undefined ? Number(ttlRaw) : 24;
+    const create = parsed.flags.has('--create');
+    const dryRun = parsed.flags.has('--dry-run');
+    const includeRemotes = parsed.flags.has('--include-remotes');
     const adrHome = process.env.ADR_HOME ? path.resolve(process.env.ADR_HOME) : DEFAULT_ADR_HOME;
     const res = reserveAdr({
       cwd: dirArg,
@@ -80,18 +102,23 @@ function main() {
       tier,
       ttlHours,
       create,
+      dryRun,
       includeRemotes,
       adrHome,
     });
     if (isJson) {
       console.log(JSON.stringify({ version: ADR_VERSION, engine: 'adr-reserve', fallback: false, ...res }, null, 2));
-      process.exit(res.ok ? 0 : 1);
+      process.exit(res.ok ? 0 : (res.error === 'INVALID_TIER' || res.error === 'INVALID_TTL' || res.error === 'MISSING_TITLE' ? 2 : 1));
     }
     if (!res.ok) {
       console.error(`❌ ${res.message}`);
-      process.exit(1);
+      process.exit(res.error === 'INVALID_TIER' || res.error === 'INVALID_TTL' || res.error === 'MISSING_TITLE' ? 2 : 1);
     }
-    console.log(`\n🔖 已原子占号 ADR-${res.id} (扫描跨分支/工作树来源 ${res.scannedSources} 条):`);
+    if (res.dryRun) {
+      console.log(`\n🔎 [Dry-Run] 预览下一 ADR-${res.id} (未写入账本/磁盘，扫描跨分支/工作树来源 ${res.scannedSources} 条):`);
+    } else {
+      console.log(`\n🔖 已原子占号 ADR-${res.id} (扫描跨分支/工作树来源 ${res.scannedSources} 条):`);
+    }
     console.log(`   建议文件: ${res.suggestedPath}`);
     if (res.createdPath) {
       console.log(`   已生成草案: ${res.createdPath}`);
@@ -102,11 +129,29 @@ function main() {
   }
 
   if (first === 'check') {
-    const isJson = args.includes('--json');
-    const staged = args.includes('--staged');
-    const includeRemotes = args.includes('--include-remotes');
-    const idx = args.indexOf('--dir');
-    const dirArg = idx !== -1 && idx + 1 < args.length ? args[idx + 1] : process.cwd();
+    const subArgs = args.slice(1);
+    if (hasHelpFlag(subArgs)) {
+      showHelp();
+      process.exit(0);
+    }
+    if (hasVersionFlag(subArgs)) {
+      console.log(`adr-init CLI · v${ADR_VERSION} (units/adr)`);
+      process.exit(0);
+    }
+    const isJson = subArgs.includes('--json');
+    const parsed = parseCliArgs(subArgs, {
+      booleanFlags: ['--json', '--staged', '--include-remotes'],
+      valueFlags: ['--dir'],
+    });
+    if (!parsed.ok) {
+      exitArgError(parsed.message, { isJson, engine: 'adr-check', error: parsed.error });
+    }
+    if (parsed.positionals.length > 0) {
+      exitArgError(`check 不接受多余位置参数: ${parsed.positionals.join(' ')}`, { isJson, engine: 'adr-check' });
+    }
+    const staged = parsed.flags.has('--staged');
+    const includeRemotes = parsed.flags.has('--include-remotes');
+    const dirArg = parsed.values['--dir'] || process.cwd();
     const res = checkAdrCollisions({ cwd: dirArg, staged, includeRemotes });
     if (isJson) {
       console.log(JSON.stringify({ version: ADR_VERSION, engine: 'adr-check', fallback: false, ...res }, null, 2));
@@ -124,14 +169,32 @@ function main() {
   }
 
   if (first === 'reservations') {
-    const isJson = args.includes('--json');
-    const prune = args.includes('--prune');
-    const getVal = (flag) => {
-      const idx = args.indexOf(flag);
-      return idx !== -1 && idx + 1 < args.length ? args[idx + 1] : undefined;
-    };
-    const dirArg = getVal('--dir') || process.cwd();
-    const releaseId = getVal('--release') || null;
+    const subArgs = args.slice(1);
+    if (hasHelpFlag(subArgs)) {
+      showHelp();
+      process.exit(0);
+    }
+    if (hasVersionFlag(subArgs)) {
+      console.log(`adr-init CLI · v${ADR_VERSION} (units/adr)`);
+      process.exit(0);
+    }
+    const isJson = subArgs.includes('--json');
+    const parsed = parseCliArgs(subArgs, {
+      booleanFlags: ['--json', '--prune'],
+      valueFlags: ['--dir', '--release'],
+    });
+    if (!parsed.ok) {
+      exitArgError(parsed.message, { isJson, engine: 'adr-reservations', error: parsed.error });
+    }
+    if (parsed.positionals.length > 0) {
+      exitArgError(`reservations 不接受多余位置参数: ${parsed.positionals.join(' ')}`, { isJson, engine: 'adr-reservations' });
+    }
+    const prune = parsed.flags.has('--prune');
+    const releaseId = parsed.values['--release'] || null;
+    if (prune && releaseId) {
+      exitArgError('--release 与 --prune 不可同时使用', { isJson, engine: 'adr-reservations' });
+    }
+    const dirArg = parsed.values['--dir'] || process.cwd();
     const res = manageReservations({ cwd: dirArg, releaseId, prune });
     if (isJson) {
       console.log(JSON.stringify({ version: ADR_VERSION, engine: 'adr-reservations', fallback: false, ...res }, null, 2));
@@ -146,23 +209,34 @@ function main() {
   }
 
   if (first === 'match') {
-    const isJson = args.includes('--json');
-    const includeAccepted = args.includes('--include-accepted');
-    const getVal = (flag) => {
-      const idx = args.indexOf(flag);
-      return idx !== -1 && idx + 1 < args.length ? args[idx + 1] : undefined;
-    };
-    const dirArg = getVal('--dir') || process.cwd();
-    const limitRaw = getVal('--limit');
-    const limit = limitRaw ? Math.max(1, parseInt(limitRaw, 10) || 5) : 5;
-    const paths = [];
-    for (let i = 1; i < args.length; i++) {
-      const a = args[i];
-      if (a === '--dir' || a === '--limit') { i++; continue; }
-      if (a.startsWith('-')) continue;
-      paths.push(a);
+    const subArgs = args.slice(1);
+    if (hasHelpFlag(subArgs)) {
+      showHelp();
+      process.exit(0);
     }
-    const result = matchAdrs({ cwd: dirArg, paths, includeAccepted, limit });
+    if (hasVersionFlag(subArgs)) {
+      console.log(`adr-init CLI · v${ADR_VERSION} (units/adr)`);
+      process.exit(0);
+    }
+    const isJson = subArgs.includes('--json');
+    const parsed = parseCliArgs(subArgs, {
+      booleanFlags: ['--json', '--include-accepted'],
+      valueFlags: ['--dir', '--limit'],
+    });
+    if (!parsed.ok) {
+      exitArgError(parsed.message, { isJson, engine: 'adr-match', error: parsed.error });
+    }
+    const includeAccepted = parsed.flags.has('--include-accepted');
+    const dirArg = parsed.values['--dir'] || process.cwd();
+    const limitRaw = parsed.values['--limit'];
+    let limit = 5;
+    if (limitRaw !== undefined) {
+      limit = Number(limitRaw);
+      if (!Number.isInteger(limit) || limit <= 0) {
+        exitArgError(`无效的 --limit 取值: ${limitRaw}（须为正整数）`, { isJson, engine: 'adr-match' });
+      }
+    }
+    const result = matchAdrs({ cwd: dirArg, paths: parsed.positionals, includeAccepted, limit });
     if (isJson) {
       console.log(JSON.stringify({ version: ADR_VERSION, ...result }, null, 2));
       process.exit(0);
@@ -190,8 +264,25 @@ function main() {
     process.exit(0);
   }
 
-  const positional = args.filter(a => !a.startsWith('-'));
-  const targetArg = positional[0] || '.';
+  if (hasHelpFlag(args)) {
+    showHelp();
+    process.exit(0);
+  }
+  if (hasVersionFlag(args)) {
+    console.log(`adr-init CLI · v${ADR_VERSION} (units/adr)`);
+    process.exit(0);
+  }
+
+  const parsedInit = parseCliArgs(args, {});
+  if (!parsedInit.ok) {
+    exitArgError(parsedInit.message, { engine: 'adr-init', error: parsedInit.error });
+  }
+  const positional = parsedInit.positionals;
+  if (positional.length === 0) {
+    showHelp();
+    process.exit(0);
+  }
+  const targetArg = positional[0];
   const tier = positional[1] || 'standard';
   const targetDir = path.resolve(targetArg);
   const projectName = positional[2] || path.basename(targetDir);

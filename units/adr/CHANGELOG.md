@@ -1,5 +1,11 @@
 # ADR System Changelog
 
+## [Unreleased]
+
+- **CLI Fail-Closed 加固与 `--dry-run` 预览 (`scripts/adr-init.mjs` + `scripts/adr-registry.mjs`)**：
+  - `adr-init` 空参数或 `--help` / `-h` 统一打印帮助并以 Exit 0 退出，不再静默在当前目录初始化 `./adr/`；全部子命令（`reserve` / `check` / `reservations` / `match`）均支持 `--help` / `-h`。
+  - `lab adr reserve` 必须提供非空标题（`reserveAdr()` 同步 Fail-Closed 返回 `MISSING_TITLE`），严格校验 `--tier`、`--ttl-hours` 与未知选项（Exit 2），新增 `--dry-run` 只读预览模式不写账本与磁盘；`check --staged` 增加 `--diff-filter=ACMR` 过滤已暂存删除文件。
+
 ## [2.6.2] - 2026-12-06
 
 - **同步兼容 `ADR-NNN-*.md` 与 3 列 `INDEX.md` 至召回与占号输出 (`scripts/adr-match.mjs` + `scripts/adr-registry.mjs`)**：

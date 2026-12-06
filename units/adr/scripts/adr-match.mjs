@@ -221,11 +221,12 @@ export function matchAdrs({ cwd = process.cwd(), paths = [], includeAccepted = f
 
   results.sort((a, b) => b.score - a.score || Number(b.id) - Number(a.id));
 
+  const safeLimit = Number.isFinite(Number(limit)) && Number(limit) > 0 ? Math.floor(Number(limit)) : 5;
   return {
     ok: true,
     repo_dir: repoDir,
     adr_dir: adrInfo.rel,
     paths: targetPaths,
-    matched: results.slice(0, limit),
+    matched: results.slice(0, safeLimit),
   };
 }

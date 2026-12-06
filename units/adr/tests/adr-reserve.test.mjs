@@ -251,7 +251,38 @@ describe('units/adr: 并发占号 (reserve) 与跨分支/跨工作树撞号预�
       assert.match(createdBody, /^# ADR-117: Next Compatible ADR/m);
       fs.rmSync(resvJson.createdPath);
 
-      // 4. 3 列 INDEX.md 断链检查 & NNN 与 ADR-NNN 同号混用去重检查
+      // 4. 缺参/未知参数/help/--dry-run Fail-Closed 守卫：绝不误占号
+      const emptyTitleRes = runAdr(tmpDir, ['reserve', '--dir', tmpDir, '--json']);
+      assert.equal(emptyTitleRes.status, 2);
+      assert.equal(JSON.parse(emptyTitleRes.stdout).error, 'MISSING_TITLE');
+
+      const helpReserveRes = runAdr(tmpDir, ['reserve', '--help']);
+      assert.equal(helpReserveRes.status, 0);
+      assert.match(helpReserveRes.stdout, /adr-init/);
+
+      const badReserveFlag = runAdr(tmpDir, ['reserve', 'Valid Title', '--bogus', '--dir', tmpDir]);
+      assert.equal(badReserveFlag.status, 2);
+
+      const badTtl = runAdr(tmpDir, ['reserve', 'Valid Title', '--ttl-hours', 'abc', '--dir', tmpDir]);
+      assert.equal(badTtl.status, 2);
+
+      const badTier = runAdr(tmpDir, ['reserve', 'Valid Title', '--tier', 'bogus', '--dir', tmpDir]);
+      assert.equal(badTier.status, 2);
+
+      const beforeDry = JSON.parse(runAdr(tmpDir, ['reservations', '--dir', tmpDir, '--json']).stdout).reservations.length;
+      const dryRes = runAdr(tmpDir, ['reserve', 'Dry Run Preview', '--dry-run', '--create', '--dir', tmpDir, '--json']);
+      assert.equal(dryRes.status, 0, dryRes.stderr);
+      const dryJson = JSON.parse(dryRes.stdout);
+      assert.equal(dryJson.dryRun, true);
+      assert.equal(dryJson.id, '0118');
+      assert.equal(dryJson.createdPath, null);
+      const afterDry = JSON.parse(runAdr(tmpDir, ['reservations', '--dir', tmpDir, '--json']).stdout).reservations.length;
+      assert.equal(afterDry, beforeDry, '--dry-run 不应写入占号账本');
+
+      const missingRelease = runAdr(tmpDir, ['reservations', '--release', '--dir', tmpDir]);
+      assert.equal(missingRelease.status, 2);
+
+      // 5. 3 列 INDEX.md 断链检查 & NNN 与 ADR-NNN 同号混用去重检查
       fs.writeFileSync(
         path.join(adrDir, 'INDEX.md'),
         [
