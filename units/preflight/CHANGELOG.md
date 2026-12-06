@@ -1,6 +1,6 @@
 # Changelog — preflight
 
-## [Unreleased]
+## [2.6.0] - 2026-12-06
 
 - **新增 A6 受保护 Tracked 运行态/证据文件污染守卫（`templates/preflight.sh`）**：
   - 支持在 `preflight.conf` / 环境变量配置 `PROTECTED_TRACKED_PATHS`（空格分隔的精确路径、目录前缀或 glob）与 `PROTECTED_TRACKED_MODE`（`unstaged` 默认仅检出未暂存修改与目录内未跟踪泄漏，放行显式 `git add` 提交；`any` 或 `--strict-protected` 同时拦截已暂存改动）。

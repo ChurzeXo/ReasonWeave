@@ -1,6 +1,6 @@
 # Changelog — units/worktree
 
-## [Unreleased]
+## [2.6.0] - 2026-12-06
 
 ### Added
 - **通用工作树全景巡检 (`audit` & `list --all`)**：基于 `git worktree list --porcelain` 统一盘点 `.worktrees/` 与外部目录（`.codex/worktrees/*`、`../<repo>-worktrees/*` 等），输出 `ahead/behind`、HEAD 是否已合入 `main`（僵尸树区分干净/含未提交改动）、`dirtyCount` 与超期 TTL 告警（默认 72h，支持 `--ttl-hours` 与 `--strict` / `--fail-on`）。

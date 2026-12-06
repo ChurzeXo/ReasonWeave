@@ -1,6 +1,6 @@
 # ADR System Changelog
 
-## [Unreleased]
+## [2.6.0] - 2026-12-06
 
 - **并发 ADR 编号防撞 (`scripts/adr-registry.mjs` + `adr-init.mjs`)**：
   - 新增 `lab adr reserve "<title>" [--scope <unit>] [--tier <tier>] [--ttl-hours <n>] [--create] [--dir <repo>] [--json]`：基于 `<gitCommonDir>/adr-reservations.lock` 原子文件锁与共享账本，综合扫描当前目录、全部活跃 worktree、所有本地（及可选远程）分支树与 `INDEX.md`，确定性占号下一个 4 位 `ADR-NNNN` 编号。
