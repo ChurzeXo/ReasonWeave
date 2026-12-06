@@ -104,7 +104,7 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
           metadata: {
             title: args.title,
             to_lane: args.to_lane,
-            from_lane: args.from_lane || 'impl',
+            from_lane: args.from_lane || (args.to_lane === 'impl' ? 'coordinator' : 'impl'),
             type: args.type,
             cwd,
           },
@@ -457,7 +457,9 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
         reason: { type: 'string', description: '作废/废弃理由（必填，例如需求取消、拆单替换）' },
         as: { type: 'string', description: '声明发起方身份' },
         force_session: { type: 'boolean', description: '显式豁免跨会话限制 (--force-session)' },
-        prune_worktree: { type: 'boolean', description: '若关联 worktree，是否一并清理隔离工作树' },
+        prune_worktree: { type: 'boolean', description: '若关联 worktree，是否强制清理隔离工作树与临时分支 (--prune-worktree)' },
+        keep_worktree: { type: 'boolean', description: '保留关联的隔离工作树 (--keep-worktree)' },
+        archive: { type: 'boolean', description: '作废后立即连同回执迁入 archive/YYYY-MM/ (--archive)' },
       },
     },
     async (args, ctx) => {
@@ -466,6 +468,8 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
       if (args.as) cliArgs.push('--as', args.as);
       if (args.force_session) cliArgs.push('--force-session');
       if (args.prune_worktree) cliArgs.push('--prune-worktree');
+      if (args.keep_worktree) cliArgs.push('--keep-worktree');
+      if (args.archive) cliArgs.push('--archive');
 
       const res = runBatonCli(cliArgs, { cwd, env: buildBatonEnv(args) });
       if (res.exitCode === 0 && ctx.server) {
@@ -504,6 +508,8 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
         reason: { type: 'string', description: '归档备注说明' },
         dry_run: { type: 'boolean', description: '仅模拟演练不迁移文件' },
         as: { type: 'string', description: '声明发起方身份' },
+        prune_worktree: { type: 'boolean', description: '若关联 worktree，是否强制清理隔离工作树与临时分支 (--prune-worktree)' },
+        keep_worktree: { type: 'boolean', description: '归档时保留关联的隔离工作树 (--keep-worktree)' },
       },
     },
     async (args) => {
@@ -515,6 +521,8 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
       if (args.reason) cliArgs.push('-n', args.reason);
       if (args.dry_run) cliArgs.push('--dry-run');
       if (args.as) cliArgs.push('--as', args.as);
+      if (args.prune_worktree) cliArgs.push('--prune-worktree');
+      if (args.keep_worktree) cliArgs.push('--keep-worktree');
 
       const res = runBatonCli(cliArgs, { cwd, env: buildBatonEnv(args) });
       return {
@@ -562,7 +570,7 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
       properties: {
         cwd: CWD_PROP,
         session_id: SESSION_PROP,
-        lane: { type: 'string', enum: ['impl', 'audit', 'arch'], description: '要锁定的身份 (如 impl / audit / arch)；不传则查看当前会话身份状态' },
+        lane: { type: 'string', description: '要锁定的身份 (如 impl / audit / arch / coordinator 或 .handoff-hub.json 自定义 lane)；不传则查看当前会话身份状态' },
         clear: { type: 'boolean', description: '清除当前会话身份锁 (--clear)' },
         json: { type: 'boolean', description: '以 JSON 结构化输出当前身份状态 (--json)' },
       },

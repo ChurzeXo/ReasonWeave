@@ -150,7 +150,9 @@ export function registerGateBridge(server, bridgeOptions = {}) {
         elicitation_id: { type: 'string', description: '已响应的 Elicitation 请求 ID' },
         as: { type: 'string', description: '发起方身份' },
         force_session: { type: 'boolean', description: '显式豁免跨会话限制 (--force-session)' },
-        prune_worktree: { type: 'boolean', description: '是否同步回收 worktree' },
+        prune_worktree: { type: 'boolean', description: '是否强制回收关联 worktree 与临时分支 (--prune-worktree)' },
+        keep_worktree: { type: 'boolean', description: '保留关联的隔离工作树 (--keep-worktree)' },
+        archive: { type: 'boolean', description: '作废后立即连同回执迁入 archive/YYYY-MM/ (--archive)' },
       },
     },
     async (args, ctx) => {
@@ -179,6 +181,8 @@ export function registerGateBridge(server, bridgeOptions = {}) {
       if (args.as) cliArgs.push('--as', args.as);
       if (args.force_session) cliArgs.push('--force-session');
       if (args.prune_worktree) cliArgs.push('--prune-worktree');
+      if (args.keep_worktree) cliArgs.push('--keep-worktree');
+      if (args.archive) cliArgs.push('--archive');
 
       const res = execUnitCli(batonPath, cliArgs, { cwd, env: buildBatonEnv(args), timeout: 20000 });
       if (res.exitCode === 0 && ctx.server) {

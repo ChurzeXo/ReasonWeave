@@ -2,6 +2,12 @@
 
 All notable changes to this unit will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- `baton_lane` 移除 `lane` 字段硬编码 `enum: ['impl', 'audit', 'arch']`，恢复对 `coordinator` 及 `.handoff-hub.json` 自定义 lane 的支持；`baton_new` 投影元数据的默认 `from_lane` 与 CLI `impl -> coordinator` 推导对齐。
+- `baton_cancel` / `gate_baton_cancel` 暴露 `keep_worktree` 与 `archive` 参数；`baton_archive` 暴露 `prune_worktree` 与 `keep_worktree` 参数。
+
 ## [2.5.1] - 2026-12-06
 
 ### Added (ADR-0023)

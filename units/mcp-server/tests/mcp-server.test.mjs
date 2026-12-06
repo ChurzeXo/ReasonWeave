@@ -1621,4 +1621,28 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
       fs.rmSync(emptyDir, { recursive: true, force: true });
     }
   });
+
+  it('Test 21: baton_lane 支持 coordinator 且 baton_cancel / baton_archive 暴露 worktree 与归档选项', async () => {
+    const sandbox = createSandbox();
+    const server = createReasonWeaveMcpServer({ cwd: sandbox.dir });
+    try {
+      const listResp = await server.handleMessage({ jsonrpc: '2.0', id: 501, method: 'tools/list', params: {} });
+      const byName = new Map(listResp.result.tools.map((t) => [t.name, t]));
+      const laneProp = byName.get('baton_lane')?.inputSchema?.properties?.lane;
+      assert.equal(laneProp?.enum, undefined, 'baton_lane.lane 不得硬编码 enum 阻断 coordinator/自定义 lane');
+      assert.ok(byName.get('baton_cancel')?.inputSchema?.properties?.archive, 'baton_cancel 应暴露 archive');
+      assert.ok(byName.get('baton_cancel')?.inputSchema?.properties?.keep_worktree, 'baton_cancel 应暴露 keep_worktree');
+      assert.ok(byName.get('baton_archive')?.inputSchema?.properties?.prune_worktree, 'baton_archive 应暴露 prune_worktree');
+      assert.ok(byName.get('gate_baton_cancel')?.inputSchema?.properties?.archive, 'gate_baton_cancel 应暴露 archive');
+
+      const laneResp = await server.handleMessage({
+        jsonrpc: '2.0', id: 502, method: 'tools/call',
+        params: { name: 'baton_lane', arguments: { cwd: sandbox.dir, session_id: 'mcp-coord-sess-1', lane: 'coordinator' } },
+      });
+      assert.equal(laneResp.result.isError, false, laneResp.result.content[0].text);
+      assert.match(laneResp.result.content[0].text, /coordinator/);
+    } finally {
+      sandbox.cleanup();
+    }
+  });
 });
