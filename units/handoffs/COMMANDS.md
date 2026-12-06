@@ -175,16 +175,16 @@ baton reject <id> -n "<rejection reason>" [--by <lane>]
 ```
 
 ### `baton cancel`
-Explicitly cancel an obsolete, superseded, or abandoned ticket before completion (`draft`/`forwarded`/`received`/`delivered` → `cancelled`). Cleans watch/debt registries and releases session affinity locks.
+Explicitly cancel an obsolete, superseded, or abandoned ticket before completion (`draft`/`forwarded`/`received`/`delivered` → `cancelled`). Cleans watch/debt registries, releases session affinity locks across sessions, and safely auto-prunes clean `workspace: worktree` directories (preserving dirty worktrees/unmerged commits unless `--prune-worktree` is passed). Pass `--archive` to archive immediately in one step.
 ```bash
-baton cancel <id> -n "<cancellation reason>" [--as <lane>] [--prune-worktree]
+baton cancel <id> -n "<cancellation reason>" [--as <lane>] [--prune-worktree | --keep-worktree] [--archive]
 ```
 
 ### `baton archive`
-Move terminal tickets (`closed` or `cancelled`) along with their receipts into `.handoffs/archive/YYYY-MM/` to keep the active board clean while preserving read-only inspection via `baton show <id>`.
+Move terminal tickets (`closed` or `cancelled`) along with their receipts into `.handoffs/archive/YYYY-MM/` to keep the active board clean (and safely auto-prune any lingering clean worktree for the ticket family) while preserving read-only inspection via `baton show <id>`.
 ```bash
-baton archive <id...> [-n "<note>"] [--dry-run]
-baton archive --older-than 7d [--status closed,cancelled] [--dry-run]
+baton archive <id...> [-n "<note>"] [--prune-worktree | --keep-worktree] [--dry-run]
+baton archive --older-than 7d [--status closed,cancelled] [--prune-worktree | --keep-worktree] [--dry-run]
 ```
 
 ### `baton nonce`

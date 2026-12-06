@@ -47,18 +47,27 @@ function resolveWorkspaceDriver() {
   return null;
 }
 
+function resolveWorktreeRepoRoot() {
+  if (typeof ROOT === 'string' && ROOT) {
+    return path.basename(ROOT) === '.handoffs' ? path.dirname(ROOT) : ROOT;
+  }
+  return process.cwd();
+}
+
 function invokeWorkspaceDriver(action, ticketId, extraArgs = []) {
   const driver = resolveWorkspaceDriver();
   if (!driver) return null;
   try {
     const allArgs = [...driver.args, action, ticketId, ...extraArgs];
     const out = execFileSync(driver.cmd, allArgs, {
+      cwd: resolveWorktreeRepoRoot(),
       encoding: 'utf8',
       stdio: ['pipe', 'pipe', 'pipe']
     }).trim();
     return out;
   } catch (err) {
-    return { error: err.message };
+    const detail = err?.stderr ? String(err.stderr).trim() : '';
+    return { error: detail || err.message };
   }
 }
 
@@ -1592,6 +1601,55 @@ function getOriginSession(fm) {
   return String(fm?.origin_session || fm?.conversation_id || '').trim();
 }
 
+function isRealSessionId(sess) {
+  return Boolean(sess && sess !== 'global' && !String(sess).startsWith('ppid-'));
+}
+
+function isSameSessionId(a, b) {
+  if (!a || !b) return false;
+  return a === b || stripRoundSuffix(a) === stripRoundSuffix(b);
+}
+
+/**
+ * 判断当前会话在给定工单与 lane 下是否处于“同 lane 跨会话接收方”身份：
+ * 当工单的 from_lane 与 to_lane 相同（例如 impl -> impl）且当前传入 lane === to_lane 时，
+ * 若存在明确不同的真实会话标识（curSession !== origin_session），
+ * 则当前会话是接收方而非发起方，避免仅按 lane 名称误判为发起方导致 ANTI_SELF_RECEIPT_BLOCKED 死锁。
+ */
+function isCrossSessionSameLaneAssignee(lane, ticketFm) {
+  if (!lane || !ticketFm) return false;
+  const l = String(lane).toLowerCase().trim();
+  const fromLanes = ticketFm.from_lane
+    ? String(ticketFm.from_lane).toLowerCase().split(/[,/]/).map(s => s.trim()).filter(Boolean)
+    : [];
+  const toLane = String(ticketFm.to_lane || ticketFm.target || '').toLowerCase().trim();
+  if (!toLane || l !== toLane || !fromLanes.includes(l)) return false;
+
+  const curSess = getSessionId();
+  const originSess = getOriginSession(ticketFm);
+  if (!isRealSessionId(curSess) || !isRealSessionId(originSess)) return false;
+  return !isSameSessionId(curSess, originSess);
+}
+
+/**
+ * 判断回执是否为“同 lane 跨会话合法接收方撰写”：
+ * 仅当 author_lane == to_lane == from_lane 且可证实撰写/认领/交付会话与 origin_session 为不同真实会话时放行。
+ */
+function isCrossSessionSameLaneReceipt(hFm, rFm) {
+  if (!hFm || !rFm) return false;
+  const authorLane = String(rFm.author_lane || '').toLowerCase().trim();
+  const fromLanes = hFm.from_lane
+    ? String(hFm.from_lane).toLowerCase().split(/[,/]/).map(s => s.trim()).filter(Boolean)
+    : [];
+  const toLane = String(hFm.to_lane || hFm.target || '').toLowerCase().trim();
+  if (!authorLane || !toLane || authorLane !== toLane || !fromLanes.includes(authorLane)) return false;
+
+  const originSess = getOriginSession(hFm);
+  const writerSess = rFm.author_session || rFm.delivered_by_session || hFm.delivered_by_session || hFm.assignee_session || '';
+  if (!isRealSessionId(originSess) || !isRealSessionId(writerSess)) return false;
+  return !isSameSessionId(writerSess, originSess);
+}
+
 /**
  * 安全读取工单 frontmatter，专供 bindSessionTicket 的角色一致性校验使用。
  * 刻意不复用 resolveTicketId（后者在找不到工单时会 process.exit），
@@ -2015,12 +2073,12 @@ const ROLE_ACTION_MATRIX = {
 
   // 执行角色 (Executor / to_lane=impl 等)：负责根据需求编写代码并提供证据
   executor: new Set([
-    'show', 'status', 'receipt', 'deliver', 'check', 'wait', 'lane'
+    'show', 'status', 'receipt', 'deliver', 'progress', 'check', 'wait', 'lane'
   ]),
 
   // 独立审查角色 (Auditor / to_lane=audit)：负责独立测试核验与反向裁决（严禁自审关单）
   audit: new Set([
-    'show', 'status', 'receipt', 'deliver', 'reject', 'nonce', 'check', 'wait', 'lane'
+    'show', 'status', 'receipt', 'deliver', 'progress', 'reject', 'nonce', 'check', 'wait', 'lane'
   ])
 };
 
@@ -2035,7 +2093,8 @@ function assertRoleCommandAllowed(op, lane, ticketFm = null) {
 
   const fromLanes = ticketFm?.from_lane ? String(ticketFm.from_lane).toLowerCase().split(/[,/]/).map(s => s.trim()).filter(Boolean) : [];
   const toLane = String(ticketFm?.to_lane || ticketFm?.target || '').toLowerCase().trim();
-  const isInitiator = fromLanes.includes(l) || (!toLane && l !== 'audit');
+  const sameLaneAssignee = isCrossSessionSameLaneAssignee(l, ticketFm);
+  const isInitiator = (fromLanes.includes(l) && !sameLaneAssignee) || (!toLane && l !== 'audit');
   const isDesignatedReviewer = Boolean(ticketFm && toLane && l === toLane && isReviewerLane(l) && !isInitiator);
 
   let roleCategory = 'executor';
@@ -2100,8 +2159,8 @@ function assertRoleCommandAllowed(op, lane, ticketFm = null) {
   // 2. 如果工单信息已知：校验当前角色是否与工单角色存在逆向错位
   if (ticketFm) {
     // 针对本工单的目标接收方（to_lane），无论其 lane 名称为何（audit / impl / pm / qa）：
-    // 一律禁止对自己接收执行的工单执行 accept/close！
-    if (toLane && l === toLane) {
+    // 一律禁止对自己接收执行的工单执行 accept/close！（同 lane 跨会话场景下，真正的 origin_session 发起方除外）
+    if (toLane && l === toLane && !isInitiator) {
       if (op === 'accept' || op === 'close') {
         console.error(isZh
           ? `❌ [角色漂移与自审自闭环拦截 (ANTI_SELF_CLOSE_BLOCKED)] 当前执行身份 lane=${l} 是本工单的目标执行/审查方 (to_lane=${toLane})。\n   👉 终态验收闭环（accept/close）是发起方的专属特权，必须由发起方 (from_lane=${fromLanes.join('/')}) 独立实测执行，执行方禁止自审自闭环！`
@@ -2125,7 +2184,7 @@ function printRoleCapabilityBanner(lane, boundTicket = null, boundRound = 1, tic
   if (ticketFm) {
     const fromLanes = ticketFm.from_lane ? String(ticketFm.from_lane).toLowerCase().split(/[,/]/).map(s => s.trim()).filter(Boolean) : [];
     const toLane = String(ticketFm.to_lane || ticketFm.target || '').toLowerCase().trim();
-    isInitiator = fromLanes.includes(l);
+    isInitiator = fromLanes.includes(l) && !isCrossSessionSameLaneAssignee(l, ticketFm);
     isAudit = !isInitiator && (l === 'audit' || (toLane && l === toLane && isReviewerLane(l)));
   }
 
@@ -2457,7 +2516,13 @@ function cmdNewIntra(args) {
   if (!fromLane) fromLane = (process.env.HANDOFF_LANE || '').toLowerCase().trim();
   if (!fromLane) fromLane = getSessionLane();
   if (!fromLane) {
-    fromLane = HUB_CONFIG.default_initiator_lane || 'impl';
+    const fallbackFrom = (HUB_CONFIG.default_initiator_lane || 'impl').toLowerCase().trim();
+    // 若未显式声明发起方且目标恰好也是默认发起方（如 impl），当配置存在 coordinator 时优先推导为 coordinator，避免误造同 lane 自指工单
+    if (fallbackFrom === l && !HUB_CONFIG.default_initiator_lane && lanes.has('coordinator')) {
+      fromLane = 'coordinator';
+    } else {
+      fromLane = fallbackFrom;
+    }
   }
   const title = restClean.join(' ').trim() || '(无标题)';
   let id;
@@ -2728,8 +2793,8 @@ function cmdAccept(args) {
       }
     }
 
-    // 防提前闭环（v2.13/v2.18）：若回执 author/author_lane 为发起方，属自填回执，拒绝据此闭环。
-    if (MODE === 'intra-repo' && rFm.author_lane && fm.from_lane && String(rFm.author_lane).toLowerCase() === String(fm.from_lane).toLowerCase()) {
+    // 防提前闭环（v2.13/v2.18）：若回执 author/author_lane 为发起方，属自填回执，拒绝据此闭环（同 lane 跨会话合法接收方除外）。
+    if (MODE === 'intra-repo' && rFm.author_lane && fm.from_lane && String(rFm.author_lane).toLowerCase() === String(fm.from_lane).toLowerCase() && !isCrossSessionSameLaneReceipt(fm, rFm)) {
       console.error(`❌ 防提前闭环：回执 author_lane=${rFm.author_lane} 即发起方 from_lane=${fm.from_lane}，属发起方自填回执，拒绝据此闭环。`);
       process.exit(1);
     }
@@ -2806,10 +2871,7 @@ function cmdAccept(args) {
     // ── Worktree 生命周期回收（微内核驱动挂载）──
     if (fm.workspace === 'worktree') {
       if (args.includes('--prune-worktree') || args.includes('-p')) {
-        const pOut = invokeWorkspaceDriver('prune', id, ['--force']);
-        if (!pOut?.error) {
-          console.log(`🧹 [Worktree 回收] 已自动清理工单 [${id}] 的隔离工作树与临时分支。`);
-        }
+        pruneTicketWorktrees(id, fm, { force: true });
       } else {
         console.log(`ℹ️ [Worktree 提示] 本工单运行于隔离工作树，可执行 baton-worktree prune ${id} 回收磁盘空间（或在 close 时加 --prune-worktree）。`);
       }
@@ -2906,7 +2968,7 @@ function cmdReject(args) {
           process.exit(1);
         }
       }
-      isFromLane = fromLanes.includes(cur);
+      isFromLane = fromLanes.includes(cur) && !isCrossSessionSameLaneAssignee(cur, hFm);
       isAuditor = (cur === toLaneRaw && isReviewerLane(toLaneRaw) && !isFromLane);
       if (!isFromLane && !isAuditor) {
         console.error(`❌ 越界驳回：当前执行身份 lane=${cur} 既非发起方 from_lane=${fromLaneRaw}，亦非授权审查方 to_lane=${toLaneRaw}。驳回仅允许由发起方或审查方（${[...REVIEWER_LANES].join('/')}）执行（普通执行方受阻请通过 baton receipt 登记受阻回执交由发起方协调）。`);
@@ -3142,9 +3204,74 @@ function cleanupTicketRuntimeArtifacts(id) {
     if (fs.existsSync(watchFile)) fs.unlinkSync(watchFile);
   } catch {}
   try { clearUnwatchedDebt([id]); } catch {}
+  const targetBaseLower = stripRoundSuffix(id).toLowerCase();
   const sessData = getSessionData();
-  if (sessData.bound_ticket && stripRoundSuffix(sessData.bound_ticket).toLowerCase() === stripRoundSuffix(id).toLowerCase()) {
+  if (sessData.bound_ticket && stripRoundSuffix(sessData.bound_ticket).toLowerCase() === targetBaseLower) {
     setSessionData({ bound_ticket: '', bound_round: 1 });
+  }
+  // 同步释放其他接单会话中仍指向同一工单家族的陈旧粘性锁，防止作废/归档后留存脏锁
+  try {
+    if (fs.existsSync(SESSIONS_DIR)) {
+      for (const sf of fs.readdirSync(SESSIONS_DIR)) {
+        if (!sf.endsWith('.json')) continue;
+        const sp = path.join(SESSIONS_DIR, sf);
+        try {
+          const sdata = JSON.parse(fs.readFileSync(sp, 'utf8'));
+          if (sdata?.bound_ticket && stripRoundSuffix(sdata.bound_ticket).toLowerCase() === targetBaseLower) {
+            sdata.bound_ticket = '';
+            sdata.bound_round = 1;
+            writeAtomic(sp, JSON.stringify(sdata, null, 2));
+          }
+        } catch {}
+      }
+    }
+  } catch {}
+}
+
+/**
+ * 回收工单及同源演进轮次（-R1..-RN）对应的隔离 worktree：
+ * 默认使用非强制 prune（仅自动清理干净工作区与已合并分支，存在未提交改动或未合并提交时安全保留并告警）；
+ * 仅显式传 force=true（--prune-worktree）时强删。
+ */
+function pruneTicketWorktrees(id, fm, opts = {}) {
+  if (!fm || fm.workspace !== 'worktree' || opts.keep) return;
+  const force = Boolean(opts.force);
+  const repoRoot = resolveWorktreeRepoRoot();
+  const wtBaseDir = path.join(repoRoot, '.worktrees');
+  const baseLower = stripRoundSuffix(id).toLowerCase();
+  const candidates = [id];
+  try {
+    if (fs.existsSync(wtBaseDir)) {
+      for (const entry of fs.readdirSync(wtBaseDir)) {
+        if (entry === id) continue;
+        if (stripRoundSuffix(entry).toLowerCase() === baseLower) {
+          candidates.push(entry);
+        }
+      }
+    }
+  } catch {}
+
+  const driverArgs = force ? ['--force', '--json'] : ['--json'];
+  for (const wtId of candidates) {
+    const wtExists = fs.existsSync(path.join(wtBaseDir, wtId));
+    if (wtId !== id && !wtExists) continue;
+    const rawOut = invokeWorkspaceDriver('prune', wtId, driverArgs);
+    if (!rawOut) continue;
+    if (rawOut.error) {
+      console.warn(`⚠️ [Worktree 安全保留] ${wtId} 的隔离工作树存在未提交改动或无法安全移除，已保留以防丢稿。`);
+      console.warn(`   👉 若确认丢弃，请运行: baton cancel ${id} --prune-worktree（或 baton-worktree prune ${wtId} --force）`);
+      continue;
+    }
+    try {
+      const parsed = JSON.parse(rawOut);
+      if (parsed.status === 'pruned') {
+        console.log(`🧹 [Worktree ${force ? '强制回收' : '自动回收'}] 已清理工单 [${wtId}] 的隔离工作树与临时分支。`);
+      } else if (parsed.status === 'worktree_removed_branch_retained') {
+        console.log(`🧹 [Worktree 目录已回收] 已清理 .worktrees/${wtId}；临时分支 ticket/${wtId} 含未合并提交已安全保留（如需丢弃: git branch -D ticket/${wtId}）。`);
+      }
+    } catch {
+      console.log(`🧹 [Worktree 回收] 已执行工单 [${wtId}] 隔离区清理。`);
+    }
   }
 }
 
@@ -3185,14 +3312,14 @@ function resolveInitiatorLaneForOp(op, asLane, fm, id) {
 /** 工单作废（cancel）：为未闭环但不再推进/被取代的工单提供显式终态 */
 function cmdCancel(args) {
   if (args.includes('--help') || args.includes('-h')) {
-    console.log('用法: baton cancel <id> -n "<作废理由>" [--as <lane> | --by <lane>] [--prune-worktree]');
+    console.log('用法: baton cancel <id> -n "<作废理由>" [--as <lane> | --by <lane>] [--prune-worktree | --keep-worktree] [--archive]');
     process.exit(0);
   }
   const note = (flagValue(args, '-n') || flagValue(args, '--reason'))?.trim();
   const asLane = (flagValue(args, '--as') || flagValue(args, '-as') || flagValue(args, '--by'))?.trim();
   const [rawId] = extractPositionalArgs(args, ['-n', '--reason', '--as', '-as', '--by']);
   if (!rawId || !note) {
-    console.error('用法: baton cancel <id> -n "<作废理由>" [--as <lane>] [--prune-worktree]');
+    console.error('用法: baton cancel <id> -n "<作废理由>" [--as <lane>] [--prune-worktree | --keep-worktree] [--archive]');
     console.error('作废门禁：必须写明作废/取代理由（例如需求变更、任务已拆分至新单），无理由不允许作废。');
     process.exit(2);
   }
@@ -3209,7 +3336,11 @@ function cmdCancel(args) {
   }
   assertStatusFresh('cancel');
 
-  return withTicketLock(id, () => {
+  const forcePrune = args.includes('--prune-worktree') || args.includes('-p');
+  const keepWorktree = args.includes('--keep-worktree');
+  const shouldArchive = args.includes('--archive');
+
+  withTicketLock(id, () => {
     const content = fs.readFileSync(file, 'utf8');
     const fm = readFM(content);
     if (!fm) { console.error('工单损坏: ' + file); process.exit(1); }
@@ -3220,6 +3351,9 @@ function cmdCancel(args) {
     const st = fm.status || 'draft';
     if (st === 'cancelled' || st === 'archived') {
       cleanupTicketRuntimeArtifacts(id);
+      if (fm.workspace === 'worktree') {
+        pruneTicketWorktrees(id, fm, { force: forcePrune, keep: keepWorktree });
+      }
       console.log(`↩️ ${id} 已处于 ${st} 状态，跳过重复作废。`);
       return;
     }
@@ -3251,16 +3385,21 @@ function cmdCancel(args) {
     console.log(`✅ 已作废工单: ${id} (${st} → cancelled) — 理由：${note}`);
 
     if (fm.workspace === 'worktree') {
-      if (args.includes('--prune-worktree') || args.includes('-p')) {
-        const pOut = invokeWorkspaceDriver('prune', id, ['--force']);
-        if (!pOut?.error) {
-          console.log(`🧹 [Worktree 回收] 已自动清理作废工单 [${id}] 的隔离工作树与临时分支。`);
-        }
+      if (keepWorktree) {
+        console.log(`ℹ️ [Worktree 保留] 已按 --keep-worktree 保留工单 [${id}] 隔离工作树。`);
       } else {
-        console.log(`ℹ️ [Worktree 提示] 本工单曾分配隔离工作树，可执行 baton-worktree prune ${id} 回收磁盘空间（或在 cancel 时加 --prune-worktree）。`);
+        pruneTicketWorktrees(id, fm, { force: forcePrune });
       }
     }
   });
+
+  if (shouldArchive && fs.existsSync(file)) {
+    const archiveArgs = [id];
+    if (asLane) archiveArgs.push('--as', asLane);
+    if (forcePrune) archiveArgs.push('--prune-worktree');
+    if (keepWorktree) archiveArgs.push('--keep-worktree');
+    cmdArchive(archiveArgs);
+  }
 }
 
 function parseOlderThanMs(rawVal) {
@@ -3283,6 +3422,8 @@ function cmdArchive(args) {
   const olderThanRaw = flagValue(args, '--older-than');
   const statusFilterRaw = flagValue(args, '--status');
   const isDryRun = args.includes('--dry-run');
+  const forcePrune = args.includes('--prune-worktree') || args.includes('-p');
+  const keepWorktree = args.includes('--keep-worktree');
 
   const rawIds = extractPositionalArgs(args, ['-n', '--reason', '--as', '-as', '--by', '--older-than', '--status']);
 
@@ -3400,6 +3541,9 @@ function cmdArchive(args) {
       if (fs.existsSync(rBakFile)) moveFileSafe(rBakFile, destRBakFile);
 
       cleanupTicketRuntimeArtifacts(id);
+      if (fm.workspace === 'worktree') {
+        pruneTicketWorktrees(id, fm, { force: forcePrune, keep: keepWorktree });
+      }
       logStateJournal(id, 'archive', {
         from_status: prevStatus,
         to_status: 'archived',
@@ -3594,7 +3738,7 @@ function cmdReceipt(args) {
         console.error(`   请使用 --as ${toLane} 显式声明身份，或在窗口声明 export HANDOFF_LANE=${toLane}。`);
         process.exit(1);
       }
-      if (cur === fromLane && fromLane) {
+      if (cur === fromLane && fromLane && !isCrossSessionSameLaneAssignee(cur, hFm)) {
         console.error(`❌ 防提前闭环：当前执行身份 lane=${cur} 即发起方（from_lane），禁止自填回执。回执必须由接收方 to_lane=${toLane}（${resolveLaneRole(toLane)}）独立撰写，否则破坏独立审计制衡。`);
         process.exit(1);
       }
@@ -3773,8 +3917,10 @@ function cmdReceipt(args) {
       if (finalAuditNonce) rFm.audit_nonce = finalAuditNonce;
       if (finalAuditSig) rFm.audit_sig = finalAuditSig;
       if (hFm.blind) rFm.blind = true;
-      // 记录撰写方 lane（防提前闭环的耐久证据）：闭环/check 侧可据此核验回执确由接收方撰写，非发起方自填。
+      // 记录撰写方 lane 与会话（防提前闭环的耐久证据）：闭环/check 侧可据此核验回执确由接收方撰写，非发起方自填。
       if (cur) rFm.author_lane = cur;
+      const curAuthorSess = getSessionId();
+      if (isRealSessionId(curAuthorSess)) rFm.author_session = curAuthorSess;
       writeReceiptFile(rFile, rFm, note, receiptStubIntra(id, hFm.from_lane || ''));
       setFM(hFile, { status: 'received', needs_change: needsChange });
       if (shouldDeliver) {
@@ -3898,7 +4044,7 @@ function cmdDeliver(args) {
         console.error(`❌ 未声明执行身份，无法确认执行方身份，拒绝交付。请使用 --as ${toLane} 声明身份，或声明 export HANDOFF_LANE=${toLane} 后再执行 deliver。`);
         process.exit(1);
       }
-      if (cur === fromLane && fromLane) {
+      if (cur === fromLane && fromLane && !isCrossSessionSameLaneAssignee(cur, hFm)) {
         console.error(`❌ 防提前闭环：当前执行身份 lane=${cur} 即发起方（from_lane），禁止代替执行方执行 deliver。`);
         process.exit(1);
       }
@@ -5395,7 +5541,7 @@ function cmdCheckIntra(args = []) {
     if (fm.author_lane) {
       try {
         const hFm0 = readFM(fs.readFileSync(path.join(H_DIR, `${fm.handoff_id}.md`), 'utf8')) || {};
-        if (hFm0.from_lane && String(fm.author_lane).toLowerCase() === String(hFm0.from_lane).toLowerCase()) {
+        if (hFm0.from_lane && String(fm.author_lane).toLowerCase() === String(hFm0.from_lane).toLowerCase() && !isCrossSessionSameLaneReceipt(hFm0, fm)) {
           problems.push(`[回执] 自填回执（author_lane=${fm.author_lane} == 交接 from_lane=${hFm0.from_lane}）：${f} —— 回执必须由接收方 to_lane 独立撰写，发起方自填破坏独立审计制衡`);
         }
       } catch { /* 交接不可读不阻断其它校验 */ }
@@ -5697,9 +5843,12 @@ function cmdPrompt(args) {
     const isDirectPrompt = !args.includes('--internal-forward');
     const isExplicitToLane = Boolean(asLane && asLane.toLowerCase().trim() === toLane);
     const currentSess = getSessionId();
-    const isInitiatorSession = Boolean(currentSess && fm?.conversation_id && currentSess === fm.conversation_id);
+    const originSess = getOriginSession(fm);
+    const fromLanes = fromLane.split(/[,/]/).map(s => s.trim()).filter(Boolean);
+    const isInitiatorSession = Boolean(currentSess && originSess && isSameSessionId(currentSess, originSess));
+    const isSameLaneInitiator = isInitiatorSession && fromLanes.includes(toLane);
 
-    if (isDirectPrompt && (isExplicitToLane || (!isInitiatorSession && callerLane && callerLane === toLane))) {
+    if (isDirectPrompt && !isSameLaneInitiator && (isExplicitToLane || (!isInitiatorSession && callerLane && callerLane === toLane))) {
       console.error(isZh
         ? `❌ [反向提示词拦截 (REVERSE_PROMPT_BLOCKED)] 当前会话身份为接收/审查方 (lane=${callerLane || asLane})。\n   👉 接收方职责为交付回执或驳回，交接提示词卡片专属发起方派单时使用，接收方严禁反向生成出站交接卡！`
         : `❌ [Reverse Prompt Blocked (REVERSE_PROMPT_BLOCKED)] Current role is the ticket's receiver (lane=${callerLane || asLane}). Outbound prompt cards are reserved for the initiator!`);
@@ -7983,6 +8132,7 @@ function cmdProgress(args) {
     const effectiveLane = resolveExecutionLane(lane, {
       fromLane: fm.from_lane || '', toLane: assignedLane, op: 'receipt', ticketId: id,
     });
+    assertRoleCommandAllowed('progress', effectiveLane, fm);
     if (effectiveLane !== assignedLane) {
       console.error(`❌ 进度记录必须由工单接收 lane [${assignedLane || 'unknown'}] 撰写；当前 --as=${lane}。`);
       process.exit(1);
@@ -8103,10 +8253,10 @@ switch (cmd) {
                                                审计闭环（close 为同义别名，可选自动回收隔离工作树）
   baton reject <id> -n "<驳回理由>"            审计驳回（退回执行方继续改）
   baton reopen <id> -n "<重开理由>"            误闭环/误作废重开（打回 forwarded 继续整改）
-  baton cancel <id> -n "<作废理由>" [--prune-worktree]
-                                               作废工单（将未闭环/废弃工单转为 cancelled 终态并释放监听/锁）
-  baton archive [<id...>] [--older-than <dur>] [--status closed,cancelled] [--dry-run]
-                                               归档终态工单及回执至 archive/YYYY-MM/（不列出于活跃看板）
+  baton cancel <id> -n "<作废理由>" [--prune-worktree | --keep-worktree] [--archive]
+                                               作废工单（默认安全回收干净 worktree；--archive 可一步归档并释放锁）
+  baton archive [<id...>] [--older-than <dur>] [--status closed,cancelled] [--prune-worktree | --keep-worktree] [--dry-run]
+                                               归档终态工单及回执至 archive/YYYY-MM/（同时安全回收残留 worktree）
   baton receipt <id> [-n "<回执正文>"] [--deliver] [--evidence-paths "..."] [--evidence-commits "..."] [--audit-nonce "..."]
                                                登记回执并翻 received（可选 --deliver 一步直达交付）
   baton deliver <id> [-n "<交付补充说明>"]     执行方终态交付并翻 delivered（触发发起方独立实测）
@@ -8144,10 +8294,10 @@ Usage:
                                                Audit closure (close is an alias; optional auto-prune isolated worktree)
   baton reject <id> -n "<reason>"              Audit rejection (return to executor for revision)
   baton reopen <id> -n "<reason>"              Reopen misclosed/cancelled handoff (back to forwarded)
-  baton cancel <id> -n "<reason>" [--prune-worktree]
-                                               Cancel obsolete ticket (move to terminal 'cancelled' state)
-  baton archive [<id...>] [--older-than <dur>] [--status closed,cancelled] [--dry-run]
-                                               Archive terminal tickets to archive/YYYY-MM/
+  baton cancel <id> -n "<reason>" [--prune-worktree | --keep-worktree] [--archive]
+                                               Cancel obsolete ticket (auto-prunes clean worktree; --archive moves to cold archive)
+  baton archive [<id...>] [--older-than <dur>] [--status closed,cancelled] [--prune-worktree | --keep-worktree] [--dry-run]
+                                               Archive terminal tickets to archive/YYYY-MM/ (and auto-prune clean worktrees)
   baton receipt <id> [-n "<body text>"] [--deliver] [--evidence-paths "..."] [--evidence-commits "..."] [--audit-nonce "..."]
                                                Record receipt and set received (optional --deliver for one-step delivery)
   baton deliver <id> [-n "<delivery note>"]    Final executor delivery to state 'delivered' (ready for audit)

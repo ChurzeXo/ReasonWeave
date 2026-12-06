@@ -4,6 +4,21 @@
 > **当前契约与唯一真相源仍是 [`README.md`](README.md)**；行为规范只以 README 为准，本文件仅供追溯。
 > 条目逐字保留原始变更记录（含被后续版本推翻的历史留痕），不做回改。
 
+## [Unreleased]
+
+### Fixed
+- **根治同 lane 跨会话结构性死锁（`handoff.mjs` / `handoff-status.mjs`）**：
+  - 修复 `assertRoleCommandAllowed()`、`printRoleCapabilityBanner()`、`cmdReceipt()`、`cmdDeliver()`、`cmdAccept()`、`cmdReject()`、`cmdPrompt()` 与 `cmdCheckIntra()` 仅按 `lane` 名称判断发起方、未结合 `origin_session` 区分会话归属的问题：当工单 `from_lane == to_lane`（如 `impl -> impl`）且当前会话与 `origin_session` 为两个不同真实会话 ID 时，接收方锁定目标 lane 可正常 `show` / `receipt` / `deliver`，而发起方会话仍可执行 `prompt` / `reject` / `accept` / `close` 并继续受 `ANTI_SELF_RECEIPT_BLOCKED` 约束；无独立真实会话隔离（`ppid-*` / `global`）时仍保持 fail-closed 拦截。
+  - `cmdReceipt` 新增持久化 `author_session`（真实会话时写入），供 `cmdAccept` / `cmdCheckIntra` 核验同 lane 回执确由独立会话撰写。
+  - `cmdNewIntra` 在未显式传入 `--from`/`--as`、环境变量与会话锁、且默认发起方与 `to_lane` 撞车（如 `to_lane=impl`）时，若配置中存在 `coordinator` 且未固定 `default_initiator_lane`，优先推导为 `coordinator`，避免误造 `impl -> impl` 自指工单（显式 `--from impl` 或仅含 `impl` 的配置不受影响）。
+  - `handoff-status.mjs` 在 `from_lane == to_lane` 场景下按 `origin_session` 区分发起方与接收方视角，防止接收方 `status --for <lane>` 误提示 `baton close`。
+  - **治理中途作废/重开的 worktree 与 `.handoffs/` 残留堆积（`handoff.mjs`）**：
+    - `baton cancel` 对 `workspace: worktree` 工单默认执行安全非强制 `prune`（自动清理干净工作区、已合并分支及同源旧轮次 `-R1..-RN` 残留 worktree；存在未提交改动或未合并提交时安全保留并提示 `--prune-worktree`）；新增 `--keep-worktree` 与一步归档 `--archive`。
+    - `baton archive` 同步安全清理关联工作树家族残留（支持 `--prune-worktree` / `--keep-worktree`）；`cmdAccept --prune-worktree` 同步清理同源旧轮次残留。
+    - `cleanupTicketRuntimeArtifacts` 同步释放 `.sessions/*.json` 中仍指向已作废/归档工单家族的陈旧粘性锁；`invokeWorkspaceDriver` 显式传入主仓根 `cwd`。
+    - `ROLE_ACTION_MATRIX` 纳入 `progress`（限接收方 `executor` / `audit`），`cmdProgress` 接入 `assertRoleCommandAllowed` 防止同 lane 发起方越权写入进度。
+  - 新增沙箱回归套件 `units/handoffs/tests/same-lane-cross-session.test.mjs` 与 `units/handoffs/tests/worktree-cancel-cleanup.test.mjs`。
+
 ## [2.5.2] - 2026-12-06
 
 ### Fixed

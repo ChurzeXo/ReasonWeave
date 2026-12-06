@@ -269,6 +269,8 @@ for (const f of hFiles) {
     type: fm.type || '',
     status: fm.status || 'draft',
     conversation_id: fm.conversation_id || '',
+    origin_session: fm.origin_session || fm.conversation_id || '',
+    assignee_session: fm.assignee_session || '',
     needs: fm && (fm.needs_change !== undefined ? fm.needs_change : fm.needs_iggle_change),
     created: fm.created || '',
     closed: fm.closed || '',
@@ -712,6 +714,28 @@ function isPendingFor(_target, status) {
   return false;
 }
 
+function isRealSess(s) {
+  return Boolean(s && s !== 'global' && !String(s).startsWith('ppid-'));
+}
+
+function isSameLaneTicket(r) {
+  const fromL = String(r.from_lane || '').toLowerCase().trim();
+  const toL = String(r.to_lane || '').toLowerCase().trim();
+  return Boolean(fromL && toL && fromL === toL);
+}
+
+function isRowInitiatorFor(r, lane) {
+  const fromL = String(r.from_lane || 'impl').toLowerCase().trim();
+  const toL = String(r.to_lane || '').toLowerCase().trim();
+  if (fromL !== String(lane || '').toLowerCase().trim()) return false;
+  if (!toL || fromL !== toL) return true;
+  const orig = r.origin_session || r.conversation_id || '';
+  if (isRealSess(currentSessionId) && isRealSess(orig)) {
+    return currentSessionId === orig;
+  }
+  return true;
+}
+
 // ── 依赖方视角的「下一步」导航 ──
 // 与中心视角 nextStep 相反：这里「我」= target，只有 isPendingFor() 为真的项才进 pending。
 function nextStepFor(r) {
@@ -729,7 +753,7 @@ function nextStepFor(r) {
         : 'Receipt drafted, run baton deliver when wrapping up';
     }
     if (r.status === 'delivered') {
-      const isInitiator = (r.from_lane || 'impl') === FOR;
+      const isInitiator = isRowInitiatorFor(r, FOR);
       if (isInitiator) {
         return isZh
           ? `已终态交付：请运行 baton show ${r.id} 独立实测验收 → 验收通过后 baton close ${r.id} -n "..." 或 驳回整改 baton reject ${r.id}`
@@ -775,10 +799,11 @@ if (FOR) {
     if (MODE === 'intra-repo') {
       const eff = getEffectiveRejection(r);
       if (r.to_lane === FOR) {
-        // 我已驳回退回给对方的项在等待对方整改，不计入我方待办
-        if (eff.is_rejected && eff.rejected_by === FOR) return false;
-        // 我已终态交付给对方的项在等待对方实测闭环，不计入我方待办（进入 delivByMe）
-        if (r.status === 'delivered') return false;
+        // 我已驳回退回给对方的项在等待对方整改，不计入我方待办（同 lane 跨会话时，仅发起方自己跳过，接收方仍需看到待整改）
+        if (eff.is_rejected && eff.rejected_by === FOR && (!isSameLaneTicket(r) || isRowInitiatorFor(r, FOR))) return false;
+        // 我已终态交付给对方的项在等待对方实测闭环，不计入我方待办（进入 delivByMe）；
+        // 同 lane 跨会话场景下，若当前会话就是发起方 origin_session，则仍计入我方待验收待办
+        if (r.status === 'delivered') return isRowInitiatorFor(r, FOR);
         return true;
       }
       // 对方驳回给我的项（我是发起方），落入我方整改待办
@@ -798,7 +823,7 @@ if (FOR) {
   const mine = ACTIVE_ONLY ? mineAll.filter(isTicketActive) : mineAll;
   if (JSON_MODE) {
     if (JSON_V2) {
-      const pending = mine.filter(r => (isPendingFor(FOR, r.status) || (r.status === 'delivered' && (r.from_lane || 'impl') === FOR)) && (!getEffectiveRejection(r).is_rejected || getEffectiveRejection(r).rejected_by !== FOR)).map(r => ({
+      const pending = mine.filter(r => (isPendingFor(FOR, r.status) || (r.status === 'delivered' && isRowInitiatorFor(r, FOR))) && (!getEffectiveRejection(r).is_rejected || getEffectiveRejection(r).rejected_by !== FOR)).map(r => ({
         handoff_id: r.id,
         status: r.status,
         path: r.file,
@@ -818,22 +843,22 @@ if (FOR) {
     }
     process.exit(0);
   }
-  const todo = mine.filter(r => isPendingFor(FOR, r.status) && (!getEffectiveRejection(r).is_rejected || getEffectiveRejection(r).rejected_by !== FOR));
+  const todo = mine.filter(r => isPendingFor(FOR, r.status) && (!getEffectiveRejection(r).is_rejected || getEffectiveRejection(r).rejected_by !== FOR || (isSameLaneTicket(r) && !isRowInitiatorFor(r, FOR))));
   const recv = mine.filter(r => r.status === 'received');
   const isRecvBlocked = (r) => (r.needs === true) || (receipts[r.id] && receipts[r.id].needs === true) || isVerdictRejected(getReceiptConclusion(r.id)) || isVerdictBlocked(getReceiptConclusion(r.id));
   const recvBlocked = recv.filter(isRecvBlocked);
   const recvReady = recv.filter(r => !isRecvBlocked(r));
   const delivToMe = (MODE === 'intra-repo')
-    ? mine.filter(r => r.status === 'delivered' && (r.from_lane || 'impl') === FOR)
+    ? mine.filter(r => r.status === 'delivered' && isRowInitiatorFor(r, FOR))
     : mine.filter(r => r.status === 'delivered');
   const delivByMe = (MODE === 'intra-repo')
-    ? rows.filter(r => r.status === 'delivered' && r.to_lane === FOR && (r.from_lane || 'impl') !== FOR)
+    ? rows.filter(r => r.status === 'delivered' && r.to_lane === FOR && !isRowInitiatorFor(r, FOR))
     : [];
 
   const rejectedByMe = (MODE === 'intra-repo')
     ? rows.filter(r => {
         const eff = getEffectiveRejection(r);
-        return eff.is_rejected && eff.rejected_by === FOR && !isTerminalStatus(r.status) && (r.status === 'forwarded' || r.status === 'draft');
+        return eff.is_rejected && eff.rejected_by === FOR && (!isSameLaneTicket(r) || isRowInitiatorFor(r, FOR)) && !isTerminalStatus(r.status) && (r.status === 'forwarded' || r.status === 'draft');
       })
     : [];
   const rejectedToMe = (MODE === 'intra-repo')
