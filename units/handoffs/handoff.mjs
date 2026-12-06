@@ -2215,6 +2215,10 @@ function printRoleCapabilityBanner(lane, boundTicket = null, boundRound = 1, tic
 
 /** 会话身份锁 CLI 管理命令（ADR-0010） */
 function cmdLane(args) {
+  if (args.includes('--help') || args.includes('-h')) {
+    console.log('用法: baton lane [<lane>|--clear] [--json]');
+    process.exit(0);
+  }
   const isZh = detectLang() === 'zh';
   const isClear = args.includes('--clear') || args.includes('-c');
   const isJson = args.includes('--json');
@@ -6051,6 +6055,10 @@ function cmdPrompt(args) {
 }
 
 function cmdInstall(args) {
+  if (args.includes('--help') || args.includes('-h')) {
+    console.log('用法: baton install [--global|--project] [--no-readme] [--lang <en|zh>] [--codebuddy] [--cursor] [--copilot]');
+    process.exit(0);
+  }
   const home = process.env.HOME;
   const targets = [];
   if (!args.includes('--global')) {
@@ -6141,6 +6149,10 @@ function cmdInstall(args) {
  * ~/.local/bin 并提示加入 shell profile。绝不写 /Applications、/System、/Library、
  * /usr/local/bin（需 sudo 的系统/应用领地）。 */
 function cmdLink(args) {
+  if (args.includes('--help') || args.includes('-h')) {
+    console.log('用法: baton link [--check|--remove]');
+    process.exit(0);
+  }
   const engine = fs.realpathSync(process.argv[1]);
   const remove = args.includes('--remove');
   const checkOnly = args.includes('--check');
@@ -6552,6 +6564,10 @@ const INTRA_README_TEMPLATE = `# 仓内交接子 Hub（intra-repo · <PROJECT>�
 `;
 
 function cmdInit(args) {
+  if (args.includes('--help') || args.includes('-h')) {
+    console.log('用法: baton init [--cross] [--root <dir>] [--lanes <a,b>] [--types <a,b>] [--project <name>] [--targets <a,b>]');
+    process.exit(0);
+  }
   let repoRoot = process.cwd();
   const ri = args.indexOf('--root');
   if (ri !== -1 && args[ri + 1]) repoRoot = args[ri + 1];
