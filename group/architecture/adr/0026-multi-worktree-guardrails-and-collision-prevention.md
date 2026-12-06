@@ -1,5 +1,5 @@
 <!-- adr-template v1.0 · tier: standard · source: reasonweave/units/adr -->
-# ADR-0025: 通用多 Worktree 防混装、ADR 并发防撞与运行态污染守卫基础设施
+# ADR-0026: 通用多 Worktree 防混装、ADR 并发防撞与运行态污染守卫基础设施
 
 **Status:** Proposed
 **Date:** 2026-12-06
@@ -30,7 +30,7 @@
 
 ## Decision
 
-选择 **方案 B**。具体决策如下：
+选择 **方案 B**（已作为 `ADR-0026` 避让外部工作树中的 `ADR-0025` 草案）。具体决策如下：
 
 1. **`units/worktree` 全景巡检与 Scope 防越界**：
    - `list` 保持默认返回 `.worktrees/` 数组以兼容既有脚本，同时丰富 `source`、`ahead`、`behind`、`mergedIntoBase`、`dirtyCount`、`ageHours`、`ttlExceeded`；新增 `--all` 统一盘点 `git worktree list --porcelain` 中的全部目录（`main`、`managed:.worktrees`、`external:codex`、`external:sibling`、`external:other`）。
