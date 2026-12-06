@@ -143,4 +143,117 @@ describe('units/adr: 并发占号 (reserve) 与跨分支/跨工作树撞号预�
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('兼容 ADR-NNN-*.md 命名与 3 列 INDEX.md（Markdown 链接/ADR-NNN/NNN），跨 worktree 与分支正确防撞与占号', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'adr-tappy-compat-'));
+    try {
+      execFileSync('git', ['init', '-b', 'main'], { cwd: tmpDir, stdio: 'pipe' });
+      execFileSync('git', ['config', 'user.name', 'Test'], { cwd: tmpDir, stdio: 'pipe' });
+      execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: tmpDir, stdio: 'pipe' });
+
+      const adrDir = path.join(tmpDir, 'group', 'architecture', 'adr');
+      fs.mkdirSync(adrDir, { recursive: true });
+      fs.writeFileSync(path.join(adrDir, 'ADR-001-bootstrap.md'), '# ADR-001: Bootstrap\n');
+      fs.writeFileSync(path.join(adrDir, 'ADR-113-douyin-cli.md'), '# ADR-113: Douyin\n');
+      fs.writeFileSync(path.join(adrDir, 'ADR-114-laya-gate.md'), '# ADR-114: Laya\n');
+      fs.writeFileSync(path.join(adrDir, 'ADR-INFRA-FREEZE-2026-09-28.md'), '# Infra Freeze\n');
+      fs.writeFileSync(
+        path.join(adrDir, 'INDEX.md'),
+        [
+          '# ADR INDEX',
+          '',
+          '| ID | 标题 | 状态 |',
+          '|---|---|---|',
+          '| [ADR-001](./ADR-001-bootstrap.md) | Bootstrap | 🔒 Frozen (2026-09-28) |',
+          '| ADR-113 | Douyin CLI | Proposed (2026-12-05) |',
+          '| 114 | Laya Gate | Proposed (2026-12-06) |',
+          '',
+        ].join('\n')
+      );
+      execFileSync('git', ['add', '.'], { cwd: tmpDir, stdio: 'pipe' });
+      execFileSync('git', ['commit', '-m', 'init 3-col adr index'], { cwd: tmpDir, stdio: 'pipe' });
+
+      // 1. main 干净状态：必须检查出 3 个编号（0001, 0113, 0114），忽略 ADR-INFRA-FREEZE
+      const okMain = runAdr(tmpDir, ['check', '--dir', tmpDir, '--json']);
+      assert.equal(okMain.status, 0, okMain.stdout + okMain.stderr);
+      const okJson = JSON.parse(okMain.stdout);
+      assert.equal(okJson.ok, true);
+      assert.equal(okJson.checkedIds, 3);
+
+      // 2. worktree 创建 ADR-115-runtime.md，并在另一个分支创建撞号的 ADR-113-conflict.md
+      const wtDir = path.join(tmpDir, '.worktrees', 'wt-115');
+      execFileSync('git', ['worktree', 'add', '-b', 'feat/115', wtDir, 'main'], { cwd: tmpDir, stdio: 'pipe' });
+      fs.writeFileSync(path.join(wtDir, 'group', 'architecture', 'adr', 'ADR-115-runtime.md'), '# ADR-115: Runtime\n');
+      fs.writeFileSync(
+        path.join(wtDir, 'group', 'architecture', 'adr', 'INDEX.md'),
+        [
+          '# ADR INDEX',
+          '',
+          '| ID | 标题 | 状态 |',
+          '|---|---|---|',
+          '| [ADR-001](./ADR-001-bootstrap.md) | Bootstrap | 🔒 Frozen (2026-09-28) |',
+          '| [ADR-113](./ADR-113-douyin-cli.md) | Douyin CLI | Proposed (2026-12-05) |',
+          '| [ADR-114](./ADR-114-laya-gate.md) | Laya Gate | Proposed (2026-12-06) |',
+          '| [ADR-115](./ADR-115-runtime.md) | Runtime | Proposed (2026-12-06) |',
+          '',
+        ].join('\n')
+      );
+
+      // 在分支 feat/113-b 提交撞号的 ADR-113-conflict.md 与 3 列 INDEX.md 条目 116
+      execFileSync('git', ['checkout', '-b', 'feat/113-b'], { cwd: tmpDir, stdio: 'pipe' });
+      fs.rmSync(path.join(adrDir, 'ADR-113-douyin-cli.md'));
+      fs.writeFileSync(path.join(adrDir, 'ADR-113-conflict.md'), '# ADR-113: Conflict\n');
+      fs.writeFileSync(
+        path.join(adrDir, 'INDEX.md'),
+        [
+          '# ADR INDEX',
+          '',
+          '| ID | 标题 | 状态 |',
+          '|---|---|---|',
+          '| [ADR-001](./ADR-001-bootstrap.md) | Bootstrap | 🔒 Frozen (2026-09-28) |',
+          '| [ADR-113](./ADR-113-conflict.md) | Conflict | Proposed |',
+          '| 116 | Reserved In Index | Proposed |',
+          '',
+        ].join('\n')
+      );
+      execFileSync('git', ['add', '.'], { cwd: tmpDir, stdio: 'pipe' });
+      execFileSync('git', ['commit', '-m', 'conflict 113 and index 116'], { cwd: tmpDir, stdio: 'pipe' });
+
+      // 切回 main 检查：应只报 0113 跨分支撞号，不误报 0001/0114 同源条目
+      execFileSync('git', ['checkout', 'main'], { cwd: tmpDir, stdio: 'pipe' });
+      const collideRes = runAdr(tmpDir, ['check', '--dir', tmpDir, '--json']);
+      assert.equal(collideRes.status, 1, collideRes.stdout);
+      const collideJson = JSON.parse(collideRes.stdout);
+      assert.equal(collideJson.ok, false);
+      assert.equal(collideJson.checkedIds, 3);
+      assert.ok(collideJson.collisions.some((c) => c.type === 'cross_branch_collision' && c.id === '0113'));
+      assert.ok(!collideJson.collisions.some((c) => c.id === '0001'), '同源 ADR-001 不应误报撞号');
+
+      // 3. reserve 应跨 worktree/分支/3列INDEX 避开 115 与 116，分配 0117
+      const resv = runAdr(tmpDir, ['reserve', 'Next Compatible ADR', '--dir', tmpDir, '--json']);
+      assert.equal(resv.status, 0, resv.stderr);
+      const resvJson = JSON.parse(resv.stdout);
+      assert.equal(resvJson.id, '0117');
+
+      // 4. 3 列 INDEX.md 断链检查 & NNN 与 ADR-NNN 同号混用去重检查
+      fs.writeFileSync(
+        path.join(adrDir, 'INDEX.md'),
+        [
+          '# ADR INDEX',
+          '',
+          '| ID | 标题 | 状态 |',
+          '|---|---|---|',
+          '| [ADR-001](./ADR-001-bootstrap.md) | Bootstrap | 🔒 Frozen |',
+          '| [ADR-099](./ADR-099-missing.md) | Missing | Proposed |',
+          '',
+        ].join('\n')
+      );
+      fs.writeFileSync(path.join(adrDir, '0001-dup.md'), '# ADR-0001: Dup\n');
+      const dupAndMissing = JSON.parse(runAdr(tmpDir, ['check', '--dir', tmpDir, '--json']).stdout);
+      assert.ok(dupAndMissing.collisions.some((c) => c.type === 'duplicate_local_id' && c.id === '0001'));
+      assert.ok(dupAndMissing.collisions.some((c) => c.type === 'missing_index_target' && c.id === '0099'));
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

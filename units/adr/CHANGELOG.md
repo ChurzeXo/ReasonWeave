@@ -1,5 +1,12 @@
 # ADR System Changelog
 
+## [2.6.1] - 2026-12-06
+
+- **兼容 `ADR-NNN-*.md` 命名与 3 列 `INDEX.md` (`scripts/adr-registry.mjs`)**：
+  - `parseIndexEntries()` 兼容 3 列及以上 `INDEX.md` 表格，支持从首列 Markdown 链接（如 `[ADR-114](./ADR-114-...)`）或 `ADR-NNN` / `NNN` 前缀提取编号并归一化链接目标路径。
+  - `scanAllSightings()`、`checkAdrCollisions()` 与 `manageReservations()` 统一通过 `parseAdrFilename()` 匹配 `/^(?:ADR-)?(\d{3,4})-.*\.md$/i`，按纯数字编号归一化去重与排序，完全向后兼容既有 `NNN-*.md` / `NNNN-*.md` + 6 列表格。
+  - 补充 `units/adr/tests/adr-reserve.test.mjs` 回归用例覆盖 `ADR-NNN-*.md` + 3 列 `INDEX.md` 跨 worktree/分支查重、占号与断链检出。
+
 ## [2.6.0] - 2026-12-06
 
 - **并发 ADR 编号防撞 (`scripts/adr-registry.mjs` + `adr-init.mjs`)**：

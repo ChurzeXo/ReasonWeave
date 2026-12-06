@@ -62,6 +62,51 @@ function resolveAdrRepoContext(cwd = process.cwd()) {
   };
 }
 
+/**
+ * 解析 ADR 文件名（兼容 NNN-*.md、NNNN-*.md、ADR-NNN-*.md 与 ADR-NNNN-*.md），
+ * 并归一化为纯数字编号与 4 位零填充 ID。
+ */
+function parseAdrFilename(filename) {
+  const base = path.basename(String(filename || '').trim());
+  const m = base.match(/^(?:ADR-)?(\d{3,4})-.*\.md$/i);
+  if (!m) return null;
+  const num = Number(m[1]);
+  if (!Number.isFinite(num)) return null;
+  return {
+    file: base,
+    num,
+    id: String(num).padStart(4, '0'),
+  };
+}
+
+function normalizeIndexFileRef(raw) {
+  let s = String(raw || '').replace(/`/g, '').trim();
+  if (!s) return '';
+  const linkMatch = s.match(/^\[([^\]]*)\]\(([^)]+)\)$/);
+  if (linkMatch) {
+    s = linkMatch[2].trim();
+  }
+  s = s.split(/\s+/)[0].replace(/^<|>$/g, '').split('#')[0];
+  return s.replace(/^\.\//, '');
+}
+
+function extractIndexIdAndLink(col0) {
+  const raw = String(col0 || '').trim().replace(/^[*_`]+|[*_`]+$/g, '').trim();
+  if (!raw) return null;
+  const linkMatch = raw.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+  const label = (linkMatch ? linkMatch[1] : raw).trim().replace(/^[*_`]+|[*_`]+$/g, '').trim();
+  const linkTarget = linkMatch ? linkMatch[2].trim() : '';
+  const idMatch = label.match(/^(?:ADR-)?(\d{3,4})(?:$|[:：\s])/i);
+  if (!idMatch) return null;
+  const num = Number(idMatch[1]);
+  if (!Number.isFinite(num)) return null;
+  return {
+    id: String(num).padStart(4, '0'),
+    num,
+    linkFile: normalizeIndexFileRef(linkTarget),
+  };
+}
+
 function parseIndexEntries(rawMarkdown) {
   const entries = [];
   const text = String(rawMarkdown || '').replace(/\r\n/g, '\n');
@@ -69,19 +114,20 @@ function parseIndexEntries(rawMarkdown) {
     const trimmed = line.trim();
     if (!trimmed.startsWith('|')) continue;
     const cols = trimmed.split('|').slice(1, -1).map((c) => c.trim());
-    if (cols.length < 6) continue;
-    const idRaw = cols[0];
-    if (!/^\d{3,4}$/.test(idRaw)) continue;
+    if (cols.length < 3) continue;
+    const parsedId = extractIndexIdAndLink(cols[0]);
+    if (!parsedId) continue;
     const title = cols[1] || '';
     const status = cols[2] || '';
-    const date = cols[3] || '';
-    const scope = cols[4] || '';
-    const file = (cols[5] || '').replace(/`/g, '').trim();
-    // 跳过 adr-init 生成的空白占位行（| 0002 | | | | | |）
+    const date = cols.length >= 4 ? (cols[3] || '') : '';
+    const scope = cols.length >= 5 ? (cols[4] || '') : '';
+    const explicitFile = cols.length >= 6 ? normalizeIndexFileRef(cols[5]) : '';
+    const file = explicitFile || parsedId.linkFile;
+    // 跳过 adr-init 生成的空白占位行（| 0002 | | | | | | 或 | ADR-002 | | |）
     if (!title && !file && !status) continue;
     entries.push({
-      id: idRaw.padStart(4, '0'),
-      num: Number(idRaw),
+      id: parsedId.id,
+      num: parsedId.num,
       title,
       status,
       date,
@@ -169,13 +215,29 @@ function filterActiveReservations(reservations, nowMs = Date.now()) {
 
 function scanAllSightings(ctx, { includeRemotes = false } = {}) {
   const sightings = [];
+  const seenKeys = new Set();
+  const seenSourceIds = new Set();
   const adrRel = ctx.adrInfo.rel;
   const nowMs = Date.now();
 
   const record = (item) => {
+    const num = Number(item.num);
+    if (!Number.isFinite(num)) return;
+    const id = String(num).padStart(4, '0');
+    const file = item.file || '';
+    const sourceIdKey = `${item.sourceType}|${item.sourceName}|${id}`;
+    if (item.kind === 'index' && !file && seenSourceIds.has(sourceIdKey)) {
+      return;
+    }
+    const dedupKey = `${sourceIdKey}|${file}`;
+    if (seenKeys.has(dedupKey)) return;
+    seenKeys.add(dedupKey);
+    seenSourceIds.add(sourceIdKey);
     sightings.push({
       ...item,
-      id: String(item.num).padStart(4, '0'),
+      num,
+      id,
+      file,
     });
   };
 
@@ -188,17 +250,18 @@ function scanAllSightings(ctx, { includeRemotes = false } = {}) {
     if (!fs.existsSync(wtAdrDir)) continue;
     const isCurrent = normalizePathKey(wt) === currentKey;
     const sourceType = isCurrent ? 'current' : 'worktree';
-    const files = fs.readdirSync(wtAdrDir).filter((f) => /^\d{3,4}-.*\.md$/i.test(f)).sort();
-    for (const f of files) {
-      const m = f.match(/^(\d{3,4})-/);
-      if (!m) continue;
+    const parsedFiles = fs.readdirSync(wtAdrDir)
+      .map((f) => parseAdrFilename(f))
+      .filter(Boolean)
+      .sort((a, b) => a.num - b.num || a.file.localeCompare(b.file));
+    for (const pf of parsedFiles) {
       record({
-        num: Number(m[1]),
+        num: pf.num,
         sourceType,
         sourceName: wt,
         isCurrent,
         kind: 'file',
-        file: f,
+        file: pf.file,
         title: '',
       });
     }
@@ -228,17 +291,18 @@ function scanAllSightings(ctx, { includeRemotes = false } = {}) {
     for (const ref of refs) {
       const treeOut = runGit(['ls-tree', '--name-only', ref, `${adrRel}/`], ctx.repoDir);
       if (treeOut) {
-        for (const entryPath of treeOut.split(/\r?\n/)) {
-          const base = path.basename(entryPath.trim());
-          const m = base.match(/^(\d{3,4})-.*\.md$/i);
-          if (!m) continue;
+        const parsedBranchFiles = treeOut.split(/\r?\n/)
+          .map((entryPath) => parseAdrFilename(entryPath))
+          .filter(Boolean)
+          .sort((a, b) => a.num - b.num || a.file.localeCompare(b.file));
+        for (const pf of parsedBranchFiles) {
           record({
-            num: Number(m[1]),
+            num: pf.num,
             sourceType: 'branch',
             sourceName: ref,
             isCurrent: ref === ctx.branch,
             kind: 'file',
-            file: base,
+            file: pf.file,
             title: '',
           });
         }
@@ -275,6 +339,13 @@ function scanAllSightings(ctx, { includeRemotes = false } = {}) {
       reservation: r,
     });
   }
+
+  sightings.sort(
+    (a, b) => a.num - b.num
+      || a.sourceType.localeCompare(b.sourceType)
+      || a.sourceName.localeCompare(b.sourceName)
+      || a.file.localeCompare(b.file)
+  );
 
   return { sightings, activeReservations };
 }
@@ -397,14 +468,14 @@ export function checkAdrCollisions({
   const warnings = [];
 
   // 1. 本工作区文件名重复 ID 检查
-  const currentFiles = fs.readdirSync(ctx.adrInfo.dir)
-    .filter((f) => /^\d{3,4}-.*\.md$/i.test(f))
-    .sort();
+  const currentParsed = fs.readdirSync(ctx.adrInfo.dir)
+    .map((f) => parseAdrFilename(f))
+    .filter(Boolean)
+    .sort((a, b) => a.num - b.num || a.file.localeCompare(b.file));
   const localFileById = new Map();
-  for (const f of currentFiles) {
-    const id = f.match(/^(\d{3,4})-/)[1].padStart(4, '0');
-    if (!localFileById.has(id)) localFileById.set(id, []);
-    localFileById.get(id).push(f);
+  for (const pf of currentParsed) {
+    if (!localFileById.has(pf.id)) localFileById.set(pf.id, []);
+    localFileById.get(pf.id).push(pf.file);
   }
   for (const [id, files] of localFileById.entries()) {
     if (files.length > 1) {
@@ -450,9 +521,8 @@ export function checkAdrCollisions({
     for (const p of stagedOut.split(/\r?\n/)) {
       const norm = p.trim().replace(/\\/g, '/');
       if (!norm.startsWith(`${adrRel}/`)) continue;
-      const base = path.basename(norm);
-      const m = base.match(/^(\d{3,4})-/);
-      if (m) stagedIds.add(m[1].padStart(4, '0'));
+      const pf = parseAdrFilename(norm);
+      if (pf) stagedIds.add(pf.id);
     }
     targetIds = stagedIds;
   }
@@ -537,8 +607,8 @@ export function manageReservations({
       const existingIds = new Set();
       if (ctx.adrInfo) {
         for (const f of fs.readdirSync(ctx.adrInfo.dir)) {
-          const m = f.match(/^(\d{3,4})-/);
-          if (m) existingIds.add(m[1].padStart(4, '0'));
+          const pf = parseAdrFilename(f);
+          if (pf) existingIds.add(pf.id);
         }
       }
       const kept = active.filter((r) => !existingIds.has(String(r.id).padStart(4, '0')));
