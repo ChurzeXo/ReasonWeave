@@ -15,26 +15,29 @@
 # 每仓校准：复制本文件到项目 scripts/（或根），改顶部默认值，或提供 preflight.conf 覆盖
 # （默认读仓根 preflight.conf；用 PREFLIGHT_CONF 指定其它路径）。
 # 覆盖层级：env > preflight.conf > 内置默认（env 显式设置即压过 conf，并留痕不静默）。
-# 可覆盖变量：RUNTIME_PATHS / DOC_BUDGETS / BACKLOG_DIR / BACKLOG_HEAD / BACKLOG_TYPE / RECONCILE_PAIRS / RECONCILE_CMD / EXCLUDE_MANAGED_STUB
+# 可覆盖变量：RUNTIME_PATHS / DOC_BUDGETS / BACKLOG_DIR / BACKLOG_HEAD / BACKLOG_TYPE / RECONCILE_PAIRS / RECONCILE_CMD / EXCLUDE_MANAGED_STUB / PROTECTED_TRACKED_PATHS / PROTECTED_TRACKED_MODE
 set -uo pipefail
 
 # ---- CLI 参数解析 ----
 PREFLIGHT_JSON="${PREFLIGHT_JSON:-0}"
 PREFLIGHT_VERBOSE="${PREFLIGHT_VERBOSE:-0}"
 _cli_exclude_stub=""
+_cli_strict_protected=""
 for _arg in "$@"; do
   case "$_arg" in
     --json) PREFLIGHT_JSON=1 ;;
     --verbose|-v) PREFLIGHT_VERBOSE=1 ;;
     --exclude-managed-stub) _cli_exclude_stub=1 ;;
+    --strict-protected) _cli_strict_protected=1 ;;
     --help|-h)
       cat <<'EOF'
 用法: bash preflight.sh [选项]
 
 选项:
-  --json                   输出结构化 JSON 报告（含 A1-A5 分段耗时与明细）
+  --json                   输出结构化 JSON 报告（含 A1-A6 分段耗时与明细）
   --verbose, -v            显示 A3 每个通过的 backlog 文件明细
   --exclude-managed-stub   A2 统计 DOC_BUDGETS 时扣除 <!-- handoff-stub:... --> 托管块行数
+  --strict-protected       A6 强制以 any 模式运行（同时拦截已暂存的受保护 tracked 文件变动）
   --help, -h               显示帮助信息
 
 环境变量:
@@ -120,6 +123,8 @@ env_BACKLOG_TYPE="${BACKLOG_TYPE:-}"
 env_RECONCILE_PAIRS="${RECONCILE_PAIRS:-}"
 env_RECONCILE_CMD="${RECONCILE_CMD:-}"
 env_EXCLUDE_MANAGED_STUB="${EXCLUDE_MANAGED_STUB:-}"
+env_PROTECTED_TRACKED_PATHS="${PROTECTED_TRACKED_PATHS:-}"
+env_PROTECTED_TRACKED_MODE="${PROTECTED_TRACKED_MODE:-}"
 
 RUNTIME_PATHS="${RUNTIME_PATHS:-.codegraph/}"   # 空格分隔：应被 .gitignore 覆盖、且不得被跟踪的运行产物
 DOC_BUDGETS="${DOC_BUDGETS:-AGENTS.md:150}"     # 空格分隔：file:maxLines
@@ -129,13 +134,15 @@ BACKLOG_TYPE="${BACKLOG_TYPE:-类型}"             # backlog 条目必须含的�
 RECONCILE_PAIRS="${RECONCILE_PAIRS:-}"           # 空格分隔：source:target 镜像对（断言派生副本与单一事实源无漂移）
 RECONCILE_CMD="${RECONCILE_CMD:-}"               # 自定义对账命令（如 makemigrations --check 或 node check-seeds.js）
 EXCLUDE_MANAGED_STUB="${EXCLUDE_MANAGED_STUB:-auto}" # auto=对 AGENTS.md/GEMINI.md/CLAUDE.md 自动扣除托管桩
+PROTECTED_TRACKED_PATHS="${PROTECTED_TRACKED_PATHS:-}" # 空格分隔：受保护的 tracked 运行态/证据文件路径或目录
+PROTECTED_TRACKED_MODE="${PROTECTED_TRACKED_MODE:-unstaged}" # unstaged=仅拦未暂存副作用 | any=同时拦已暂存变更
 
 CONF="${PREFLIGHT_CONF:-$REPO_ROOT/preflight.conf}"
 # shellcheck disable=SC1090
 [ -f "$CONF" ] && . "$CONF"
 
 # env 回压：显式设置过的变量压过 conf 值；与 conf/默认不同则留痕（不静默 no-op）
-for _v in RUNTIME_PATHS DOC_BUDGETS BACKLOG_DIR BACKLOG_HEAD BACKLOG_TYPE RECONCILE_PAIRS RECONCILE_CMD EXCLUDE_MANAGED_STUB; do
+for _v in RUNTIME_PATHS DOC_BUDGETS BACKLOG_DIR BACKLOG_HEAD BACKLOG_TYPE RECONCILE_PAIRS RECONCILE_CMD EXCLUDE_MANAGED_STUB PROTECTED_TRACKED_PATHS PROTECTED_TRACKED_MODE; do
   _env="env_${_v}"
   [ -n "${!_env}" ] || continue
   [ "${!_env}" != "${!_v}" ] && note "$_v: env 显式设置，压过 conf/默认（值: ${!_env}）"
@@ -143,11 +150,14 @@ for _v in RUNTIME_PATHS DOC_BUDGETS BACKLOG_DIR BACKLOG_HEAD BACKLOG_TYPE RECONC
 done
 unset _v _env
 
-# CLI --exclude-managed-stub 优先级最高
+# CLI 开关优先级最高
 if [ -n "$_cli_exclude_stub" ]; then
   EXCLUDE_MANAGED_STUB="1"
 fi
-unset _cli_exclude_stub
+if [ -n "$_cli_strict_protected" ]; then
+  PROTECTED_TRACKED_MODE="any"
+fi
+unset _cli_exclude_stub _cli_strict_protected
 
 out_log "preflight @ $REPO_ROOT"
 in_git_tree=1
@@ -398,11 +408,64 @@ _t_a5_end=$(now_ms)
 a5_ms=$((_t_a5_end - _t_a5_start))
 note "耗时: $(fmt_ms "$a5_ms") (pairs: $(fmt_ms "$a5_pairs_ms"), cmd: $(fmt_ms "$a5_cmd_ms"))"
 
+# ---- A6 受保护 tracked 运行态/证据文件污染守卫 ----
+_t_a6_start=$(now_ms)
+a6_ok=true
+a6_checked=no
+a6_dirty_count=0
+a6_dirty_json=""
+out_log "[A6] 受保护 tracked 运行态/证据文件污染检查 (${PROTECTED_TRACKED_MODE})"
+if [ -z "$PROTECTED_TRACKED_PATHS" ]; then
+  note "PROTECTED_TRACKED_PATHS 未配置，跳过（可选受保护 tracked 清单）"
+elif [ "$in_git_tree" -eq 0 ]; then
+  note "非 git 工作树，跳过 A6"
+else
+  a6_checked=yes
+  _a6_seen=""
+  for p in $PROTECTED_TRACKED_PATHS; do
+    _tracked_hits=$(git ls-files -- "$p" 2>/dev/null || true)
+    _untracked_hits=$(git ls-files --others --exclude-standard -- "$p" 2>/dev/null || true)
+    if [ -z "$_tracked_hits" ] && [ -z "$_untracked_hits" ]; then
+      note "$p 未匹配到任何 tracked/目录文件"
+      continue
+    fi
+    _unstaged_hits=$(git diff --name-only -- "$p" 2>/dev/null || true)
+    _staged_hits=""
+    if [ "$PROTECTED_TRACKED_MODE" = "any" ]; then
+      _staged_hits=$(git diff --cached --name-only -- "$p" 2>/dev/null || true)
+    fi
+    _combined=$(printf '%s\n%s\n%s\n' "$_unstaged_hits" "$_untracked_hits" "$_staged_hits" | awk 'NF && !seen[$0]++')
+    if [ -n "$_combined" ]; then
+      a6_ok=false
+      while IFS= read -r _df; do
+        [ -n "$_df" ] || continue
+        if [ -n "$_a6_seen" ] && printf '%s\n' "$_a6_seen" | grep -Fxq -- "$_df"; then
+          continue
+        fi
+        _a6_seen="${_a6_seen:+${_a6_seen}
+}${_df}"
+        a6_dirty_count=$((a6_dirty_count + 1))
+        bad "受保护 tracked 文件存在增量污染: ${_df}（恢复: git restore -- '${_df}'）"
+        _ditem="\"$(json_escape "$_df")\""
+        a6_dirty_json="${a6_dirty_json:+${a6_dirty_json},}${_ditem}"
+      done <<EOF
+$_combined
+EOF
+    else
+      ok "$p 无受保护文件污染"
+    fi
+  done
+  unset _a6_seen _tracked_hits _untracked_hits _unstaged_hits _staged_hits _combined _df _ditem
+fi
+_t_a6_end=$(now_ms)
+a6_ms=$((_t_a6_end - _t_a6_start))
+note "耗时: $(fmt_ms "$a6_ms")"
+
 _t_total_end=$(now_ms)
 total_ms=$((_t_total_end - _t_total_start))
 
 if [ "$PREFLIGHT_JSON" = "1" ]; then
-  printf '{"ok":%s,"exit_code":%d,"repo_root":"%s","in_git_tree":%s,"total_ms":%d,"sections":{"A1":{"ok":%s,"duration_ms":%d,"items":[%s]},"A2":{"ok":%s,"duration_ms":%d,"exclude_managed_stub":"%s","items":[%s]},"A3":{"ok":%s,"duration_ms":%d,"total":%d,"passed":%d,"failed":%d,"failures":[%s]},"A4":{"ok":true,"duration_ms":%d,"dirty_count":%d},"A5":{"ok":%s,"duration_ms":%d,"checked":%s,"reconcile_pairs_ms":%d,"reconcile_cmd_ms":%d,"items":[%s]}}}\n' \
+  printf '{"ok":%s,"exit_code":%d,"repo_root":"%s","in_git_tree":%s,"total_ms":%d,"sections":{"A1":{"ok":%s,"duration_ms":%d,"items":[%s]},"A2":{"ok":%s,"duration_ms":%d,"exclude_managed_stub":"%s","items":[%s]},"A3":{"ok":%s,"duration_ms":%d,"total":%d,"passed":%d,"failed":%d,"failures":[%s]},"A4":{"ok":true,"duration_ms":%d,"dirty_count":%d},"A5":{"ok":%s,"duration_ms":%d,"checked":%s,"reconcile_pairs_ms":%d,"reconcile_cmd_ms":%d,"items":[%s]},"A6":{"ok":%s,"duration_ms":%d,"checked":%s,"mode":"%s","dirty_count":%d,"dirty_files":[%s]}}}\n' \
     "$([ "$fail" -eq 0 ] && echo true || echo false)" \
     "$fail" \
     "$(json_escape "$REPO_ROOT")" \
@@ -412,7 +475,8 @@ if [ "$PREFLIGHT_JSON" = "1" ]; then
     "$a2_ok" "$a2_ms" "$(json_escape "$EXCLUDE_MANAGED_STUB")" "$a2_items_json" \
     "$a3_ok" "$a3_ms" "$a3_total" "$a3_passed" "$a3_failed" "$a3_failures_json" \
     "$a4_ms" "$a4_dirty_count" \
-    "$a5_ok" "$a5_ms" "$([ "$a5_checked" = yes ] && echo true || echo false)" "$a5_pairs_ms" "$a5_cmd_ms" "$a5_items_json"
+    "$a5_ok" "$a5_ms" "$([ "$a5_checked" = yes ] && echo true || echo false)" "$a5_pairs_ms" "$a5_cmd_ms" "$a5_items_json" \
+    "$a6_ok" "$a6_ms" "$([ "$a6_checked" = yes ] && echo true || echo false)" "$(json_escape "$PROTECTED_TRACKED_MODE")" "$a6_dirty_count" "$a6_dirty_json"
   exit "$fail"
 fi
 

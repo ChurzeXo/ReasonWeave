@@ -19,3 +19,8 @@
 
 # 2) 自定义对账命令：退出码 0 为通过（如种子对账、架构漂移检查、makemigrations 等）
 # RECONCILE_CMD="node scripts/check-seeds.mjs"
+
+# A6 受保护的 tracked 运行态/证据文件清单（空格分隔，支持精确路径/目录前缀/glob；可选，阻断项）
+# 检出测试或命令副作用造成的未暂存增量污染（默认模式 unstaged 放行显式 git add 的正常提交；设为 any 或传 --strict-protected 可同时拦截已暂存改动）
+# PROTECTED_TRACKED_PATHS=".handoffs/.handoff-hub.json evidence/baseline/"
+# PROTECTED_TRACKED_MODE="unstaged"

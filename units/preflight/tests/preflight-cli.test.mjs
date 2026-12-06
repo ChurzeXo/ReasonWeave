@@ -234,4 +234,116 @@ describe('units/preflight: preflight-cli.mjs template drift inspector', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('A6 守卫检测受保护 tracked 运行态/证据文件的未暂存增量污染，并放行显式已暂存更新（--strict-protected 可双拦）', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'preflight-a6-'));
+    try {
+      execFileSync('git', ['init', '-b', 'main'], { cwd: tmpDir, stdio: 'pipe' });
+      execFileSync('git', ['config', 'user.name', 'Test'], { cwd: tmpDir, stdio: 'pipe' });
+      execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: tmpDir, stdio: 'pipe' });
+
+      fs.writeFileSync(path.join(tmpDir, '.gitignore'), '.codegraph/\n');
+      fs.mkdirSync(path.join(tmpDir, 'evidence'), { recursive: true });
+      fs.writeFileSync(path.join(tmpDir, 'evidence', 'baseline.json'), '{"ok":true}\n');
+      fs.writeFileSync(path.join(tmpDir, 'state.json'), '{"v":1}\n');
+      fs.writeFileSync(
+        path.join(tmpDir, 'preflight.conf'),
+        'PROTECTED_TRACKED_PATHS="state.json evidence/"\n'
+      );
+      execFileSync('git', ['add', '.'], { cwd: tmpDir, stdio: 'pipe' });
+      execFileSync('git', ['commit', '-m', 'init baseline'], { cwd: tmpDir, stdio: 'pipe' });
+
+      // 1. 干净态通过
+      const cleanJson = JSON.parse(execFileSync(
+        process.execPath,
+        [PREFLIGHT_CLI, 'run', '--dir', tmpDir, '--json'],
+        { encoding: 'utf8' }
+      ));
+      assert.equal(cleanJson.ok, true);
+      assert.equal(cleanJson.sections.A6.ok, true);
+      assert.equal(cleanJson.sections.A6.checked, true);
+      assert.equal(cleanJson.sections.A6.mode, 'unstaged');
+      assert.equal(cleanJson.sections.A6.dirty_count, 0);
+
+      // 2. 未暂存修改 state.json + 受保护目录漏出未跟踪 evidence/leak.tmp -> 必须失败并点名
+      fs.writeFileSync(path.join(tmpDir, 'state.json'), '{"v":999}\n');
+      fs.writeFileSync(path.join(tmpDir, 'evidence', 'leak.tmp'), 'side effect\n');
+      let dirtyFailed = false;
+      try {
+        execFileSync(
+          process.execPath,
+          [PREFLIGHT_CLI, 'run', '--dir', tmpDir, '--json'],
+          { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }
+        );
+      } catch (err) {
+        dirtyFailed = true;
+        assert.equal(err.status, 1);
+        const failJson = JSON.parse(err.stdout);
+        assert.equal(failJson.sections.A6.ok, false);
+        assert.deepEqual(failJson.sections.A6.dirty_files.sort(), ['evidence/leak.tmp', 'state.json']);
+      }
+      assert.ok(dirtyFailed, 'Expected A6 to fail on unstaged tracked mutation and leaked untracked file');
+
+      // 3. 清理 leak.tmp 并显式 git add state.json（正常更新提交）-> 默认 unstaged 模式放行，--strict-protected 拦截
+      fs.rmSync(path.join(tmpDir, 'evidence', 'leak.tmp'));
+      execFileSync('git', ['add', 'state.json'], { cwd: tmpDir, stdio: 'pipe' });
+
+      const stagedPass = JSON.parse(execFileSync(
+        process.execPath,
+        [PREFLIGHT_CLI, 'run', '--dir', tmpDir, '--json'],
+        { encoding: 'utf8' }
+      ));
+      assert.equal(stagedPass.ok, true);
+      assert.equal(stagedPass.sections.A6.ok, true);
+
+      let strictFailed = false;
+      try {
+        execFileSync(
+          process.execPath,
+          [PREFLIGHT_CLI, 'run', '--dir', tmpDir, '--json', '--strict-protected'],
+          { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }
+        );
+      } catch (err) {
+        strictFailed = true;
+        assert.equal(err.status, 1);
+        const sJson = JSON.parse(err.stdout);
+        assert.equal(sJson.sections.A6.mode, 'any');
+        assert.deepEqual(sJson.sections.A6.dirty_files, ['state.json']);
+      }
+      assert.ok(strictFailed, 'Expected --strict-protected to reject staged protected tracked change');
+
+      // 4. 部分暂存后工作区又有未暂存副作用 (MM 态) -> 默认 unstaged 模式仍拦截
+      fs.writeFileSync(path.join(tmpDir, 'state.json'), '{"v":1000}\n');
+      let mmFailed = false;
+      try {
+        execFileSync(
+          process.execPath,
+          [PREFLIGHT_CLI, 'run', '--dir', tmpDir, '--json'],
+          { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }
+        );
+      } catch (err) {
+        mmFailed = true;
+        assert.equal(err.status, 1);
+        const mmJson = JSON.parse(err.stdout);
+        assert.deepEqual(mmJson.sections.A6.dirty_files, ['state.json']);
+      }
+      assert.ok(mmFailed, 'Expected A6 to catch MM unstaged side effect');
+
+      // 5. inspect 识别 preflight.sh 中的 var:PROTECTED_TRACKED_PATHS 定制
+      fs.mkdirSync(path.join(tmpDir, 'scripts'), { recursive: true });
+      const customSh = fs.readFileSync(path.join(TEMPLATES_DIR, 'preflight.sh'), 'utf8')
+        .replace('\nPROTECTED_TRACKED_PATHS="${PROTECTED_TRACKED_PATHS:-}"', '\nPROTECTED_TRACKED_PATHS="${PROTECTED_TRACKED_PATHS:-state.json}"');
+      fs.writeFileSync(path.join(tmpDir, 'scripts', 'preflight.sh'), customSh);
+      const inspectReport = JSON.parse(execFileSync(
+        process.execPath,
+        [PREFLIGHT_CLI, 'inspect', '--dir', tmpDir, '--json'],
+        { encoding: 'utf8' }
+      ));
+      const pf = inspectReport.templates.find(t => t.target === 'scripts/preflight.sh');
+      assert.equal(pf.status, 'customized');
+      assert.ok(pf.customization_reasons.includes('var:PROTECTED_TRACKED_PATHS'));
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
