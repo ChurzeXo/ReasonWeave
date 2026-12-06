@@ -7888,6 +7888,10 @@ for (let i = 0; i < rawArgv.length; i++) {
  * 只写 frontmatter，不改状态；提交必须存在于 --repo（默认 cwd）当前历史。
  */
 function cmdAnchor(args) {
+  if (args.includes('--help') || args.includes('-h')) {
+    console.log('用法: baton anchor <id> --commit <hash> [--repo <path>]');
+    return;
+  }
   const valueFlags = new Set(['--commit', '--repo']);
   const skip = new Set();
   for (let i = 0; i < args.length; i++) if (valueFlags.has(args[i])) skip.add(i + 1);

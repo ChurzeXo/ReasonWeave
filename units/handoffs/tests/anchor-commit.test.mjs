@@ -42,6 +42,27 @@ function createSandbox() {
 }
 
 describe('units/handoffs: continuation anchor_commit 落印 (ADR-0022 P2)', () => {
+  it('anchor --help 与 anchor -h 显示帮助并以 Exit 0 退出，缺参仍以 Exit 2 退出', () => {
+    const sandbox = createSandbox();
+    try {
+      for (const flag of ['--help', '-h']) {
+        const help = spawnSync(process.execPath, [CLI, 'anchor', flag, '--root', sandbox.hub], {
+          encoding: 'utf8',
+        });
+        assert.equal(help.status, 0, `${flag} 应退出 0，实际 ${help.status}`);
+        assert.match(help.stdout, /用法: baton anchor/);
+        assert.equal(help.stderr, '');
+      }
+      const missing = spawnSync(process.execPath, [CLI, 'anchor', '--root', sandbox.hub], {
+        encoding: 'utf8',
+      });
+      assert.equal(missing.status, 2);
+      assert.match(missing.stderr, /用法: baton anchor/);
+    } finally {
+      sandbox.cleanup();
+    }
+  });
+
   it('写入已存在提交的完整 hash，拒绝不存在的 commit', () => {
     const sandbox = createSandbox();
     try {
