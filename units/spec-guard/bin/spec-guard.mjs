@@ -12,6 +12,7 @@ import path from 'node:path';
 import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { readToolkitVersion } from '../../../bin/version.mjs';
+import { hasHelpFlag, hasVersionFlag, parseCliArgs } from '../../../bin/cli-args.mjs';
 import {
   buildAndCheckMatrix,
   formatConsoleReport,
@@ -31,7 +32,11 @@ const SPEC_GUARD_VERSION = readToolkitVersion(PKG_ROOT);
 const args = process.argv.slice(2);
 const command = args[0] || 'check';
 
-function getRepoRoot() {
+function getRepoRoot(parsedArgs) {
+  const repoVal = parsedArgs?.values?.['--repo'];
+  if (repoVal) {
+    return path.resolve(repoVal);
+  }
   const repoIdx = args.indexOf('--repo');
   if (repoIdx !== -1 && args[repoIdx + 1]) {
     return path.resolve(args[repoIdx + 1]);
@@ -67,8 +72,13 @@ function printHelp() {
 `);
 }
 
-function handleInit() {
-  const cwd = getRepoRoot();
+function handleInit(subArgs = []) {
+  const parsed = parseCliArgs(subArgs, { valueFlags: ['--repo'] });
+  if (!parsed.ok) {
+    console.error(`❌ ${parsed.message}`);
+    process.exit(2);
+  }
+  const cwd = getRepoRoot(parsed);
   console.log(`\n🚀 正在当前目录初始化 spec-guard 规约配置: ${cwd}`);
 
   const overlayTarget = path.join(cwd, 'spec-matrix.overlay.yml');
@@ -99,20 +109,24 @@ function handleInit() {
 - 运行 "spec-guard check" 即可随时对账架构覆盖率。\n`);
 }
 
-function handleCheck() {
-  const repoRoot = getRepoRoot();
-  const isStrict = args.includes('--strict');
-  const isCheckCallers = args.includes('--check-callers');
-  const isFull = args.includes('--full');
-  const isTelemetry = args.includes('--telemetry');
-  const isJson = args.includes('--json');
-  const isIncremental = args.includes('--incremental') || args.includes('--staged');
-
-  let overlayPath = '';
-  const overlayIdx = args.indexOf('--overlay');
-  if (overlayIdx !== -1 && args[overlayIdx + 1]) {
-    overlayPath = args[overlayIdx + 1];
+function handleCheck(subArgs = []) {
+  const parsed = parseCliArgs(subArgs, {
+    booleanFlags: ['--strict', '--check-callers', '--full', '--telemetry', '--json', '--incremental', '--staged'],
+    valueFlags: ['--repo', '--overlay'],
+  });
+  if (!parsed.ok) {
+    console.error(`❌ ${parsed.message}`);
+    process.exit(2);
   }
+  const repoRoot = getRepoRoot(parsed);
+  const isStrict = parsed.flags.has('--strict');
+  const isCheckCallers = parsed.flags.has('--check-callers');
+  const isFull = parsed.flags.has('--full');
+  const isTelemetry = parsed.flags.has('--telemetry');
+  const isJson = parsed.flags.has('--json');
+  const isIncremental = parsed.flags.has('--incremental') || parsed.flags.has('--staged');
+
+  const overlayPath = parsed.values['--overlay'] || '';
 
   // 增量/暂存区模式：仅当暂存区涉及规约、不变量或凭据改动时才执行门禁，否则快速放行 (< 0.02s)
   if (isIncremental) {
@@ -225,15 +239,17 @@ function handleCheck() {
   }
 }
 
-function handleVerifyEvidence(targetAdrId) {
-  const repoRoot = getRepoRoot();
+function handleVerifyEvidence(subArgs = []) {
+  const parsed = parseCliArgs(subArgs, { valueFlags: ['--repo', '--overlay'] });
+  if (!parsed.ok) {
+    console.error(`❌ ${parsed.message}`);
+    process.exit(2);
+  }
+  const targetAdrId = parsed.positionals[0] || null;
+  const repoRoot = getRepoRoot(parsed);
   console.log(`\n🛡️  [spec-guard verify-evidence] 正在校验实测数据机器信任根凭证 (ADR-064): ${repoRoot}`);
 
-  let overlayPath = '';
-  const overlayIdx = args.indexOf('--overlay');
-  if (overlayIdx !== -1 && args[overlayIdx + 1]) {
-    overlayPath = args[overlayIdx + 1];
-  }
+  const overlayPath = parsed.values['--overlay'] || '';
 
   const result = verifyAllAdrsTelemetry(repoRoot, { targetAdrId, overlay: overlayPath });
 
@@ -270,15 +286,17 @@ function handleVerifyEvidence(targetAdrId) {
   }
 }
 
-function handleCheckWiring(targetAdrId) {
-  const repoRoot = getRepoRoot();
+function handleCheckWiring(subArgs = []) {
+  const parsed = parseCliArgs(subArgs, { valueFlags: ['--repo', '--overlay'] });
+  if (!parsed.ok) {
+    console.error(`❌ ${parsed.message}`);
+    process.exit(2);
+  }
+  const targetAdrId = parsed.positionals[0] || null;
+  const repoRoot = getRepoRoot(parsed);
   console.log(`\n🛡️  [spec-guard check-wiring] 正在反查 ADR 决策在生产代码中的物理接线: ${repoRoot}`);
 
-  let overlayPath = '';
-  const overlayIdx = args.indexOf('--overlay');
-  if (overlayIdx !== -1 && args[overlayIdx + 1]) {
-    overlayPath = args[overlayIdx + 1];
-  }
+  const overlayPath = parsed.values['--overlay'] || '';
 
   const result = traceAllAdrsWiring(repoRoot, { targetAdrId, overlay: overlayPath });
 
@@ -310,19 +328,24 @@ function handleCheckWiring(targetAdrId) {
   }
 }
 
-function handleAuditAdr(adrId) {
-  if (!adrId) {
+function handleAuditAdr(adrId, subArgs = []) {
+  const parsed = parseCliArgs(subArgs, { valueFlags: ['--repo', '--out'] });
+  if (!parsed.ok) {
+    console.error(`❌ ${parsed.message}`);
+    process.exit(2);
+  }
+  const effectiveAdrId = adrId || parsed.positionals[0];
+  if (!effectiveAdrId) {
     console.error('错误: 请提供 ADR 编号，例如 "spec-guard audit-adr ADR-060"');
     process.exit(1);
   }
 
-  const cwd = getRepoRoot();
+  const cwd = getRepoRoot(parsed);
   const result = buildAndCheckMatrix(cwd);
-  const report = generateAdrAuditReport(result, adrId);
+  const report = generateAdrAuditReport(result, effectiveAdrId);
 
-  const outIdx = args.indexOf('--out');
-  if (outIdx !== -1 && args[outIdx + 1]) {
-    const outFile = path.resolve(cwd, args[outIdx + 1]);
+  if (parsed.values['--out']) {
+    const outFile = path.resolve(cwd, parsed.values['--out']);
     fs.writeFileSync(outFile, report, 'utf8');
     console.log(`✅ 审计报告已写入: ${outFile}`);
   } else {
@@ -330,7 +353,7 @@ function handleAuditAdr(adrId) {
   }
 
   // [C5] 退出码严格判定：未找到 ADR、存在架构漂移、或覆盖率为 0% 时 Exit 1
-  const rep = result.adrReports.find((r) => r.adr.adrId.toUpperCase() === adrId.toUpperCase());
+  const rep = result.adrReports.find((r) => r.adr.adrId.toUpperCase() === effectiveAdrId.toUpperCase());
   if (!rep || rep.invariants.length === 0 || rep.invariants.some((i) => i.status === 'drift_detected')) {
     process.exit(1);
   }
@@ -340,18 +363,21 @@ function handleAuditAdr(adrId) {
   }
 }
 
-function handleMutate() {
-  const cwd = getRepoRoot();
-  const fileIdx = args.indexOf('--file') !== -1 ? args.indexOf('--file') : args.indexOf('--target');
-  const targetFile = fileIdx !== -1 && args[fileIdx + 1] ? args[fileIdx + 1] : '';
-
-  const cmdIdx = args.indexOf('--cmd');
-  const testCmd = cmdIdx !== -1 && args[cmdIdx + 1] ? args[cmdIdx + 1] : '';
-
-  const mutatorIdx = args.indexOf('--mutator');
-  const mutator = mutatorIdx !== -1 && args[mutatorIdx + 1] ? args[mutatorIdx + 1] : 'auto';
-
-  const isJson = args.includes('--json');
+function handleMutate(subArgs = []) {
+  const parsed = parseCliArgs(subArgs, {
+    booleanFlags: ['--json'],
+    valueFlags: ['--repo', '--file', '--target', '--cmd', '--mutator'],
+    allowNegativeValueFlags: ['--cmd'],
+  });
+  if (!parsed.ok) {
+    console.error(`❌ ${parsed.message}`);
+    process.exit(2);
+  }
+  const cwd = getRepoRoot(parsed);
+  const targetFile = parsed.values['--file'] || parsed.values['--target'] || '';
+  const testCmd = parsed.values['--cmd'] || '';
+  const mutator = parsed.values['--mutator'] || 'auto';
+  const isJson = parsed.flags.has('--json');
 
   if (!targetFile || !testCmd) {
     console.error('用法: spec-guard mutate --file <target-file> --cmd "<test-command>" [--mutator <type>]');
@@ -378,41 +404,38 @@ function handleMutate() {
   process.exit(result.exitCode);
 }
 
-const targetAdrArg = args[1] && !args[1].startsWith('--') ? args[1] : null;
+if (hasVersionFlag(args) || command === 'version') {
+  console.log(`spec-guard CLI · v${SPEC_GUARD_VERSION} (units/spec-guard)`);
+  process.exit(0);
+}
+if (hasHelpFlag(args) || command === 'help') {
+  printHelp();
+  process.exit(0);
+}
 
+const subArgs = args.slice(1);
 switch (command) {
-  case '--version':
-  case '-v':
-  case 'version':
-    console.log(`spec-guard CLI · v${SPEC_GUARD_VERSION} (units/spec-guard)`);
-    process.exit(0);
-    break;
   case 'init':
-    handleInit();
+    handleInit(subArgs);
     break;
   case 'check':
-    handleCheck();
+    handleCheck(args[0] === 'check' ? subArgs : args);
     break;
   case 'verify-evidence':
-    handleVerifyEvidence(targetAdrArg);
+    handleVerifyEvidence(subArgs);
     break;
   case 'check-wiring':
-    handleCheckWiring(targetAdrArg);
+    handleCheckWiring(subArgs);
     break;
   case 'mutate':
-    handleMutate();
+    handleMutate(subArgs);
     break;
   case 'audit-adr':
-    handleAuditAdr(args[1]);
-    break;
-  case 'help':
-  case '--help':
-  case '-h':
-    printHelp();
+    handleAuditAdr(null, subArgs);
     break;
   default:
     if (command.startsWith('ADR-')) {
-      handleAuditAdr(command);
+      handleAuditAdr(command, subArgs);
     } else {
       console.error(`未知命令: ${command}`);
       printHelp();

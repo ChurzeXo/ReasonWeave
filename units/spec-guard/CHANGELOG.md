@@ -4,6 +4,8 @@
 
 ## [2.0.0] - 2026-12-01（历史归档）
 
+> **[Unreleased]**：`bin/spec-guard.mjs` 接入 `bin/cli-args.mjs`，为 `init` / `check` / `verify-evidence` / `check-wiring` / `mutate` / `audit-adr` 补齐 `--help` / `-h` 守卫并校验值选项与未知参数。
+
 ### Changed
 - **全仓 Lockstep 版本收口**：通过 `bin/version.mjs` 统一读取根目录 `package.json`（`v2.0.0`），`VERSION.md` 同步对齐 `v2.0.0`。
 
