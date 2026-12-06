@@ -1,5 +1,12 @@
 # Changelog — units/worktree
 
+## [Unreleased]
+
+### Added
+- **通用工作树全景巡检 (`audit` & `list --all`)**：基于 `git worktree list --porcelain` 统一盘点 `.worktrees/` 与外部目录（`.codex/worktrees/*`、`../<repo>-worktrees/*` 等），输出 `ahead/behind`、HEAD 是否已合入 `main`（僵尸树区分干净/含未提交改动）、`dirtyCount` 与超期 TTL 告警（默认 72h，支持 `--ttl-hours` 与 `--strict` / `--fail-on`）。
+- **Scope 越界与热点重叠预警 (`scope set|show|clear` & `allocate --scope`)**：Scope 声明持久化于 `<gitCommonDir>/reasonweave-worktree-scopes/`（零工作区 untracked 污染），在 `audit` 中检出超范围修改及跨活跃 worktree 热点文件重叠。
+- **单元测试扩充**：`units/worktree/tests/worktree.test.mjs` 新增外部工作树巡检、僵尸树/TTL/越界与跨工作树文件重叠回归。
+
 ## [2.5.3] - 2026-12-06
 
 ### Fixed
