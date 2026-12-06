@@ -5,6 +5,7 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { execSync, execFileSync } from 'node:child_process';
 import { readToolkitVersion } from './version.mjs';
+import { hasHelpFlag, parseCliArgs } from './cli-args.mjs';
 import { auditMcpConfigs } from './mcp-doctor.mjs';
 import { inspectRepo as inspectPreflightRepo } from '../units/preflight/preflight-cli.mjs';
 
@@ -75,14 +76,24 @@ function detectAdoptedUnits(repoDir) {
 }
 
 function listUnits(subArgs = []) {
-  const isJson = subArgs.includes('--json');
-  const onlyAdopted = subArgs.includes('--adopted');
-  const emitPointers = subArgs.includes('--pointers');
-  const dirIdx = subArgs.indexOf('--dir');
-  const repoDir = path.resolve(dirIdx !== -1 && subArgs[dirIdx + 1] ? subArgs[dirIdx + 1] : process.cwd());
-  const unitsIdx = subArgs.indexOf('--units');
-  const explicitUnits = unitsIdx !== -1 && subArgs[unitsIdx + 1]
-    ? new Set(subArgs[unitsIdx + 1].split(',').map(s => s.trim()).filter(Boolean))
+  if (hasHelpFlag(subArgs)) {
+    showHelp();
+    return;
+  }
+  const parsed = parseCliArgs(subArgs, {
+    booleanFlags: ['--json', '--adopted', '--pointers'],
+    valueFlags: ['--dir', '--units'],
+  });
+  if (!parsed.ok) {
+    console.error(`❌ ${parsed.message}`);
+    process.exit(2);
+  }
+  const isJson = parsed.flags.has('--json');
+  const onlyAdopted = parsed.flags.has('--adopted');
+  const emitPointers = parsed.flags.has('--pointers');
+  const repoDir = path.resolve(parsed.values['--dir'] || process.cwd());
+  const explicitUnits = parsed.values['--units']
+    ? new Set(parsed.values['--units'].split(',').map(s => s.trim()).filter(Boolean))
     : null;
 
   const adoptedMap = detectAdoptedUnits(repoDir);
@@ -191,8 +202,19 @@ function getPath(unitName) {
 }
 
 function doctor(doctorArgs = []) {
-  const isMcp = doctorArgs.includes('--mcp');
-  const isJson = doctorArgs.includes('--json');
+  if (hasHelpFlag(doctorArgs)) {
+    showHelp();
+    return;
+  }
+  const parsed = parseCliArgs(doctorArgs, {
+    booleanFlags: ['--mcp', '--json'],
+  });
+  if (!parsed.ok) {
+    console.error(`❌ ${parsed.message}`);
+    process.exit(2);
+  }
+  const isMcp = parsed.flags.has('--mcp');
+  const isJson = parsed.flags.has('--json');
 
   const userHome = os.homedir();
   const isWin = process.platform === 'win32';
@@ -1008,6 +1030,10 @@ switch (command) {
     listUnits(args.slice(1));
     break;
   case 'path':
+    if (hasHelpFlag(args.slice(1))) {
+      showHelp();
+      break;
+    }
     getPath(args[1]);
     break;
   case 'doctor':
@@ -1086,21 +1112,51 @@ switch (command) {
     break;
   }
   case 'migrate': {
-    const isDry = args.includes('--dry-run');
-    const dirArg = args.find((a, idx) => idx > 0 && !a.startsWith('--'));
-    migrate(dirArg, isDry);
+    if (hasHelpFlag(args.slice(1))) {
+      showHelp();
+      break;
+    }
+    const parsed = parseCliArgs(args.slice(1), { booleanFlags: ['--dry-run'] });
+    if (!parsed.ok) {
+      console.error(`❌ ${parsed.message}`);
+      process.exit(2);
+    }
+    migrate(parsed.positionals[0], parsed.flags.has('--dry-run'));
     break;
   }
   case 'init': {
-    initProject(args[1], args.slice(2));
+    if (hasHelpFlag(args.slice(1))) {
+      showHelp();
+      break;
+    }
+    const parsed = parseCliArgs(args.slice(1), {});
+    if (!parsed.ok) {
+      console.error(`❌ ${parsed.message}`);
+      process.exit(2);
+    }
+    initProject(parsed.positionals[0], parsed.positionals.slice(1));
     break;
   }
   case 'zspec': {
-    const sub = args[1];
+    if (hasHelpFlag(args.slice(1))) {
+      console.log(`
+用法:
+  lab zspec init [name]      按 ZSpec 标准初始化骨架与文档
+  lab zspec add-unit <name>  新增一个自治端 (Unit)
+  lab zspec guide            打印面向 AI Agent 的 ZSpec 实战操作规范
+`);
+      break;
+    }
+    const parsed = parseCliArgs(args.slice(1), {});
+    if (!parsed.ok) {
+      console.error(`❌ ${parsed.message}`);
+      process.exit(2);
+    }
+    const [sub, targetName] = parsed.positionals;
     if (sub === 'init') {
-      zspecInit(args[2]);
+      zspecInit(targetName);
     } else if (sub === 'add-unit') {
-      zspecAddUnit(args[2]);
+      zspecAddUnit(targetName);
     } else if (sub === 'guide') {
       zspecGuide();
     } else {

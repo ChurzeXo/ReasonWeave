@@ -15,13 +15,33 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { execFileSync, execSync } from 'node:child_process';
 import { readToolkitVersion } from '../bin/version.mjs';
+import { hasHelpFlag, parseCliArgs } from '../bin/cli-args.mjs';
 import { detectOutdatedCapabilityNotes } from './sync-capability-check.mjs';
 
 const PKG_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BATON_CLI = path.join(PKG_ROOT, 'units', 'handoffs', 'handoff.mjs');
 const CURRENT_VERSION = `v${readToolkitVersion()}`;
 
-const cliDirs = process.argv.slice(2).filter((a) => !a.startsWith('--'));
+const rawArgs = process.argv.slice(2);
+if (hasHelpFlag(rawArgs)) {
+  console.log(`用法: lab sync-consumers [dir...]
+
+扫描指定目录或默认工程目录（~/Documents/Developer, ~/Documents, ~/Developer）下的消费方仓库，
+执行全局 npm link、baton install --project 刷新接入桩、baton link --check 与合规体检。
+
+环境变量:
+  LAB_CONSUMER_ROOTS   冒号分隔的额外消费方父目录列表
+`);
+  process.exit(0);
+}
+
+const parsedArgs = parseCliArgs(rawArgs, {});
+if (!parsedArgs.ok) {
+  console.error(`❌ ${parsedArgs.message}`);
+  process.exit(2);
+}
+
+const cliDirs = parsedArgs.positionals;
 const envRoots = process.env.LAB_CONSUMER_ROOTS
   ? process.env.LAB_CONSUMER_ROOTS.split(':').map((s) => s.trim()).filter(Boolean)
   : [];
