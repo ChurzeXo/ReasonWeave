@@ -39,7 +39,7 @@ ReasonWeave 已有可复用 Skills 和 MCP 工具，但用户在新窗口启动�
 |---|---|---|
 | ADR 与 Skill / 命令边界 | ✅ 已接受 | 独立双盲终审与 post-gate 审计均 GO；用户授权合入并发布 |
 | `rw-audit` / `rw-audit-matrix` Skills | ✅ 已实现 | catalog 自动发现；Skills 与 MCP Bridge 定向测试通过；`lab skills list` 可见两项 |
-| README / 客户端安装说明 | ✅ 已实现 | README 提供安装入口；INSTALL 与 Skills 指南说明宿主调用差异，未声称跨客户端通用 slash command |
+| README / 客户端安装说明 | ✅ 已实现 | Codex 使用 `$rw-*` / `/skills`；Claude Code 通过 `.claude/skills/` 原生支持 `/rw-*`；不声称跨客户端通用 slash command |
 | 多维审计文档一致性 | ✅ 已复审 | 消费提示、handoffs README 与 AGENT-GUIDE 统一为每个维度一张独立工单并分别交给独立窗口 |
 | 全仓门禁 | ✅ 已通过 | `npm test` 全仓退出 0；`baton link --check` 通过；`npm pack --dry-run` 排除所有运行态 handoffs/worktrees 数据 |
 

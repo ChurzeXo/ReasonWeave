@@ -157,7 +157,17 @@ Skill 安装和客户端激活是两个步骤。安装把技能文件放入项�
 lab skills install --project
 ```
 
-然后使用 `$rw-start <请求>`、`$rw-audit <范围>`、`$rw-audit-matrix <范围>`，或打开 `/skills` 选择器选取对应 Skill。Codex 的 Skill 文档也可通过 `$<skill-name>` 或 `/skills` 激活。
+然后使用 `$rw-start <请求>`、`$rw-audit <范围>`、`$rw-audit-matrix <范围>`，或打开 `/skills` 选择器选取对应 Skill。Codex 的旧自定义提示词命令已弃用，不支持在 `/` 菜单中注册根级 `/rw-*` 别名；Codex 的 Skill 文档可通过 `$<skill-name>` 或 `/skills` 激活。
+
+### Claude Code（字面 `/rw-*` 命令）
+
+在消费项目根目录安装到 Claude Code 的本地 Skills 目录：
+
+```bash
+lab skills install --project --client claude-code
+```
+
+Claude Code 将这些工作流作为原生斜杠技能提供：`/rw-start`、`/rw-audit`、`/rw-audit-matrix`。也可用 `--global --client claude-code` 安装到用户级 `~/.claude/skills/`。如果目标目录已存在同名技能，安装器会拒绝覆盖。
 
 ### 其他支持 Skills 的客户端
 
