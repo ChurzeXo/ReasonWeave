@@ -29,14 +29,14 @@ ReasonWeave CLI · v${LAB_VERSION} (AEF v1.0 · alias: lab, rw)
   lab doctor [--mcp] [--json] 自检本地环境（--mcp 体检本机 MCP 宿主配置重复挂载/失效路径）
   lab sync-consumers [dir]    全自动批量同步并刷新所有下游消费方 (接入桩/配置/合规体检)
   lab baton [cmd]             调用工作流跨仓/仓内交接中枢 (别名: lab handoff)
-  lab worktree [cmd]          Agent 物理工作树隔离调度 (别名: lab baton-worktree)
+  lab worktree [cmd]          Agent 物理工作树隔离与全景巡检 (allocate/prune/list/audit/scope; 别名: lab baton-worktree)
   lab audit-runner [cmd]      双盲审计与 SAST 引擎管理 (doctor/install-opengrep/run; 别名: lab review-gate)
   lab orphan [cmd]            运行死代码与孤儿资产清道夫 (别名: lab lab-orphan)
   lab spec-guard [cmd]        架构规约与漂移守卫 CLI (别名: lab drift-gate)
   lab skills [cmd]            微观工程原子技能库与切片引擎 (别名: lab lab-skills)
   lab mcp [cmd]               智能体工程协议服务器 (别名: lab rw-mcp)
   lab board [--lane <lane>]   跨窗口只读投影 CLI（与 MCP 同源；BLOCKED 非零退出）
-  lab adr [cmd]               初始化或按改动召回架构决策记录 (init/match; 别名: lab adr-init)
+  lab adr [cmd]               架构决策初始化、召回、并发占号与撞号预检 (init/match/reserve/check/reservations)
   lab backlog [cmd]           待办捕获与活决策管理 (list/ready/status/show/add/close)
   lab preflight [cmd]         仓库不变量探针与模板漂移检查 (inspect/update --dry-run/run)
   lab migrate [dir]           将老项目中的硬编码路径 (~/Documents/lab/...) 一键迁移为动态规范

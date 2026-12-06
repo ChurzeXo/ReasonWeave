@@ -3,7 +3,7 @@ id: 22
 title: 通用多 Worktree 防混装、ADR 并发防撞与运行态污染守卫基础设施
 type: decide
 priority: high
-status: open
+status: closed
 owner: lab/worktree + lab/adr + lab/preflight + lab/handoffs
 dep_on: none
 handoff_ref: 'ADR-0026'

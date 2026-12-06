@@ -1,7 +1,7 @@
 <!-- adr-template v1.0 · tier: standard · source: reasonweave/units/adr -->
 # ADR-0026: 通用多 Worktree 防混装、ADR 并发防撞与运行态污染守卫基础设施
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-06
 **Confidence:** High
 
@@ -50,9 +50,9 @@
 | 项 | 状态 | 说明 |
 |---|---|---|
 | `units/handoffs` v2.5.3 验真与对齐 | ✅ 已就绪 | `npm test` + `npm pack --dry-run` + `baton link --check` 通过，tag `v2.5.3` 已推远端，本地 13 消费仓已同步（npm publish 待人类交互鉴权） |
-| `units/worktree` `audit` / `scope` / `list --all` | ⚠️ 进行中 | 待实施与单测验收 |
-| `units/adr` `reserve` / `check` / `reservations` | ⚠️ 进行中 | 待实施与单测验收 |
-| `units/preflight` A6 tracked 污染守卫 | ⚠️ 进行中 | 待实施与单测验收 |
+| `units/worktree` `audit` / `scope` / `list --all` | ✅ 已实现 | 支持全景盘点、僵尸树/TTL/Scope 越界/热点重叠及 4/4 单测 |
+| `units/adr` `reserve` / `check` / `reservations` | ✅ 已实现 | 支持原子锁占号、跨 worktree/分支只读撞号预检及 7/7 单测 |
+| `units/preflight` A6 tracked 污染守卫 | ✅ 已实现 | 支持 `PROTECTED_TRACKED_PATHS` / `MODE` / `--strict-protected` 及 5/5 单测 |
 
 ## Consequences
 
