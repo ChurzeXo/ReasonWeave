@@ -243,4 +243,179 @@ describe('units/worktree: 隔离、回收诚实状态与全景巡检测试', () 
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('scope check 单树隔离：同仓多 worktree 互不干扰，且支持 --path 指定目标树', () => {
+    const tmpDir = initRepo('wt-scope-check-iso-');
+    try {
+      fs.mkdirSync(path.join(tmpDir, 'units', 'alpha'), { recursive: true });
+      fs.mkdirSync(path.join(tmpDir, 'units', 'beta'), { recursive: true });
+      fs.writeFileSync(path.join(tmpDir, 'units', 'alpha', 'a.js'), 'export const a = 1;\n');
+      fs.writeFileSync(path.join(tmpDir, 'units', 'beta', 'b.js'), 'export const b = 1;\n');
+      execFileSync('git', ['add', '.'], { cwd: tmpDir, stdio: 'pipe' });
+      execFileSync('git', ['commit', '-m', 'add units'], { cwd: tmpDir, stdio: 'pipe' });
+
+      assert.equal(runWt(tmpDir, ['allocate', 'T-ALPHA', '--scope', 'units/alpha/**']).status, 0);
+      assert.equal(runWt(tmpDir, ['allocate', 'T-BETA', '--scope', 'units/beta/**']).status, 0);
+      const wtAlpha = path.join(tmpDir, '.worktrees', 'T-ALPHA');
+      const wtBeta = path.join(tmpDir, '.worktrees', 'T-BETA');
+
+      // T-ALPHA 故意越界修改 units/beta/b.js
+      fs.writeFileSync(path.join(wtAlpha, 'units', 'beta', 'b.js'), 'export const b = 999;\n');
+      // T-BETA 仅在自己 scope 内修改 units/beta/b.js
+      fs.writeFileSync(path.join(wtBeta, 'units', 'beta', 'b.js'), 'export const b = 2;\n');
+
+      // 在 T-BETA 内检查：绝不因 T-ALPHA 的越界而失败
+      const betaRes = runWt(wtBeta, ['scope', 'check', '--json']);
+      assert.equal(betaRes.status, 0, betaRes.stderr);
+      const betaJson = JSON.parse(betaRes.stdout);
+      assert.equal(betaJson.ok, true);
+      assert.equal(betaJson.engine, 'baton-worktree-scope-check');
+      assert.equal(betaJson.mode, 'working-tree');
+      assert.deepEqual(betaJson.checkedFiles, ['units/beta/b.js']);
+      assert.equal(betaJson.violations.length, 0);
+
+      // 在主仓通过 --path 检查 T-ALPHA：准确拦截越界
+      const alphaRes = runWt(tmpDir, ['scope', 'check', '--path', wtAlpha, '--json']);
+      assert.equal(alphaRes.status, 1);
+      const alphaJson = JSON.parse(alphaRes.stdout);
+      assert.equal(alphaJson.ok, false);
+      assert.equal(alphaJson.violations.length, 1);
+      assert.equal(alphaJson.violations[0].file, 'units/beta/b.js');
+      assert.equal(alphaJson.violations[0].reason, 'outside_include');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('scope check --staged 仅校验暂存区变更，支持 include 与 exclude 拦截', () => {
+    const tmpDir = initRepo('wt-scope-staged-');
+    try {
+      fs.mkdirSync(path.join(tmpDir, 'units', 'alpha', 'generated'), { recursive: true });
+      fs.mkdirSync(path.join(tmpDir, 'units', 'beta'), { recursive: true });
+      fs.writeFileSync(path.join(tmpDir, 'units', 'alpha', 'a.js'), 'export const a = 1;\n');
+      fs.writeFileSync(path.join(tmpDir, 'units', 'alpha', 'generated', 'g.js'), 'export const g = 1;\n');
+      fs.writeFileSync(path.join(tmpDir, 'units', 'beta', 'b.js'), 'export const b = 1;\n');
+      execFileSync('git', ['add', '.'], { cwd: tmpDir, stdio: 'pipe' });
+      execFileSync('git', ['commit', '-m', 'init files'], { cwd: tmpDir, stdio: 'pipe' });
+
+      assert.equal(
+        runWt(tmpDir, ['allocate', 'T-STAGED', '--scope', 'units/alpha/**', '--exclude', 'units/alpha/generated/**']).status,
+        0
+      );
+      const wt = path.join(tmpDir, '.worktrees', 'T-STAGED');
+
+      // 暂存合法文件，同时工作区有未暂存的越界文件 -> --staged 应放行
+      fs.writeFileSync(path.join(wt, 'units', 'alpha', 'a.js'), 'export const a = 2;\n');
+      fs.writeFileSync(path.join(wt, 'units', 'beta', 'b.js'), 'export const b = 2;\n');
+      execFileSync('git', ['add', 'units/alpha/a.js'], { cwd: wt, stdio: 'pipe' });
+
+      const passRes = runWt(wt, ['scope', 'check', '--staged', '--json']);
+      assert.equal(passRes.status, 0, passRes.stderr);
+      const passJson = JSON.parse(passRes.stdout);
+      assert.equal(passJson.ok, true);
+      assert.equal(passJson.mode, 'staged');
+      assert.deepEqual(passJson.checkedFiles, ['units/alpha/a.js']);
+
+      // 暂存越界文件与 exclude 文件 -> --staged 应阻断返回 1
+      fs.writeFileSync(path.join(wt, 'units', 'alpha', 'generated', 'g.js'), 'export const g = 2;\n');
+      execFileSync('git', ['add', 'units/beta/b.js', 'units/alpha/generated/g.js'], { cwd: wt, stdio: 'pipe' });
+
+      const failRes = runWt(wt, ['scope', 'check', '--staged', '--json']);
+      assert.equal(failRes.status, 1);
+      const failJson = JSON.parse(failRes.stdout);
+      assert.equal(failJson.ok, false);
+      assert.equal(failJson.violations.length, 2);
+      const byFile = Object.fromEntries(failJson.violations.map((v) => [v.file, v.reason]));
+      assert.equal(byFile['units/beta/b.js'], 'outside_include');
+      assert.equal(byFile['units/alpha/generated/g.js'], 'excluded');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('scope check --files 拦截越界路径（含相对路径、逗号列表与尚未创建的绝对路径）', () => {
+    const tmpDir = initRepo('wt-scope-files-');
+    try {
+      assert.equal(runWt(tmpDir, ['allocate', 'T-FILES', '--scope', 'units/alpha/**']).status, 0);
+      const wt = path.join(tmpDir, '.worktrees', 'T-FILES');
+
+      // 合法相对路径与尚未创建的新文件绝对路径 -> 放行
+      const newAllowedAbs = path.join(wt, 'units', 'alpha', 'new-subdir', 'fresh.js');
+      const okRes = runWt(wt, ['scope', 'check', '--files', `units/alpha/index.js,${newAllowedAbs}`, '--json']);
+      assert.equal(okRes.status, 0, okRes.stderr);
+      const okJson = JSON.parse(okRes.stdout);
+      assert.equal(okJson.ok, true);
+      assert.equal(okJson.mode, 'files');
+      assert.deepEqual(okJson.checkedFiles, ['units/alpha/index.js', 'units/alpha/new-subdir/fresh.js']);
+
+      // 越界文件 -> 拦截返回 1
+      const badRes = runWt(wt, ['scope', 'check', '--files', 'units/alpha/index.js,units/beta/secret.js', '--json']);
+      assert.equal(badRes.status, 1);
+      const badJson = JSON.parse(badRes.stdout);
+      assert.equal(badJson.ok, false);
+      assert.equal(badJson.violations.length, 1);
+      assert.equal(badJson.violations[0].file, 'units/beta/secret.js');
+      assert.equal(badJson.violations[0].reason, 'outside_include');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('scope check --protect-main 放行白名单文档、阻断源码，且不阻断特性分支', () => {
+    const tmpDir = initRepo('wt-protect-main-');
+    try {
+      // main 分支：白名单文档放行
+      const allowDoc = runWt(tmpDir, [
+        'scope', 'check',
+        '--files', 'docs/guide.md,README.md',
+        '--protect-main',
+        '--allow-main', 'docs/**,*.md',
+        '--json',
+      ]);
+      assert.equal(allowDoc.status, 0, allowDoc.stderr);
+      const allowJson = JSON.parse(allowDoc.stdout);
+      assert.equal(allowJson.ok, true);
+      assert.equal(allowJson.worktree.branch, 'main');
+      assert.equal(allowJson.worktree.isMainBranch, true);
+      assert.equal(allowJson.protectMain.blocked, false);
+
+      // main 分支：源码修改被阻断
+      const blockSrc = runWt(tmpDir, [
+        'scope', 'check',
+        '--files', 'docs/guide.md,src/app.js',
+        '--protect-main',
+        '--allow-main', 'docs/**,*.md',
+        '--json',
+      ]);
+      assert.equal(blockSrc.status, 1);
+      const blockJson = JSON.parse(blockSrc.stdout);
+      assert.equal(blockJson.ok, false);
+      assert.equal(blockJson.protectMain.blocked, true);
+      assert.equal(blockJson.violations.length, 1);
+      assert.equal(blockJson.violations[0].file, 'src/app.js');
+      assert.equal(blockJson.violations[0].reason, 'protected_main');
+
+      // 特性分支 worktree：--protect-main 不阻断源码
+      assert.equal(runWt(tmpDir, ['allocate', 'T-FEAT']).status, 0);
+      const wt = path.join(tmpDir, '.worktrees', 'T-FEAT');
+      const featRes = runWt(wt, [
+        'scope', 'check',
+        '--files', 'src/app.js',
+        '--protect-main',
+        '--allow-main', 'docs/**,*.md',
+        '--json',
+      ]);
+      assert.equal(featRes.status, 0, featRes.stderr);
+      assert.equal(JSON.parse(featRes.stdout).ok, true);
+
+      // 无 scope 特性分支：默认放行，加 --require-scope 时阻断返回 1
+      const reqScopeRes = runWt(wt, ['scope', 'check', '--files', 'src/app.js', '--require-scope', '--json']);
+      assert.equal(reqScopeRes.status, 1);
+      const reqScopeJson = JSON.parse(reqScopeRes.stdout);
+      assert.equal(reqScopeJson.ok, false);
+      assert.equal(reqScopeJson.violations[0].reason, 'missing_scope');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

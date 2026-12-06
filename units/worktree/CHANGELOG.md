@@ -1,5 +1,14 @@
 # Changelog — units/worktree
 
+## [Unreleased]
+
+### Added
+- **单工作树快速 Scope 拦截 (`scope check`)**：新增 `baton-worktree scope check [--path <dir>] [--staged] [--files <p1,p2,...>] [--protect-main] [--allow-main <globs>] [--require-scope] [--json]`，面向 Git `pre-commit` 与 AI Agent `PreToolUse`：
+  - 单树隔离语义，仅校验目标 worktree 与目标文件集合，绝不因同仓其他并行 worktree 的越界/脏状态误报；
+  - `--files` 模式采用纯 Node `.git` 快速解析（零 Git 子进程，<50ms），支持相对路径、逗号分隔列表及尚未创建的绝对路径；
+  - 支持 `--protect-main` + `--allow-main` 主干写保护与 `--require-scope` 强制特性分支声明 Scope。
+- **单元测试扩充**：在 `units/worktree/tests/worktree.test.mjs` 新增同仓多 worktree 互不干扰、`--staged`（含 `include`/`exclude`）、`--files`、`--protect-main` 与 `--require-scope` 回归用例。
+
 ## [2.6.3] - 2026-12-06
 
 - **CLI 参数 Fail-Closed 加固 (`worktree.mjs`)**：全子命令优先响应 `--help` / `-h`，接入 `bin/cli-args.mjs` 严格拦截未知选项（防止 `clean-all --dry-run` 等误删工作区）、缺失值参数及非法 `scope` 子动作。
