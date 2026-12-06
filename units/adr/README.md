@@ -55,6 +55,10 @@ adr/0007-short-video-detail-frozen.md
 ```bash
 # macOS / Linux / Git Bash（推荐直接用全局 CLI）
 lab adr ./my-repo frozen "My Repo"
+# 并发开发时原子占号并防撞：
+lab adr reserve "My Decision Title" [--scope core] [--create] [--json]
+lab adr check [--staged] [--include-remotes] [--json]
+lab adr reservations [--release 0025] [--prune] [--json]
 # 或动态解析路径 / 尚未安装全局 shim 时：
 node "$(lab path adr)/scripts/adr-init.mjs" ./my-repo frozen "My Repo"
 # 无全局 lab 时（将 <toolkit-dir> 替换为克隆目录）：

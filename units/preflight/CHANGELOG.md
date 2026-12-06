@@ -1,5 +1,12 @@
 # Changelog — preflight
 
+## [Unreleased]
+
+- **新增 A6 受保护 Tracked 运行态/证据文件污染守卫（`templates/preflight.sh`）**：
+  - 支持在 `preflight.conf` / 环境变量配置 `PROTECTED_TRACKED_PATHS`（空格分隔的精确路径、目录前缀或 glob）与 `PROTECTED_TRACKED_MODE`（`unstaged` 默认仅检出未暂存修改与目录内未跟踪泄漏，放行显式 `git add` 提交；`any` 或 `--strict-protected` 同时拦截已暂存改动）。
+  - 未配置时保持 fail-open 跳过；`--json` 输出同步包含 `sections.A6` 耗时与 `dirty_files` 明细。
+  - 将 `PROTECTED_TRACKED_PATHS` / `PROTECTED_TRACKED_MODE` 纳入 `preflight-cli.mjs` 的 `PREFLIGHT_VARS` 定制检测白名单，并更新 `templates/preflight.conf.example` 与单测回归。
+
 ## [2.5.0] - 2026-12-02
 - **跨平台模板漂移检查器 (`preflight-cli.mjs`)**：新增 `lab preflight inspect [--json]`、`lab preflight update [--dry-run|--apply] [--json]` 与 `lab preflight run`，在校验前自动归一化 `\r\n` → `\n`（消除 Windows CRLF 误报），精确区分 `synced` / `customized` / `drifted` / `missing`，并严格保护定制项（`preserve-custom`）不被覆盖。
 - **动态路径与模板头清理**：将 `README.md` 与 `templates/*` 的 `~/Documents/lab/...` 硬编码替换为 `$(lab path ...)` 与 `reasonweave/units/preflight`。

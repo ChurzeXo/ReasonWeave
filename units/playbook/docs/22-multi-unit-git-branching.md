@@ -106,3 +106,15 @@ baton-worktree prune <ticket-id>
 2. **环境探针诊断**：运行 `node bin/lab.mjs doctor`，确认各 CLI Shim 与软链可用性；
 3. **全量单测全绿**：运行 `npm test`，确认全仓所有套件通过；
 4. **接线门禁防护**：确保 `lab-orphan check-diff --staged` 拦截有效，无任何未接入调用链的死代码或孤儿资产。
+
+---
+
+## 6. 多 Worktree 防混装、ADR 并发防撞与运行态污染守卫（ADR-0026）
+
+1. **全景 Worktree 巡检与 Scope 边界**：
+   - 运行 `baton-worktree audit`（或 `list --all`）统一盘点 `.worktrees/` 与外部目录（`.codex/worktrees/*`、`../<repo>-worktrees/*`），识别已合入 `main` 的僵尸树、超期 TTL（默认 72h）及跨活跃工作树热点文件重叠；
+   - 通过 `baton-worktree allocate <id> --scope "<glob>"` 或 `baton-worktree scope set` 声明允许改动范围（元数据存放在 `.git` 公共目录，零工作区污染），配合 `--strict` 在越界或碰撞时阻断。
+2. **并发 ADR 占号与撞号预检**：
+   - 并行工作树新增 ADR 前，运行 `lab adr reserve "<title>"` 原子占号（综合扫描全部 worktree、本地分支树与共享占号账本）；合流或提交前运行 `lab adr check [--staged]` 拦截 `ADR-NNNN` 与 `INDEX.md` 撞号。
+3. **受保护 Tracked 运行态/证据文件守卫**：
+   - 在 `preflight.conf` 配置 `PROTECTED_TRACKED_PATHS`，由 `scripts/preflight.sh` `[A6]` 检出测试或命令副作用造成的未暂存增量污染（默认 `unstaged` 模式放行显式 `git add` 更新，传 `--strict-protected` 或设 `PROTECTED_TRACKED_MODE="any"` 可同时拦已暂存改动）。

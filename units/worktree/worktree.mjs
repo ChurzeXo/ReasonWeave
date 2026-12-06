@@ -1,55 +1,218 @@
 #!/usr/bin/env node
 /**
  * baton-worktree / units/worktree
- * 基于 Git Worktree 的物理目录隔离调度引擎
+ * 基于 Git Worktree 的物理目录隔离调度引擎与全景巡检守卫
  * AEF / Lab Agent Engineering Toolkit
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { execSync } from 'node:child_process';
+import crypto from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { readToolkitVersion } from '../../bin/version.mjs';
 
 const SCRIPT_ROOT = path.dirname(fileURLToPath(import.meta.url));
 const WORKTREE_VERSION = readToolkitVersion(SCRIPT_ROOT);
+const DEFAULT_TTL_HOURS = Number(process.env.BATON_WORKTREE_TTL_HOURS) > 0
+  ? Number(process.env.BATON_WORKTREE_TTL_HOURS)
+  : 72;
 
-const args = process.argv.slice(2);
-const command = args[0] || 'help';
-
-function runCmd(cmd, options = {}) {
+function runGit(gitArgs, options = {}) {
   try {
-    return execSync(cmd, {
+    const out = execFileSync('git', gitArgs, {
       encoding: 'utf-8',
       stdio: ['pipe', 'pipe', 'pipe'],
       ...options,
-    }).trim();
+    });
+    return options.raw ? out : out.trim();
   } catch (err) {
     if (options.ignoreError) return null;
     const stderr = err.stderr ? err.stderr.toString() : '';
-    throw new Error(`Command failed: ${cmd}\n${stderr || err.message}`);
+    throw new Error(`Command failed: git ${gitArgs.join(' ')}\n${stderr || err.message}`);
   }
 }
 
-function getRepoRoot() {
-  const commonDirRaw = runCmd('git rev-parse --git-common-dir', { ignoreError: true });
-  if (commonDirRaw) {
-    const commonDir = path.resolve(process.cwd(), commonDirRaw);
-    if (path.basename(commonDir) === '.git') {
-      return path.dirname(commonDir);
-    }
+function runGitOk(gitArgs, options = {}) {
+  try {
+    execFileSync('git', gitArgs, {
+      encoding: 'utf-8',
+      stdio: ['pipe', 'pipe', 'pipe'],
+      ...options,
+    });
+    return true;
+  } catch {
+    return false;
   }
-  const root = runCmd('git rev-parse --show-toplevel', { ignoreError: true });
-  if (!root) {
+}
+
+function normalizePathKey(targetPath) {
+  let resolved = path.resolve(targetPath);
+  try {
+    resolved = fs.realpathSync(resolved);
+  } catch {}
+  resolved = resolved.replace(/\\/g, '/').replace(/\/+$/, '');
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+
+function getGitContext() {
+  const commonDirRaw = runGit(['rev-parse', '--git-common-dir'], { ignoreError: true });
+  const topRaw = runGit(['rev-parse', '--show-toplevel'], { ignoreError: true });
+
+  if (!commonDirRaw && !topRaw) {
     console.error('❌ 错误: 当前目录不在 Git 仓库管理下，无法使用 worktree 隔离。');
     process.exit(1);
   }
-  return path.resolve(root);
+
+  let commonDir = commonDirRaw ? path.resolve(process.cwd(), commonDirRaw) : null;
+  if (commonDir) {
+    try { commonDir = fs.realpathSync(commonDir); } catch {}
+  }
+
+  let repoRoot = null;
+  if (commonDir && path.basename(commonDir) === '.git') {
+    repoRoot = path.dirname(commonDir);
+  } else if (topRaw) {
+    repoRoot = path.resolve(topRaw);
+  }
+
+  if (!repoRoot) {
+    console.error('❌ 错误: 无法解析 Git 主仓库根目录。');
+    process.exit(1);
+  }
+  try { repoRoot = fs.realpathSync(repoRoot); } catch {}
+  if (!commonDir) {
+    commonDir = path.join(repoRoot, '.git');
+  }
+  return { repoRoot, commonDir };
 }
 
 function sanitizeId(id) {
   if (!id) return '';
   return String(id).trim().replace(/[^a-zA-Z0-9._-]/g, '-');
+}
+
+function parsePatterns(raw) {
+  if (!raw) return [];
+  const items = Array.isArray(raw) ? raw : String(raw).split(',');
+  return items
+    .map((s) => String(s).trim().replace(/\\/g, '/').replace(/^\.\//, ''))
+    .filter(Boolean);
+}
+
+function matchGlobSegment(text, pat) {
+  let ti = 0;
+  let pi = 0;
+  let starIdx = -1;
+  let matchIdx = 0;
+  while (ti < text.length) {
+    if (pi < pat.length && (pat[pi] === '?' || pat[pi] === text[ti])) {
+      ti++;
+      pi++;
+    } else if (pi < pat.length && pat[pi] === '*') {
+      starIdx = pi;
+      matchIdx = ti;
+      pi++;
+    } else if (starIdx !== -1) {
+      pi = starIdx + 1;
+      matchIdx++;
+      ti = matchIdx;
+    } else {
+      return false;
+    }
+  }
+  while (pi < pat.length && pat[pi] === '*') pi++;
+  return pi === pat.length;
+}
+
+function matchGlobPath(filePath, pattern) {
+  let normPat = String(pattern || '').trim().replace(/\\/g, '/').replace(/^\.\//, '');
+  if (!normPat) return false;
+  if (normPat.endsWith('/')) normPat += '**';
+  const normFile = String(filePath || '').replace(/\\/g, '/').replace(/^\.\//, '');
+  const pSegs = normPat.split('/').filter(Boolean);
+  const fSegs = normFile.split('/').filter(Boolean);
+
+  const memo = new Map();
+  function dp(fi, pi) {
+    const key = `${fi}:${pi}`;
+    if (memo.has(key)) return memo.get(key);
+    let res = false;
+    if (pi === pSegs.length) {
+      res = fi === fSegs.length;
+    } else if (pSegs[pi] === '**') {
+      res = dp(fi, pi + 1) || (fi < fSegs.length && dp(fi + 1, pi));
+    } else if (fi < fSegs.length && matchGlobSegment(fSegs[fi], pSegs[pi])) {
+      res = dp(fi + 1, pi + 1);
+    }
+    memo.set(key, res);
+    return res;
+  }
+  return dp(0, 0);
+}
+
+function matchesAnyPattern(filePath, patterns) {
+  for (const pat of patterns) {
+    if (matchGlobPath(filePath, pat)) return true;
+  }
+  return false;
+}
+
+function getScopesDir(commonDir) {
+  return path.join(commonDir, 'reasonweave-worktree-scopes');
+}
+
+function getScopeFilePath(commonDir, wtPath) {
+  const key = normalizePathKey(wtPath);
+  const hash = crypto.createHash('sha256').update(key, 'utf8').digest('hex').slice(0, 16);
+  return path.join(getScopesDir(commonDir), `${hash}.json`);
+}
+
+function readScopeForWorktree(commonDir, wtPath) {
+  const managedFile = getScopeFilePath(commonDir, wtPath);
+  if (fs.existsSync(managedFile)) {
+    try {
+      return JSON.parse(fs.readFileSync(managedFile, 'utf-8'));
+    } catch {}
+  }
+  const localFile = path.join(wtPath, '.worktree-scope.json');
+  if (fs.existsSync(localFile)) {
+    try {
+      return JSON.parse(fs.readFileSync(localFile, 'utf-8'));
+    } catch {}
+  }
+  return null;
+}
+
+function writeScopeForWorktree(commonDir, wtPath, scopeData) {
+  const scopesDir = getScopesDir(commonDir);
+  fs.mkdirSync(scopesDir, { recursive: true });
+  const file = getScopeFilePath(commonDir, wtPath);
+  const prev = readScopeForWorktree(commonDir, wtPath) || {};
+  const nowIso = new Date().toISOString();
+  const payload = {
+    path: wtPath,
+    normPath: normalizePathKey(wtPath),
+    ticketId: scopeData.ticketId ?? prev.ticketId ?? path.basename(wtPath),
+    branch: scopeData.branch ?? prev.branch ?? '',
+    owner: scopeData.owner ?? prev.owner ?? '',
+    include: scopeData.include ?? prev.include ?? [],
+    exclude: scopeData.exclude ?? prev.exclude ?? [],
+    ttlHours: scopeData.ttlHours !== undefined ? scopeData.ttlHours : (prev.ttlHours ?? null),
+    createdAt: prev.createdAt || nowIso,
+    updatedAt: nowIso,
+  };
+  fs.writeFileSync(file, JSON.stringify(payload, null, 2) + '\n', 'utf-8');
+  return payload;
+}
+
+function removeScopeForWorktree(commonDir, wtPath) {
+  const file = getScopeFilePath(commonDir, wtPath);
+  if (fs.existsSync(file)) {
+    fs.rmSync(file, { force: true });
+    return true;
+  }
+  return false;
 }
 
 function ensureGitignore(repoRoot) {
@@ -60,7 +223,7 @@ function ensureGitignore(repoRoot) {
     return;
   }
   const content = fs.readFileSync(gitignorePath, 'utf-8');
-  const lines = content.split('\n').map((l) => l.trim());
+  const lines = content.split(/\r?\n/).map((l) => l.trim());
   if (!lines.includes('.worktrees/') && !lines.includes('.worktrees')) {
     const appendContent = content.endsWith('\n')
       ? `\n# Baton / Lab Worktrees\n${entry}\n`
@@ -81,12 +244,221 @@ function setupSharedCaches(repoRoot, targetPath) {
       try {
         fs.symlinkSync(srcPath, destPath, 'dir');
         mounted.push(dir);
-      } catch (e) {
+      } catch {
         // 软链接创建失败时降级忽略，不阻断主流程
       }
     }
   }
   return mounted;
+}
+
+function classifyWorktreeSource(wtPath, repoRoot, isFirstEntry) {
+  const normWt = normalizePathKey(wtPath);
+  const normRoot = normalizePathKey(repoRoot);
+  const normManagedBase = normalizePathKey(path.join(repoRoot, '.worktrees'));
+
+  if (isFirstEntry || normWt === normRoot) {
+    return 'main';
+  }
+  if (normWt.startsWith(normManagedBase + '/')) {
+    return 'managed';
+  }
+  if (normWt.includes('/.codex/worktrees/')) {
+    return 'external:codex';
+  }
+  const parentName = path.basename(path.dirname(wtPath));
+  if (/-worktrees?$/i.test(parentName)) {
+    return 'external:sibling';
+  }
+  return 'external:other';
+}
+
+function parsePorcelainWorktrees(repoRoot) {
+  const rawList = runGit(['worktree', 'list', '--porcelain'], { cwd: repoRoot, ignoreError: true }) || '';
+  const blocks = rawList.replace(/\r\n/g, '\n').split('\n\n').filter((b) => b.trim());
+  const entries = [];
+
+  for (let i = 0; i < blocks.length; i++) {
+    const lines = blocks[i].split('\n');
+    let wtPath = '';
+    let head = '';
+    let branch = '';
+    let detached = false;
+    let bare = false;
+    let locked = false;
+    let prunable = false;
+
+    for (const line of lines) {
+      if (line.startsWith('worktree ')) wtPath = line.slice('worktree '.length).trim();
+      else if (line.startsWith('HEAD ')) head = line.slice('HEAD '.length).trim();
+      else if (line.startsWith('branch ')) branch = line.slice('branch '.length).trim();
+      else if (line === 'detached') detached = true;
+      else if (line === 'bare') bare = true;
+      else if (line === 'locked' || line.startsWith('locked ')) locked = true;
+      else if (line === 'prunable' || line.startsWith('prunable ')) prunable = true;
+    }
+    if (!wtPath) continue;
+
+    const source = classifyWorktreeSource(wtPath, repoRoot, i === 0);
+    const shortBranch = branch.startsWith('refs/heads/') ? branch.slice('refs/heads/'.length) : branch;
+    entries.push({
+      ticketId: path.basename(wtPath),
+      path: wtPath,
+      source,
+      head: head.substring(0, 7),
+      fullHead: head,
+      branch,
+      shortBranch,
+      detached,
+      bare,
+      locked,
+      prunable,
+    });
+  }
+
+  return entries;
+}
+
+function resolveBaseRef(repoRoot, explicitBase) {
+  if (explicitBase) {
+    const ok = runGitOk(['rev-parse', '--verify', explicitBase], { cwd: repoRoot });
+    return ok ? explicitBase : explicitBase;
+  }
+  const candidates = ['main', 'origin/main', 'master', 'origin/master', 'HEAD'];
+  for (const ref of candidates) {
+    if (runGitOk(['rev-parse', '--verify', ref], { cwd: repoRoot })) {
+      return ref;
+    }
+  }
+  return 'HEAD';
+}
+
+function parseStatusPorcelain(wtPath) {
+  const out = runGit(['-C', wtPath, 'status', '--porcelain=v1'], { ignoreError: true, raw: true });
+  if (!out) return [];
+  const files = [];
+  for (const rawLine of out.replace(/\r\n/g, '\n').split('\n')) {
+    if (!rawLine || rawLine.length < 4) continue;
+    const status = rawLine.slice(0, 2);
+    let filePart = rawLine.slice(3).trim();
+    const renameIdx = filePart.indexOf(' -> ');
+    if (renameIdx !== -1) {
+      filePart = filePart.slice(renameIdx + 4).trim();
+    }
+    if (filePart.startsWith('"') && filePart.endsWith('"')) {
+      filePart = filePart.slice(1, -1);
+    }
+    if (filePart) {
+      files.push({ status, file: filePart.replace(/\\/g, '/') });
+    }
+  }
+  return files;
+}
+
+function inspectWorktreeDetails(entry, { repoRoot, commonDir, baseRef, ttlHours, nowMs }) {
+  const exists = fs.existsSync(entry.path);
+  const dirtyEntries = exists && !entry.bare ? parseStatusPorcelain(entry.path) : [];
+  const dirtyFiles = dirtyEntries.map((d) => d.file);
+
+  let ahead = 0;
+  let behind = 0;
+  if (entry.fullHead && baseRef && runGitOk(['rev-parse', '--verify', baseRef], { cwd: repoRoot })) {
+    const counts = runGit(['rev-list', '--left-right', '--count', `${baseRef}...${entry.fullHead}`], {
+      cwd: repoRoot,
+      ignoreError: true,
+    });
+    if (counts) {
+      const [bStr, aStr] = counts.split(/\s+/);
+      behind = Number(bStr) || 0;
+      ahead = Number(aStr) || 0;
+    }
+  }
+
+  const isNonMain = entry.source !== 'main';
+  let mergedIntoBase = false;
+  if (isNonMain && entry.fullHead && baseRef) {
+    mergedIntoBase = runGitOk(['merge-base', '--is-ancestor', entry.fullHead, baseRef], { cwd: repoRoot });
+  }
+  // 刚从 baseRef 切出且正在产生首批未提交改动（ahead=0, behind=0, dirty>0）的工作树属于在途 WIP，不算僵尸树
+  const isFreshWip = behind === 0 && ahead === 0 && dirtyFiles.length > 0;
+  const isZombie = isNonMain && mergedIntoBase && !isFreshWip;
+
+  let committedFiles = [];
+  if (isNonMain && entry.fullHead && baseRef && ahead > 0) {
+    const diffOut = runGit(['diff', '--name-only', `${baseRef}...${entry.fullHead}`], {
+      cwd: repoRoot,
+      ignoreError: true,
+    });
+    if (diffOut) {
+      committedFiles = diffOut.split(/\r?\n/).map((s) => s.trim().replace(/\\/g, '/')).filter(Boolean);
+    }
+  }
+
+  const scope = readScopeForWorktree(commonDir, entry.path);
+  const effectiveTtlHours = scope && Number(scope.ttlHours) >= 0 ? Number(scope.ttlHours) : ttlHours;
+
+  let commitTsMs = 0;
+  if (entry.fullHead) {
+    const ct = runGit(['log', '-1', '--format=%ct', entry.fullHead], { cwd: repoRoot, ignoreError: true });
+    if (ct && /^\d+$/.test(ct)) {
+      commitTsMs = Number(ct) * 1000;
+    }
+  }
+  let dirMtimeMs = 0;
+  if (exists) {
+    try {
+      dirMtimeMs = fs.statSync(entry.path).mtimeMs;
+    } catch {}
+  }
+  const scopeTsMs = scope && scope.updatedAt ? Date.parse(scope.updatedAt) || 0 : 0;
+  // 仅当分支相对基准有独立推进提交（ahead > 0）或目录已缺失时才计入 commit 时间，避免刚建树继承主干新提交掩盖目录闲置时长
+  const effectiveCommitTsMs = (ahead > 0 || !exists) ? commitTsMs : 0;
+  const lastActivityMs = Math.max(effectiveCommitTsMs, dirMtimeMs, scopeTsMs);
+  const ageHours = lastActivityMs > 0
+    ? Number(((nowMs - lastActivityMs) / (1000 * 60 * 60)).toFixed(2))
+    : null;
+  const ttlExceeded = isNonMain && ageHours !== null && effectiveTtlHours >= 0 && ageHours > effectiveTtlHours;
+
+  const footprint = [...new Set([...committedFiles, ...dirtyFiles])].sort();
+  const scopeViolations = [];
+  if (scope && (scope.include?.length > 0 || scope.exclude?.length > 0)) {
+    const inc = scope.include || [];
+    const exc = scope.exclude || [];
+    for (const file of footprint) {
+      const outsideInclude = inc.length > 0 && !matchesAnyPattern(file, inc);
+      const hitExclude = exc.length > 0 && matchesAnyPattern(file, exc);
+      if (outsideInclude || hitExclude) {
+        scopeViolations.push({
+          file,
+          reason: hitExclude ? 'excluded' : 'outside_include',
+        });
+      }
+    }
+  }
+
+  return {
+    ...entry,
+    exists,
+    ahead,
+    behind,
+    mergedIntoBase,
+    isZombie,
+    dirtyCount: dirtyFiles.length,
+    dirtyFiles,
+    committedFiles,
+    footprint,
+    lastActivityAt: lastActivityMs > 0 ? new Date(lastActivityMs).toISOString() : null,
+    ageHours,
+    ttlHours: effectiveTtlHours,
+    ttlExceeded,
+    scope: scope ? {
+      owner: scope.owner || '',
+      include: scope.include || [],
+      exclude: scope.exclude || [],
+      ttlHours: scope.ttlHours ?? null,
+    } : null,
+    scopeViolations,
+  };
 }
 
 function allocate(ticketId, options = {}) {
@@ -96,7 +468,7 @@ function allocate(ticketId, options = {}) {
     process.exit(1);
   }
 
-  const repoRoot = getRepoRoot();
+  const { repoRoot, commonDir } = getGitContext();
   ensureGitignore(repoRoot);
 
   const worktreesDir = path.join(repoRoot, '.worktrees');
@@ -108,45 +480,62 @@ function allocate(ticketId, options = {}) {
   const branchName = `ticket/${cleanId}`;
   const baseBranch = options.base || 'HEAD';
 
-  // 1. 检查是否已经存在于 git worktree 清单
-  const worktreeList = runCmd('git worktree list --porcelain', { ignoreError: true }) || '';
-  const isAlreadyAllocated = worktreeList.includes(`worktree ${targetPath}`);
+  const entries = parsePorcelainWorktrees(repoRoot);
+  const normTarget = normalizePathKey(targetPath);
+  const isAlreadyAllocated = entries.some((e) => normalizePathKey(e.path) === normTarget);
+
+  const saveOptionalScope = () => {
+    if (options.include?.length || options.exclude?.length || options.owner || options.ttlHours !== undefined) {
+      return writeScopeForWorktree(commonDir, targetPath, {
+        ticketId: cleanId,
+        branch: branchName,
+        owner: options.owner || '',
+        include: options.include || [],
+        exclude: options.exclude || [],
+        ttlHours: options.ttlHours,
+      });
+    }
+    return null;
+  };
 
   if (isAlreadyAllocated && fs.existsSync(targetPath)) {
     const mounted = setupSharedCaches(repoRoot, targetPath);
+    const savedScope = saveOptionalScope();
     if (options.json) {
-      console.log(JSON.stringify({ status: 'existing', path: targetPath, branch: branchName, mounted }));
+      console.log(JSON.stringify({ status: 'existing', path: targetPath, branch: branchName, mounted, scope: savedScope }));
     } else {
       console.log(`ℹ️ 工单隔离区已存在: \x1b[36m${targetPath}\x1b[0m (分支: ${branchName})`);
     }
     return targetPath;
   }
 
-  // 2. 检查分支是否已存在
-  const branchExists = runCmd(`git rev-parse --verify refs/heads/${branchName}`, { ignoreError: true });
+  const branchExists = runGitOk(['rev-parse', '--verify', `refs/heads/${branchName}`], { cwd: repoRoot });
 
   try {
     if (branchExists) {
-      runCmd(`git worktree add "${targetPath}" "${branchName}"`);
+      runGit(['worktree', 'add', targetPath, branchName], { cwd: repoRoot });
     } else {
-      runCmd(`git worktree add -b "${branchName}" "${targetPath}" "${baseBranch}"`);
+      runGit(['worktree', 'add', '-b', branchName, targetPath, baseBranch], { cwd: repoRoot });
     }
   } catch (err) {
     console.error(`❌ 分配 Worktree 失败: ${err.message}`);
     process.exit(1);
   }
 
-  // 3. 挂载共享依赖缓存
   const mounted = setupSharedCaches(repoRoot, targetPath);
+  const savedScope = saveOptionalScope();
 
   if (options.json) {
-    console.log(JSON.stringify({ status: 'allocated', path: targetPath, branch: branchName, mounted }));
+    console.log(JSON.stringify({ status: 'allocated', path: targetPath, branch: branchName, mounted, scope: savedScope }));
   } else {
     console.log(`\n✅ 成功分配物理隔离工作区:`);
     console.log(`  • 路径: \x1b[32m${targetPath}\x1b[0m`);
     console.log(`  • 分支: \x1b[36m${branchName}\x1b[0m (基于 ${baseBranch})`);
     if (mounted.length > 0) {
       console.log(`  • 依赖缓存共享软链: ${mounted.join(', ')}`);
+    }
+    if (savedScope) {
+      console.log(`  • Scope 约束: include=[${savedScope.include.join(', ')}]`);
     }
     console.log(`\n提示: 针对该工单的修改应在上述隔离目录内执行。\n`);
   }
@@ -161,22 +550,24 @@ function prune(ticketId, options = {}) {
     process.exit(1);
   }
 
-  const repoRoot = getRepoRoot();
+  const { repoRoot, commonDir } = getGitContext();
   const targetPath = path.join(repoRoot, '.worktrees', cleanId);
   const branchName = `ticket/${cleanId}`;
 
-  // 1. 检查是否存在该 worktree
-  const worktreeList = runCmd('git worktree list --porcelain', { ignoreError: true }) || '';
-  const existsInList = worktreeList.includes(`worktree ${targetPath}`);
+  const entries = parsePorcelainWorktrees(repoRoot);
+  const normTarget = normalizePathKey(targetPath);
+  const existsInList = entries.some((e) => normalizePathKey(e.path) === normTarget);
 
   if (existsInList || fs.existsSync(targetPath)) {
-    const forceFlag = options.force ? '--force' : '';
+    const rmArgs = ['worktree', 'remove'];
+    if (options.force) rmArgs.push('--force');
+    rmArgs.push(targetPath);
     try {
-      runCmd(`git worktree remove ${forceFlag} "${targetPath}"`);
+      runGit(rmArgs, { cwd: repoRoot });
     } catch (err) {
       if (options.force) {
         fs.rmSync(targetPath, { recursive: true, force: true });
-        runCmd('git worktree prune', { ignoreError: true });
+        runGit(['worktree', 'prune'], { cwd: repoRoot, ignoreError: true });
       } else {
         console.error(`❌ 回收失败 (存在未提交改动): ${err.message}\n若确认丢弃，请加 --force 强制回收。`);
         process.exit(1);
@@ -184,14 +575,15 @@ function prune(ticketId, options = {}) {
     }
   }
 
-  // 2. 清理分支
+  removeScopeForWorktree(commonDir, targetPath);
+
   let branchPruned = true;
   let branchPruneError = null;
-  const branchExists = runCmd(`git rev-parse --verify refs/heads/${branchName}`, { ignoreError: true });
+  const branchExists = runGitOk(['rev-parse', '--verify', `refs/heads/${branchName}`], { cwd: repoRoot });
   if (branchExists) {
     const delFlag = options.force ? '-D' : '-d';
     try {
-      runCmd(`git branch ${delFlag} "${branchName}"`);
+      runGit(['branch', delFlag, branchName], { cwd: repoRoot });
     } catch (err) {
       branchPruned = false;
       branchPruneError = err.message;
@@ -202,76 +594,309 @@ function prune(ticketId, options = {}) {
     }
   }
 
-  runCmd('git worktree prune', { ignoreError: true });
+  runGit(['worktree', 'prune'], { cwd: repoRoot, ignoreError: true });
 
   if (options.json) {
     console.log(JSON.stringify({
       status: branchPruned ? 'pruned' : 'worktree_removed_branch_retained',
       ticketId: cleanId,
       branchPruned,
-      branchPruneError
+      branchPruneError,
     }));
+  } else if (branchPruned) {
+    console.log(`\n🧹 已成功回收工单 [${cleanId}] 的隔离工作区与临时分支。`);
   } else {
-    if (branchPruned) {
-      console.log(`\n🧹 已成功回收工单 [${cleanId}] 的隔离工作区与临时分支。`);
-    } else {
-      console.log(`\n🧹 已成功回收工单 [${cleanId}] 的隔离工作区，但临时分支保留。`);
-    }
+    console.log(`\n🧹 已成功回收工单 [${cleanId}] 的隔离工作区，但临时分支保留。`);
   }
 }
 
 function list(options = {}) {
-  const repoRoot = getRepoRoot();
-  const rawList = runCmd('git worktree list --porcelain', { ignoreError: true }) || '';
-  const entries = [];
-  const blocks = rawList.split('\n\n').filter(Boolean);
+  const { repoRoot, commonDir } = getGitContext();
+  const baseRef = resolveBaseRef(repoRoot, options.base);
+  const ttlHours = options.ttlHours !== undefined ? options.ttlHours : DEFAULT_TTL_HOURS;
+  const nowMs = Date.now();
+  const rawEntries = parsePorcelainWorktrees(repoRoot);
 
-  const worktreeBase = path.join(repoRoot, '.worktrees');
-  let normBase = worktreeBase;
-  try { normBase = fs.realpathSync(worktreeBase); } catch {}
+  const selected = options.all
+    ? rawEntries
+    : rawEntries.filter((e) => e.source === 'managed');
 
-  for (const block of blocks) {
-    const lines = block.split('\n');
-    let wtPath = '';
-    let head = '';
-    let branch = '';
-
-    for (const line of lines) {
-      if (line.startsWith('worktree ')) wtPath = line.replace('worktree ', '').trim();
-      if (line.startsWith('HEAD ')) head = line.replace('HEAD ', '').trim();
-      if (line.startsWith('branch ')) branch = line.replace('branch ', '').trim();
-    }
-
-    let normWt = wtPath;
-    try { if (wtPath) normWt = fs.realpathSync(wtPath); } catch {}
-    if (normWt && (normWt.startsWith(normBase + path.sep) || wtPath.startsWith(worktreeBase + path.sep))) {
-      const ticketId = path.basename(wtPath);
-      entries.push({ ticketId, path: wtPath, head: head.substring(0, 7), branch });
-    }
-  }
+  const entries = selected.map((e) => inspectWorktreeDetails(e, {
+    repoRoot,
+    commonDir,
+    baseRef,
+    ttlHours,
+    nowMs,
+  }));
 
   if (options.json) {
     console.log(JSON.stringify(entries, null, 2));
     return;
   }
 
-  console.log(`\n📋 当前活动 Agent 隔离工作区 (${entries.length} 个):`);
+  const label = options.all ? '全部关联 Worktree' : '活动 Agent 隔离工作区 (.worktrees/)';
+  console.log(`\n📋 当前${label} (${entries.length} 个, base=${baseRef}):`);
   if (entries.length === 0) {
-    console.log('  (暂无活动的隔离工作区)\n');
+    console.log('  (暂无匹配的隔离工作区)\n');
     return;
   }
 
-  console.log('─'.repeat(70));
+  console.log('─'.repeat(78));
   for (const e of entries) {
-    console.log(`• 工单 ID: \x1b[36m${e.ticketId.padEnd(16)}\x1b[0m 分支: ${e.branch || 'detached'} (${e.head})`);
+    const flags = [];
+    if (e.isZombie) flags.push(e.dirtyCount === 0 ? 'ZOMBIE(可清理)' : 'ZOMBIE(含未提交)');
+    if (e.dirtyCount > 0) flags.push(`dirty:${e.dirtyCount}`);
+    if (e.ttlExceeded) flags.push(`TTL超期:${e.ageHours}h>${e.ttlHours}h`);
+    if (e.prunable) flags.push('prunable');
+    if (e.scopeViolations.length > 0) flags.push(`越界:${e.scopeViolations.length}`);
+    const flagStr = flags.length > 0 ? ` [${flags.join(' | ')}]` : '';
+    console.log(`• [${e.source}] \x1b[36m${e.ticketId.padEnd(18)}\x1b[0m ${e.shortBranch || 'detached'} (${e.head}) ↑${e.ahead}/↓${e.behind}${flagStr}`);
     console.log(`  物理路径: ${e.path}`);
   }
-  console.log('─'.repeat(70) + '\n');
+  console.log('─'.repeat(78) + '\n');
+}
+
+function runAudit(options = {}) {
+  const { repoRoot, commonDir } = getGitContext();
+  const baseRef = resolveBaseRef(repoRoot, options.base);
+  const ttlHours = options.ttlHours !== undefined ? options.ttlHours : DEFAULT_TTL_HOURS;
+  const nowMs = Date.now();
+
+  const rawEntries = parsePorcelainWorktrees(repoRoot);
+  const worktrees = rawEntries.map((e) => inspectWorktreeDetails(e, {
+    repoRoot,
+    commonDir,
+    baseRef,
+    ttlHours,
+    nowMs,
+  }));
+
+  const nonMain = worktrees.filter((w) => w.source !== 'main');
+  const zombies = nonMain
+    .filter((w) => w.isZombie)
+    .map((w) => ({
+      ticketId: w.ticketId,
+      path: w.path,
+      source: w.source,
+      branch: w.shortBranch || w.branch || 'detached',
+      clean: w.dirtyCount === 0,
+      dirtyCount: w.dirtyCount,
+    }));
+
+  const ttlAlerts = nonMain
+    .filter((w) => w.ttlExceeded)
+    .map((w) => ({
+      ticketId: w.ticketId,
+      path: w.path,
+      source: w.source,
+      ageHours: w.ageHours,
+      ttlHours: w.ttlHours,
+    }));
+
+  const scopeViolations = [];
+  for (const w of nonMain) {
+    for (const v of w.scopeViolations) {
+      scopeViolations.push({
+        ticketId: w.ticketId,
+        path: w.path,
+        source: w.source,
+        branch: w.shortBranch || 'detached',
+        file: v.file,
+        reason: v.reason,
+        include: w.scope?.include || [],
+        exclude: w.scope?.exclude || [],
+      });
+    }
+  }
+
+  const fileOwners = new Map();
+  for (const w of nonMain) {
+    if (!w.exists || w.footprint.length === 0) continue;
+    for (const file of w.footprint) {
+      if (!fileOwners.has(file)) fileOwners.set(file, []);
+      fileOwners.get(file).push({
+        ticketId: w.ticketId,
+        path: w.path,
+        source: w.source,
+        branch: w.shortBranch || 'detached',
+      });
+    }
+  }
+
+  const overlaps = [];
+  for (const [file, owners] of [...fileOwners.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+    if (owners.length >= 2) {
+      overlaps.push({ file, count: owners.length, worktrees: owners });
+    }
+  }
+
+  const prunableWorktrees = nonMain
+    .filter((w) => w.prunable || !w.exists)
+    .map((w) => ({ ticketId: w.ticketId, path: w.path, source: w.source, exists: w.exists, prunable: w.prunable }));
+
+  const failTypes = new Set(
+    options.failOn
+      ? parsePatterns(options.failOn).map((s) => s.toLowerCase())
+      : (options.strict ? ['zombie', 'ttl', 'scope', 'overlap', 'prunable'] : [])
+  );
+
+  const triggeredFailures = [];
+  if (failTypes.has('zombie') && zombies.length > 0) triggeredFailures.push(`zombie:${zombies.length}`);
+  if (failTypes.has('ttl') && ttlAlerts.length > 0) triggeredFailures.push(`ttl:${ttlAlerts.length}`);
+  if (failTypes.has('scope') && scopeViolations.length > 0) triggeredFailures.push(`scope:${scopeViolations.length}`);
+  if (failTypes.has('overlap') && overlaps.length > 0) triggeredFailures.push(`overlap:${overlaps.length}`);
+  if (failTypes.has('prunable') && prunableWorktrees.length > 0) triggeredFailures.push(`prunable:${prunableWorktrees.length}`);
+
+  const hasAlerts = zombies.length > 0 || ttlAlerts.length > 0 || scopeViolations.length > 0 || overlaps.length > 0 || prunableWorktrees.length > 0;
+  const ok = triggeredFailures.length === 0;
+
+  const report = {
+    version: WORKTREE_VERSION,
+    engine: 'baton-worktree-audit',
+    fallback: false,
+    repoRoot,
+    baseRef,
+    ttlHours,
+    ok,
+    hasAlerts,
+    triggeredFailures,
+    summary: {
+      total: worktrees.length,
+      nonMain: nonMain.length,
+      managed: nonMain.filter((w) => w.source === 'managed').length,
+      external: nonMain.filter((w) => w.source.startsWith('external:')).length,
+      dirty: nonMain.filter((w) => w.dirtyCount > 0).length,
+      zombies: zombies.length,
+      ttlExceeded: ttlAlerts.length,
+      scopeViolations: scopeViolations.length,
+      overlaps: overlaps.length,
+      prunable: prunableWorktrees.length,
+    },
+    worktrees,
+    zombies,
+    ttlAlerts,
+    scopeViolations,
+    overlaps,
+    prunableWorktrees,
+  };
+
+  if (options.json) {
+    console.log(JSON.stringify(report, null, 2));
+    process.exit(ok ? 0 : 1);
+  }
+
+  console.log(`\n🔎 Worktree 全景巡检 (base=${baseRef}, ttl=${ttlHours}h, 共 ${report.summary.total} 个工作树: 主仓 1 + 托管 ${report.summary.managed} + 外部 ${report.summary.external}):`);
+  console.log('─'.repeat(78));
+  for (const w of worktrees) {
+    const flags = [];
+    if (w.isZombie) flags.push(w.dirtyCount === 0 ? '🧟 zombie-clean' : '🧟 zombie-dirty');
+    if (w.dirtyCount > 0) flags.push(`dirty:${w.dirtyCount}`);
+    if (w.ttlExceeded) flags.push(`⏰ ttl:${w.ageHours}h>${w.ttlHours}h`);
+    if (w.scopeViolations.length > 0) flags.push(`🚧 out-of-scope:${w.scopeViolations.length}`);
+    if (w.prunable || !w.exists) flags.push('💀 prunable');
+    const suffix = flags.length > 0 ? ` [${flags.join(', ')}]` : '';
+    console.log(`  • [${w.source.padEnd(16)}] ${(w.shortBranch || 'detached').padEnd(32)} (${w.head || 'none'}) ↑${w.ahead}/↓${w.behind}${suffix}`);
+    console.log(`    ${w.path}`);
+  }
+  console.log('─'.repeat(78));
+
+  if (zombies.length > 0) {
+    console.log(`\n🧟 已合入 ${baseRef} 的僵尸工作树 (${zombies.length}):`);
+    for (const z of zombies) {
+      const hint = z.source === 'managed'
+        ? `baton-worktree prune ${z.ticketId}`
+        : `git worktree remove "${z.path}"`;
+      console.log(`  - ${z.branch} (${z.clean ? '干净可清理' : `含 ${z.dirtyCount} 个未提交改动`}) → ${hint}`);
+    }
+  }
+  if (ttlAlerts.length > 0) {
+    console.log(`\n⏰ 超期工作树告警 (${ttlAlerts.length}):`);
+    for (const t of ttlAlerts) {
+      console.log(`  - ${t.ticketId} (${t.source}): ${t.ageHours}h > ${t.ttlHours}h (${t.path})`);
+    }
+  }
+  if (scopeViolations.length > 0) {
+    console.log(`\n🚧 Scope 越界修改 (${scopeViolations.length}):`);
+    for (const v of scopeViolations) {
+      console.log(`  - [${v.ticketId}] ${v.file} (${v.reason}; include=[${v.include.join(', ')}])`);
+    }
+  }
+  if (overlaps.length > 0) {
+    console.log(`\n🔥 跨 Worktree 热点文件重叠预警 (${overlaps.length}):`);
+    for (const o of overlaps) {
+      const listStr = o.worktrees.map((w) => `${w.ticketId}(${w.branch})`).join(', ');
+      console.log(`  - ${o.file} ← 同时被 ${o.count} 个工作树触及: ${listStr}`);
+    }
+  }
+  if (!hasAlerts) {
+    console.log('\n✅ 全景巡检健康：无僵尸树、无超期、无越界且无热点重叠。');
+  } else {
+    console.log(`\n${ok ? '⚠️ 发现告警（提示模式 Exit 0；加 --strict 可阻断 Exit 1）' : `❌ 巡检阻断 (${triggeredFailures.join(', ')})`}`);
+  }
+  console.log('');
+  process.exit(ok ? 0 : 1);
+}
+
+function resolveTargetWorktreePath(repoRoot, idOrPath, explicitPath) {
+  if (explicitPath) return path.resolve(explicitPath);
+  if (!idOrPath) return process.cwd();
+  const entries = parsePorcelainWorktrees(repoRoot);
+  const byId = entries.find((e) => e.ticketId === idOrPath || e.shortBranch === idOrPath);
+  if (byId) return byId.path;
+  const candidate = path.join(repoRoot, '.worktrees', sanitizeId(idOrPath));
+  return candidate;
+}
+
+function handleScopeCommand(subArgs) {
+  const action = subArgs[0] || 'show';
+  const opts = parseCliFlags(subArgs.slice(1));
+  const { repoRoot, commonDir } = getGitContext();
+  const targetPath = resolveTargetWorktreePath(repoRoot, opts.positionals[0], opts.path);
+
+  if (action === 'set') {
+    const entries = parsePorcelainWorktrees(repoRoot);
+    const matched = entries.find((e) => normalizePathKey(e.path) === normalizePathKey(targetPath));
+    const saved = writeScopeForWorktree(commonDir, targetPath, {
+      ticketId: matched?.ticketId || sanitizeId(opts.positionals[0]) || path.basename(targetPath),
+      branch: matched?.shortBranch || '',
+      owner: opts.owner || '',
+      include: opts.include || [],
+      exclude: opts.exclude || [],
+      ttlHours: opts.ttlHours,
+    });
+    if (opts.json) {
+      console.log(JSON.stringify({ ok: true, action: 'set', scope: saved }, null, 2));
+    } else {
+      console.log(`✅ 已绑定 Worktree Scope: ${saved.path}`);
+      console.log(`   include: [${saved.include.join(', ')}] | exclude: [${saved.exclude.join(', ')}]`);
+    }
+    return;
+  }
+
+  if (action === 'clear' || action === 'rm') {
+    const removed = removeScopeForWorktree(commonDir, targetPath);
+    if (opts.json) {
+      console.log(JSON.stringify({ ok: true, action: 'clear', path: targetPath, removed }, null, 2));
+    } else {
+      console.log(removed ? `🧹 已清除 Scope 声明: ${targetPath}` : `ℹ️ 未找到 Scope 声明: ${targetPath}`);
+    }
+    return;
+  }
+
+  const scope = readScopeForWorktree(commonDir, targetPath);
+  if (opts.json) {
+    console.log(JSON.stringify({ ok: true, action: 'show', path: targetPath, scope }, null, 2));
+  } else if (!scope) {
+    console.log(`ℹ️ 暂无 Scope 声明: ${targetPath}`);
+  } else {
+    console.log(`📌 Worktree Scope (${scope.path}):`);
+    console.log(`   owner=${scope.owner || '-'} | include=[${(scope.include || []).join(', ')}] | exclude=[${(scope.exclude || []).join(', ')}] | ttl=${scope.ttlHours ?? 'default'}`);
+  }
 }
 
 function status(ticketId) {
   const cleanId = sanitizeId(ticketId);
-  const repoRoot = getRepoRoot();
+  const { repoRoot } = getGitContext();
   const targetPath = path.join(repoRoot, '.worktrees', cleanId);
 
   if (!fs.existsSync(targetPath)) {
@@ -280,7 +905,7 @@ function status(ticketId) {
   }
 
   console.log(`\n🔍 工单 [${cleanId}] 隔离区改动状态 (${targetPath}):`);
-  const statusOut = runCmd(`git -C "${targetPath}" status --short`);
+  const statusOut = runGit(['-C', targetPath, 'status', '--short'], { ignoreError: true });
   if (!statusOut) {
     console.log('  (工作目录干净，无未提交改动)\n');
   } else {
@@ -289,7 +914,7 @@ function status(ticketId) {
 }
 
 function cleanAll(options = {}) {
-  const repoRoot = getRepoRoot();
+  const { repoRoot } = getGitContext();
   const worktreeBase = path.join(repoRoot, '.worktrees');
   if (!fs.existsSync(worktreeBase)) {
     console.log('ℹ️ 无隔离目录需要清理。');
@@ -309,15 +934,22 @@ function showHelp() {
 Baton Worktree CLI — Agent 物理隔离调度引擎 (units/worktree v${WORKTREE_VERSION})
 
 用法:
-  baton-worktree allocate <ticket-id> [--base <branch>] [--json]
+  baton-worktree allocate <ticket-id> [--base <branch>] [--scope <globs>] [--exclude <globs>] [--ttl-hours <n>] [--owner <lane>] [--json]
       为指定工单分配独立的物理工作区 (.worktrees/<ticket-id>)，
-      自动维护 .gitignore 并挂载依赖缓存软链。
+      自动维护 .gitignore、挂载依赖缓存软链并可选绑定 Scope 约束。
 
   baton-worktree prune <ticket-id> [--force] [--json]
-      安全回收指定工单的隔离工作区与关联分支。
+      安全回收指定工单的隔离工作区、关联分支及 Scope 元数据。
 
-  baton-worktree list [--json]
-      列出当前仓库所有由 Agent 隔离的工作区。
+  baton-worktree list [--all] [--base <ref>] [--ttl-hours <n>] [--json]
+      列出当前仓库活跃隔离工作区（--all 包含 .codex/worktrees、兄弟目录等外部 worktree）。
+
+  baton-worktree audit [--base <ref>] [--ttl-hours <n>] [--strict] [--fail-on <types>] [--json]
+      全景巡检全部 worktree（含外部目录）：ahead/behind、僵尸树、dirty 数、TTL 超期、
+      Scope 越界修改与跨 worktree 热点文件重叠预警。
+
+  baton-worktree scope <set|show|clear> [<ticket-id>] [--path <dir>] [--include <globs>] [--exclude <globs>] [--ttl-hours <n>] [--owner <lane>] [--json]
+      管理指定 worktree 的允许修改文件范围声明（存放在 .git 公共目录，零工作区污染）。
 
   baton-worktree status <ticket-id>
       检视指定隔离区内的代码变更状态。
@@ -330,11 +962,49 @@ Baton Worktree CLI — Agent 物理隔离调度引擎 (units/worktree v${WORKTRE
 `);
 }
 
-// CLI 解析分发
-const isJson = args.includes('--json');
-const isForce = args.includes('--force');
-const baseIndex = args.indexOf('--base');
-const baseBranch = baseIndex !== -1 ? args[baseIndex + 1] : undefined;
+function parseCliFlags(argv) {
+  const opts = {
+    json: false,
+    force: false,
+    all: false,
+    strict: false,
+    base: undefined,
+    ttlHours: undefined,
+    include: [],
+    exclude: [],
+    owner: undefined,
+    path: undefined,
+    failOn: undefined,
+    positionals: [],
+  };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--json') opts.json = true;
+    else if (a === '--force' || a === '-f') opts.force = true;
+    else if (a === '--all' || a === '-a') opts.all = true;
+    else if (a === '--strict') opts.strict = true;
+    else if (a === '--base' && i + 1 < argv.length) opts.base = argv[++i];
+    else if (a === '--ttl-hours' && i + 1 < argv.length) {
+      const n = Number(argv[++i]);
+      if (Number.isFinite(n) && n >= 0) opts.ttlHours = n;
+    }
+    else if ((a === '--scope' || a === '--include') && i + 1 < argv.length) {
+      opts.include.push(...parsePatterns(argv[++i]));
+    }
+    else if (a === '--exclude' && i + 1 < argv.length) {
+      opts.exclude.push(...parsePatterns(argv[++i]));
+    }
+    else if (a === '--owner' && i + 1 < argv.length) opts.owner = argv[++i];
+    else if (a === '--path' && i + 1 < argv.length) opts.path = argv[++i];
+    else if (a === '--fail-on' && i + 1 < argv.length) opts.failOn = argv[++i];
+    else if (!a.startsWith('-')) opts.positionals.push(a);
+  }
+  return opts;
+}
+
+const args = process.argv.slice(2);
+const command = args[0] || 'help';
+const parsedOpts = parseCliFlags(args.slice(1));
 
 switch (command) {
   case '--version':
@@ -345,21 +1015,27 @@ switch (command) {
     break;
   case 'allocate':
   case 'alloc':
-    allocate(args[1], { base: baseBranch, json: isJson });
+    allocate(parsedOpts.positionals[0], parsedOpts);
     break;
   case 'prune':
   case 'rm':
-    prune(args[1], { force: isForce, json: isJson });
+    prune(parsedOpts.positionals[0], parsedOpts);
     break;
   case 'list':
   case 'ls':
-    list({ json: isJson });
+    list(parsedOpts);
+    break;
+  case 'audit':
+    runAudit(parsedOpts);
+    break;
+  case 'scope':
+    handleScopeCommand(args.slice(1));
     break;
   case 'status':
-    status(args[1]);
+    status(parsedOpts.positionals[0]);
     break;
   case 'clean-all':
-    cleanAll({ force: isForce });
+    cleanAll(parsedOpts);
     break;
   case 'help':
   case '--help':

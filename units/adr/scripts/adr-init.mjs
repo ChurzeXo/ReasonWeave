@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readToolkitVersion } from '../../../bin/version.mjs';
 import { matchAdrs } from './adr-match.mjs';
+import { reserveAdr, checkAdrCollisions, manageReservations } from './adr-registry.mjs';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_ADR_HOME = path.resolve(SCRIPT_DIR, '..');
@@ -18,6 +19,12 @@ adr-init — 为新项目初始化 ADR 仓库 (units/adr v${ADR_VERSION})
   lab adr <target-dir> [tier:light|standard|frozen] [project-name]
   lab adr match [paths...] [--dir <repo>] [--limit <n>] [--include-accepted] [--json]
                                   按改动文件召回最相关的 Frozen ADR 及不变量 H-1..H-n 摘要
+  lab adr reserve "<title>" [--scope <unit>] [--tier <tier>] [--ttl-hours <n>] [--create] [--dir <repo>] [--json]
+                                  跨 worktree/分支原子占号下一个 ADR-NNNN（可选生成 Proposed 草案）
+  lab adr check [--staged] [--include-remotes] [--dir <repo>] [--json]
+                                  跨 worktree/未合入分支/INDEX.md 撞号与完整性预检
+  lab adr reservations [--release <id>] [--prune] [--dir <repo>] [--json]
+                                  查看、释放或清理并发 ADR 占号记录
 
 参数:
   target-dir    目标仓库目录（默认为当前目录 .）
@@ -41,6 +48,100 @@ function main() {
 
   if (first === '--help' || first === '-h' || first === 'help') {
     showHelp();
+    process.exit(0);
+  }
+
+  if (first === 'reserve') {
+    const isJson = args.includes('--json');
+    const create = args.includes('--create');
+    const includeRemotes = args.includes('--include-remotes');
+    const getVal = (flag) => {
+      const idx = args.indexOf(flag);
+      return idx !== -1 && idx + 1 < args.length ? args[idx + 1] : undefined;
+    };
+    const dirArg = getVal('--dir') || process.cwd();
+    const scope = getVal('--scope') || 'global';
+    const tier = getVal('--tier') || 'standard';
+    const ttlRaw = getVal('--ttl-hours');
+    const ttlHours = ttlRaw !== undefined ? Number(ttlRaw) : 24;
+    const valFlags = new Set(['--dir', '--scope', '--tier', '--ttl-hours']);
+    const titleParts = [];
+    for (let i = 1; i < args.length; i++) {
+      if (valFlags.has(args[i])) { i++; continue; }
+      if (args[i].startsWith('-')) continue;
+      titleParts.push(args[i]);
+    }
+    const title = titleParts.join(' ').trim();
+    const adrHome = process.env.ADR_HOME ? path.resolve(process.env.ADR_HOME) : DEFAULT_ADR_HOME;
+    const res = reserveAdr({
+      cwd: dirArg,
+      title,
+      scope,
+      tier,
+      ttlHours,
+      create,
+      includeRemotes,
+      adrHome,
+    });
+    if (isJson) {
+      console.log(JSON.stringify({ version: ADR_VERSION, engine: 'adr-reserve', fallback: false, ...res }, null, 2));
+      process.exit(res.ok ? 0 : 1);
+    }
+    if (!res.ok) {
+      console.error(`❌ ${res.message}`);
+      process.exit(1);
+    }
+    console.log(`\n🔖 已原子占号 ADR-${res.id} (扫描跨分支/工作树来源 ${res.scannedSources} 条):`);
+    console.log(`   建议文件: ${res.suggestedPath}`);
+    if (res.createdPath) {
+      console.log(`   已生成草案: ${res.createdPath}`);
+    }
+    console.log(`   INDEX 行: ${res.indexRow}`);
+    console.log(`   有效期至: ${res.reservation.expiresAt}\n`);
+    process.exit(0);
+  }
+
+  if (first === 'check') {
+    const isJson = args.includes('--json');
+    const staged = args.includes('--staged');
+    const includeRemotes = args.includes('--include-remotes');
+    const idx = args.indexOf('--dir');
+    const dirArg = idx !== -1 && idx + 1 < args.length ? args[idx + 1] : process.cwd();
+    const res = checkAdrCollisions({ cwd: dirArg, staged, includeRemotes });
+    if (isJson) {
+      console.log(JSON.stringify({ version: ADR_VERSION, engine: 'adr-check', fallback: false, ...res }, null, 2));
+      process.exit(res.ok ? 0 : 1);
+    }
+    if (res.ok) {
+      console.log(`✅ ADR 编号与索引预检通过 (检查 ${res.checkedIds ?? 0} 个编号, 分支=${res.branch || 'N/A'})`);
+      process.exit(0);
+    }
+    console.error(`❌ 检测到 ${res.collisions.length} 处 ADR 撞号或索引异常:`);
+    for (const c of res.collisions) {
+      console.error(`  - [${c.type}] ${c.message}`);
+    }
+    process.exit(1);
+  }
+
+  if (first === 'reservations') {
+    const isJson = args.includes('--json');
+    const prune = args.includes('--prune');
+    const getVal = (flag) => {
+      const idx = args.indexOf(flag);
+      return idx !== -1 && idx + 1 < args.length ? args[idx + 1] : undefined;
+    };
+    const dirArg = getVal('--dir') || process.cwd();
+    const releaseId = getVal('--release') || null;
+    const res = manageReservations({ cwd: dirArg, releaseId, prune });
+    if (isJson) {
+      console.log(JSON.stringify({ version: ADR_VERSION, engine: 'adr-reservations', fallback: false, ...res }, null, 2));
+      process.exit(0);
+    }
+    console.log(`\n📋 ADR 占号账本 (活跃 ${res.reservations.length} 条${res.removed ? `, 本次清理 ${res.removed} 条` : ''}):`);
+    for (const r of res.reservations) {
+      console.log(`  • ADR-${r.id} | ${r.title} | ${r.branch} (${r.worktree}) | 过期: ${r.expiresAt}`);
+    }
+    console.log('');
     process.exit(0);
   }
 

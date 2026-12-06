@@ -36,13 +36,14 @@ Done 定义错位、结论未验就上报、不变量无单一事实源、发现
 | **A3 backlog 格式** | 每条 backlog 有既定标题与类型标记（如 `## B-` + `类型`）| 是 |
 | **A4 工作树** | `git status --porcelain` 逐行列出（供人工分类路由）| 否（信息项）|
 | **A5 事实源对账** | 派生副本与单一事实源严格一致（`RECONCILE_PAIRS`）、或自定义对账命令退出码为 0（`RECONCILE_CMD`，如种子/DB对账）| 是（配置时）|
+| **A6 运行态污染守卫** | 受保护 `tracked` 运行态/证据文件清单（`PROTECTED_TRACKED_PATHS`）无未暂存增量修改或目录泄漏（`PROTECTED_TRACKED_MODE=unstaged\|any`）| 是（配置时）|
 
 每个新仓按自己的不变量加断言；只有**机械可判定 + 静默违反代价高**两条同时满足的才进脚本，语义判断留给回报形状与人工。
 
 ## 3. 安装（per-repo）
 
 1. 复制 `templates/preflight.sh` → 项目 `scripts/preflight.sh`（或根）。
-2. 改顶部默认值，或新建 `preflight.conf` 覆盖（可参考 `templates/preflight.conf.example`，支持 `RUNTIME_PATHS`、`DOC_BUDGETS`、`RECONCILE_PAIRS`、`RECONCILE_CMD` 等）；临时调试也可用 env 覆盖（层级：**env > conf > 内置默认**，env 与 conf 冲突时探针会留痕，不再静默吞掉）。
+2. 改顶部默认值，或新建 `preflight.conf` 覆盖（可参考 `templates/preflight.conf.example`，支持 `RUNTIME_PATHS`、`DOC_BUDGETS`、`RECONCILE_PAIRS`、`RECONCILE_CMD`、`PROTECTED_TRACKED_PATHS` 等）；临时调试也可用 env 覆盖（层级：**env > conf > 内置默认**，env 与 conf 冲突时探针会留痕，不再静默吞掉）。
 3. 装门禁（`mkdir -p .githooks/pre-commit.d`）：复制 `templates/pre-commit` → `.githooks/pre-commit`（分发器，**唯一形态**）；复制 `templates/pre-commit.d/20-preflight` → `.githooks/pre-commit.d/20-preflight`。已有 review-gate 等钩子时，把它们的子检查放进同一 `pre-commit.d/`（数字前缀定序，如 `10-review-gate`）——**不要**把逻辑焊成一份脚本。
 4. `git config core.hooksPath .githooks`（per-repo local，不污染全局；新克隆需重跑）。
 5. 复制 `templates/wrap-up.md` → 项目 `docs/templates/wrap-up.md`，收尾报告照此三节填；复制 `templates/check.sh` → 项目 `scripts/check-wrapup.sh`（收尾自检形状），可挂到宿主 Stop hook（见 §5）。
