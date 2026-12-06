@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readToolkitVersion } from '../../bin/version.mjs';
+import { hasHelpFlag, hasVersionFlag, parseCliArgs } from '../../bin/cli-args.mjs';
 
 const UNIT_ROOT = path.dirname(fileURLToPath(import.meta.url));
 const BACKLOG_VERSION = readToolkitVersion(UNIT_ROOT);
@@ -34,14 +35,6 @@ add 选项:
   -v, --version                  显示版本号
   -h, --help                     显示帮助信息
 `);
-}
-
-function getFlagValue(argv, flag) {
-  const idx = argv.indexOf(flag);
-  if (idx !== -1 && idx + 1 < argv.length) {
-    return argv[idx + 1];
-  }
-  return undefined;
 }
 
 function slugify(title) {
@@ -170,22 +163,33 @@ function main() {
   const args = process.argv.slice(2);
   const cmd = args[0] || 'help';
 
-  if (cmd === '--version' || cmd === '-v' || cmd === 'version') {
+  if (cmd === '--version' || cmd === '-v' || cmd === 'version' || hasVersionFlag(args)) {
     console.log(`lab-backlog CLI · v${BACKLOG_VERSION} (units/backlog)`);
     process.exit(0);
   }
-  if (cmd === '--help' || cmd === '-h' || cmd === 'help') {
+  if (cmd === '--help' || cmd === '-h' || cmd === 'help' || hasHelpFlag(args)) {
     showHelp();
     process.exit(0);
   }
 
-  const isJson = args.includes('--json');
-  const dirArg = getFlagValue(args, '--dir');
+  const subArgs = args.slice(1);
+  const parsed = parseCliArgs(subArgs, {
+    booleanFlags: ['--json', '--all'],
+    valueFlags: ['--dir', '--type', '--priority', '--owner', '--dep-on', '--body'],
+    allowNegativeValueFlags: ['--body'],
+  });
+  if (!parsed.ok) {
+    console.error(`❌ ${parsed.message}`);
+    process.exit(2);
+  }
+
+  const isJson = parsed.flags.has('--json');
+  const dirArg = parsed.values['--dir'];
   const repoDir = path.resolve(dirArg || process.cwd());
 
   if (cmd === 'list') {
     const { exists, entries } = readEntries(repoDir);
-    const showAll = args.includes('--all');
+    const showAll = parsed.flags.has('--all');
     const closed = entries.filter(e => isClosedStatus(e.status));
     const active = entries.filter(e => !isClosedStatus(e.status));
     const shown = showAll ? entries : active;
@@ -270,8 +274,8 @@ function main() {
   }
 
   if (cmd === 'close') {
-    const targetId = args[1];
-    if (!targetId || targetId.startsWith('--')) {
+    const targetId = parsed.positionals[0];
+    if (!targetId) {
       console.error('❌ 用法: lab backlog close <id> [--dir <repo>] [--json]');
       process.exit(1);
     }
@@ -332,8 +336,8 @@ function main() {
   }
 
   if (cmd === 'show') {
-    const targetId = args[1];
-    if (!targetId || targetId.startsWith('--')) {
+    const targetId = parsed.positionals[0];
+    if (!targetId) {
       console.error('❌ 用法: lab backlog show <id> [--dir <repo>]');
       process.exit(1);
     }
@@ -349,16 +353,16 @@ function main() {
   }
 
   if (cmd === 'add') {
-    const title = args[1];
-    if (!title || title.startsWith('--')) {
+    const title = parsed.positionals[0];
+    if (!title) {
       console.error('❌ 用法: lab backlog add "<title>" [--type keep|decide|future] [--priority low|medium|high]');
       process.exit(1);
     }
-    const type = getFlagValue(args, '--type') || 'future';
-    const priority = getFlagValue(args, '--priority') || 'medium';
-    const owner = getFlagValue(args, '--owner') || '待拍板';
-    const depOn = getFlagValue(args, '--dep-on') || 'none';
-    const bodyRaw = getFlagValue(args, '--body') || '待补充具体动作与重开条件';
+    const type = parsed.values['--type'] || 'future';
+    const priority = parsed.values['--priority'] || 'medium';
+    const owner = parsed.values['--owner'] || '待拍板';
+    const depOn = parsed.values['--dep-on'] || 'none';
+    const bodyRaw = parsed.values['--body'] || '待补充具体动作与重开条件';
 
     if (!VALID_TYPES.has(type)) {
       console.error(`❌ 无效 type: ${type}（须为 keep | decide | future）`);

@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -192,6 +192,45 @@ describe('units/backlog: backlog-cli.mjs cross-platform CLI', () => {
       assert.equal(status.closed_count, 2);
       assert.equal(status.total_count, 3);
       assert.ok(fs.existsSync(path.join(tmpDir, 'docs', 'backlogs', '2-will-close.md')));
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('Fail-Closed 守卫：subcommand --help 零副作用退出 0，缺值或未知参数退出 2', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'backlog-guard-test-'));
+    try {
+      for (const args of [['add', '--help'], ['close', '-h'], ['show', '-h']]) {
+        const out = execFileSync(process.execPath, [BACKLOG_CLI, ...args], {
+          cwd: tmpDir,
+          encoding: 'utf8',
+        });
+        assert.match(out, /lab backlog add/);
+      }
+      assert.equal(fs.existsSync(path.join(tmpDir, 'docs')), false);
+
+      const missingDirVal = spawnSync(process.execPath, [BACKLOG_CLI, 'add', 'Should Fail', '--dir', '--json'], {
+        cwd: tmpDir,
+        encoding: 'utf8',
+      });
+      assert.equal(missingDirVal.status, 2);
+      assert.equal(fs.existsSync(path.join(tmpDir, '--json')), false);
+
+      const unknownFlag = spawnSync(process.execPath, [BACKLOG_CLI, 'add', 'Should Fail', '--dry-run', '--dir', tmpDir], {
+        cwd: tmpDir,
+        encoding: 'utf8',
+      });
+      assert.equal(unknownFlag.status, 2);
+      assert.equal(fs.existsSync(path.join(tmpDir, 'docs')), false);
+
+      // Flag before positional works cleanly (--body starting with '- ' allowed)
+      const okFlagFirst = JSON.parse(execFileSync(
+        process.execPath,
+        [BACKLOG_CLI, 'add', '--dir', tmpDir, '--body', '- bullet item', 'Flag First Title', '--json'],
+        { encoding: 'utf8' }
+      ));
+      assert.equal(okFlagFirst.created, true);
+      assert.equal(okFlagFirst.id, 1);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

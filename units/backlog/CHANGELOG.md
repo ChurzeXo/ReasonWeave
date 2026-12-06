@@ -1,5 +1,9 @@
 # Backlog System Changelog
 
+## [Unreleased]
+
+- **CLI 参数 Fail-Closed 加固 (`backlog-cli.mjs`)**：全子命令优先响应 `--help` / `-h` 与 `--version` / `-v`；接入 `bin/cli-args.mjs` 拦截值参数吞并 `--flag`（如 `--dir --json`）与未知选项，并支持参数置于位置参数之前。
+
 ## [2.5.0] - 2026-12-05
 
 - **关闭契约收敛（ADR-0022 P0）**：统一为「保留文件 + terminal `status`」，`cancelled` 等终态纳入统一判定；`list` / `status` 默认只统计活跃条目，`list --all` 查看归档，JSON 新增 `active_count` / `closed_count` / `total_count`；README §3/§6、AGENTS、模板与接入提示词同步，纯输出变更，调用方需按发布说明迁移。
