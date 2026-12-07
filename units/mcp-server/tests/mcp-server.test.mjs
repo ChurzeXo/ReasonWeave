@@ -1487,6 +1487,7 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
   it('ADR-0022 P1: backlog_ready 与 session_brief 只读投影给出 GO/BLOCKED', async () => {
     const sandbox = createSandbox();
     const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rw-brief-empty-'));
+    let worktreePath = '';
     try {
       fs.writeFileSync(
         path.join(sandbox.bDir, '02-ready.md'),
@@ -1498,9 +1499,12 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
         ['---', 'id: 3', 'title: Blocked item', 'type: future', 'priority: medium', 'status: open',
           'owner: 待拍板', 'dep_on: 2', 'created: 2026-12-05', 'updated: 2026-12-05', '---', '', '- Blocked'].join('\n')
       );
+      execFileSync('git', ['-C', sandbox.dir, 'checkout', '-b', 'main'], { stdio: 'ignore' });
       execFileSync('git', ['-C', sandbox.dir, 'add', '-A'], { stdio: 'ignore' });
       execFileSync('git', ['-C', sandbox.dir, '-c', 'user.email=test@example.com', '-c', 'user.name=Test', 'commit', '-m', 'init'], { stdio: 'ignore' });
       const head = execFileSync('git', ['-C', sandbox.dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+      worktreePath = path.join(os.tmpdir(), `reasonweave feature worktree ${process.pid}-${Date.now()}`);
+      execFileSync('git', ['-C', sandbox.dir, 'worktree', 'add', '-b', 'feat/session-resume', worktreePath], { stdio: 'ignore' });
       fs.writeFileSync(
         path.join(sandbox.dir, '.handoffs', 'handoffs', '01-continuation.md'),
         ['---', 'handoff_id: cont-1', 'type: continuation', 'status: draft', 'to_lane: impl',
@@ -1542,7 +1546,7 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
       assert.equal(brief.partial, false);
       assert.equal(brief.sources.backlog.ready_count, 2);
       assert.equal(brief.sources.handoffs.count, 2);
-      assert.equal(brief.schema, 'reasonweave_session_brief/v4');
+      assert.equal(brief.schema, 'reasonweave_session_brief/v5');
       assert.equal(brief.compact, true);
       assert.equal(brief.sources.handoffs.tickets[0].breakpoint_summary,
         '已完成 A 并跑通门禁 / 下一步做 B / 注意 X 依赖 Y');
@@ -1564,6 +1568,12 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
       assert.equal(brief.sources.git.anchor_commit, head);
       assert.equal(brief.sources.git.increment_complete, true);
       assert.equal(brief.sources.git.head, head);
+      assert.deepEqual(brief.sources.git.worktrees.find((item) => item.branch === 'feat/session-resume'), {
+        path: fs.realpathSync(worktreePath),
+        branch: 'feat/session-resume',
+        head,
+      });
+      assert.ok(brief.sources.git.worktrees.some((item) => item.branch === 'main'));
 
       const blockedResp = await server.handleMessage({
         jsonrpc: '2.0', id: 403, method: 'tools/call',
@@ -1574,6 +1584,7 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
       assert.equal(blocked.partial, true);
       assert.ok(blocked.warnings.length >= 2);
     } finally {
+      if (worktreePath) fs.rmSync(worktreePath, { recursive: true, force: true });
       fs.rmSync(emptyDir, { recursive: true, force: true });
       sandbox.cleanup();
     }
@@ -1595,7 +1606,7 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
         [boardCli, '--cwd', REPO_ROOT_FOR_TEST, '--lane', 'impl', '--limit', '2', '--json'],
         { encoding: 'utf8' });
       const ok = JSON.parse(repoProjection.stdout);
-      assert.equal(ok.schema, 'reasonweave_session_brief/v4');
+      assert.equal(ok.schema, 'reasonweave_session_brief/v5');
       assert.ok(['GO', 'BLOCKED'].includes(ok.verdict));
       assert.equal(repoProjection.status, ok.verdict === 'GO' ? 0 : 1);
 
@@ -1649,7 +1660,7 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
     }
   });
 
-  it('Test 22: reasonweave_session_brief/v4 多分支 continuation anchor 隔离、防跨分支误 BLOCKED 与 locked_constraints 提取', async () => {
+  it('Test 22: reasonweave_session_brief/v5 多分支 continuation anchor 隔离、防跨分支误 BLOCKED 与 locked_constraints 提取', async () => {
     const sandbox = createSandbox();
     try {
       fs.mkdirSync(sandbox.bDir, { recursive: true });
@@ -1726,7 +1737,7 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
     }
   });
 
-  it('Test 23: reasonweave_session_brief/v4 默认精简模式（backlog_limit / stale_count）与 full=true 全量模式', async () => {
+  it('Test 23: reasonweave_session_brief/v5 默认精简模式（backlog_limit / stale_count）与 full=true 全量模式', async () => {
     const sandbox = createSandbox();
     try {
       fs.rmSync(sandbox.bDir, { recursive: true, force: true });

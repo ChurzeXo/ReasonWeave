@@ -358,10 +358,31 @@ function collectGit(cwd, tickets, limit, warnings) {
   const branchRes = run('git', ['-C', cwd, 'rev-parse', '--abbrev-ref', 'HEAD']);
   const headRes = run('git', ['-C', cwd, 'rev-parse', 'HEAD']);
   const dirtyRes = run('git', ['-C', cwd, 'status', '--porcelain']);
-  if (!branchRes.ok || !headRes.ok || !dirtyRes.ok) {
-    warnings.push(`git 源不可用: ${(branchRes.error || headRes.error || dirtyRes.error || '')}`);
-    return { ok: false, status: 'BLOCKED', branch: '', head: '', dirty: null, commits: [] };
+  const worktreesRes = run('git', ['-C', cwd, 'worktree', 'list', '--porcelain']);
+  if (!branchRes.ok || !headRes.ok || !dirtyRes.ok || !worktreesRes.ok) {
+    warnings.push(`git 源不可用: ${(branchRes.error || headRes.error || dirtyRes.error || worktreesRes.error || '')}`);
+    return { ok: false, status: 'BLOCKED', branch: '', head: '', dirty: null, commits: [], worktrees: [] };
   }
+
+  const worktrees = [];
+  let worktree = null;
+  for (const line of worktreesRes.stdout.split(/\r?\n/)) {
+    if (!line.trim()) {
+      if (worktree) worktrees.push(worktree);
+      worktree = null;
+      continue;
+    }
+    if (line.startsWith('worktree ')) {
+      if (worktree) worktrees.push(worktree);
+      worktree = { path: line.slice('worktree '.length), branch: null, head: null };
+    } else if (worktree && line.startsWith('HEAD ')) {
+      worktree.head = line.slice('HEAD '.length).trim();
+    } else if (worktree && line.startsWith('branch ')) {
+      const ref = line.slice('branch '.length).trim();
+      worktree.branch = ref.startsWith('refs/heads/') ? ref.slice('refs/heads/'.length) : ref;
+    }
+  }
+  if (worktree) worktrees.push(worktree);
 
   const currentBranch = branchRes.stdout.trim();
   const { anchor, anchorTicketId, warnedNoAnchor } = selectContinuationAnchor(tickets, currentBranch, warnings);
@@ -372,7 +393,7 @@ function collectGit(cwd, tickets, limit, warnings) {
     if (!reachable.ok) {
       warnings.push(`anchor commit 不可达或不在当前历史: ${anchor}`);
       return {
-        ok: false, status: 'BLOCKED', branch: currentBranch, head: headRes.stdout.trim(),
+        ok: false, status: 'BLOCKED', branch: currentBranch, head: headRes.stdout.trim(), worktrees,
         anchor_commit: anchor, anchor_ticket_id: anchorTicketId, anchor_valid: false,
         increment_complete: false, dirty: null, commits: [],
       };
@@ -387,7 +408,7 @@ function collectGit(cwd, tickets, limit, warnings) {
   }
   if (!logRes.ok) {
     warnings.push(`git log 读取失败: ${logRes.error}`);
-    return { ok: false, status: 'BLOCKED', branch: currentBranch, head: headRes.stdout.trim(), commits: [] };
+    return { ok: false, status: 'BLOCKED', branch: currentBranch, head: headRes.stdout.trim(), commits: [], worktrees };
   }
 
   const commits = logRes.stdout.split('\n').filter(Boolean).map((line) => {
@@ -407,6 +428,7 @@ function collectGit(cwd, tickets, limit, warnings) {
     dirty: changedFiles.length > 0,
     changed_file_count: changedFiles.length,
     commits,
+    worktrees,
   };
 }
 
@@ -443,7 +465,7 @@ export function buildSessionBrief({
   const git = collectGit(cwd, _allScoped, safeLimit, warnings);
   const partial = !backlog.ok || !handoffs.ok || !git.ok;
   return {
-    schema: 'reasonweave_session_brief/v4',
+    schema: 'reasonweave_session_brief/v5',
     cwd,
     lane,
     session_id: sessionId,
