@@ -2,7 +2,7 @@
 
 All notable changes to this unit will be documented in this file.
 
-## [Unreleased] - 2026-12-07
+## [2.8.0] - 2026-12-07
 
 ### Changed (ADR-0022 跨窗口闭环改造)
 - `reasonweave_session_brief` schema `v3` → `v4`（`src/core/session-projection.mjs`、`session-brief-bridge.mjs` 与 `lab board` 同源升级）：

@@ -1,6 +1,6 @@
 # units/skills 变更日志 (CHANGELOG)
 
-## [Unreleased] - 2026-12-07
+## [2.8.0] - 2026-12-07
 
 ### Added
 - 新增对称关窗技能 `rw-close`（`catalog/rw-close/SKILL.md`）：与 `rw-start` 成对落地固定三步收尾协议（核验干净工作树与 Exit 0 验证证据 → 持久化当前分支绑定 `continuation` 的 `branch`/`anchor_commit`/`## 断点摘要`/`## 已锁定约束`/`baton progress` → 输出极简 `/rw-start` 接力提示词并明确声明关窗）。
