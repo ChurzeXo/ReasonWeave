@@ -1,0 +1,18 @@
+{
+  "description": "ReasonWeave worktree Scope pre-write guard for Codex.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "apply_patch|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$(lab path worktree)/hooks/scope-hook.mjs\" --host codex --require-scope --protect-main --allow-main \"docs/**,*.md\"",
+            "statusMessage": "Checking worktree Scope",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

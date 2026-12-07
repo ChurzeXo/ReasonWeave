@@ -1,0 +1,191 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+const WORKTREE_BIN = path.join(ROOT, 'units/worktree/worktree.mjs');
+const HOOK_BIN = path.join(ROOT, 'units/worktree/hooks/scope-hook.mjs');
+const CODEX_HOOK_BIN = path.join(ROOT, '.codex/hooks/check-worktree-scope.mjs');
+const SCOPE_ARGS = ['--require-scope', '--protect-main', '--allow-main', 'docs/**,*.md'];
+
+function initRepo() {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'rw-scope-hook-'));
+  execFileSync('git', ['init', '-b', 'main'], { cwd: repo, stdio: 'pipe' });
+  execFileSync('git', ['config', 'user.name', 'Test'], { cwd: repo, stdio: 'pipe' });
+  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repo, stdio: 'pipe' });
+  fs.writeFileSync(path.join(repo, 'README.md'), '# Fixture\n');
+  execFileSync('git', ['add', 'README.md'], { cwd: repo, stdio: 'pipe' });
+  execFileSync('git', ['commit', '-m', 'fixture'], { cwd: repo, stdio: 'pipe' });
+  const allocate = spawnSync(process.execPath, [WORKTREE_BIN, 'allocate', 'HOOK-FIXTURE', '--scope', 'src/**'], {
+    cwd: repo,
+    encoding: 'utf8',
+  });
+  assert.equal(allocate.status, 0, allocate.stderr);
+  return { repo, worktree: path.join(repo, '.worktrees', 'HOOK-FIXTURE') };
+}
+
+function payloadFor(host, cwd, file) {
+  if (host === 'codex') {
+    return {
+      hook_event_name: 'PreToolUse',
+      tool_name: 'apply_patch',
+      tool_input: { command: `*** Begin Patch\n*** Update File: ${file}\n@@\n-old\n+new\n*** End Patch` },
+      cwd,
+    };
+  }
+  if (host === 'workbuddy') {
+    return {
+      hook_event_name: 'PreToolUse',
+      tool_name: 'Write',
+      tool_input: { file_path: file, content: 'new' },
+      cwd,
+    };
+  }
+  return {
+    hookEventName: 'PreToolUse',
+    toolCall: { name: 'write_file', args: { Path: file, Content: 'new' } },
+    cwd,
+    workspacePaths: [cwd],
+  };
+}
+
+function runHook(host, event) {
+  const script = host === 'codex' ? CODEX_HOOK_BIN : HOOK_BIN;
+  const hostArgs = host === 'codex' ? [] : ['--host', host];
+  return spawnSync(process.execPath, [script, ...hostArgs, ...SCOPE_ARGS], {
+    cwd: event.cwd,
+    input: JSON.stringify(event),
+    encoding: 'utf8',
+  });
+}
+
+function mcpPayloadFor(host, cwd, file, operation = 'write_file') {
+  if (host === 'codex') {
+    return {
+      hook_event_name: 'PreToolUse',
+      tool_name: `mcp__filesystem__${operation}`,
+      tool_input: { path: file, content: 'new' },
+      cwd,
+    };
+  }
+  if (host === 'workbuddy') {
+    return {
+      hook_event_name: 'PreToolUse',
+      tool_name: `mcp_filesystem_${operation}`,
+      tool_input: { path: file, content: 'new' },
+      cwd,
+    };
+  }
+  return {
+    hookEventName: 'PreToolUse',
+    toolCall: {
+      name: 'call_mcp_tool',
+      args: { ServerName: 'filesystem', ToolName: operation, Arguments: { path: file, content: 'new' } },
+    },
+    cwd,
+    workspacePaths: [cwd],
+  };
+}
+
+function isDenied(host, result) {
+  if (host === 'workbuddy') return result.status === 2;
+  assert.equal(result.status, 0, result.stderr);
+  const output = JSON.parse(result.stdout || '{}');
+  if (host === 'codex') return output.hookSpecificOutput?.permissionDecision === 'deny';
+  return output.decision === 'deny';
+}
+
+describe('worktree scope pre-write host adapters', () => {
+  it('ships valid host config templates that match their native file and MCP writer names', () => {
+    const templates = [
+      ['codex.hooks.json', /apply_patch/, /mcp__/],
+      ['workbuddy.settings.json', /Write|Edit/, /mcp/],
+      ['antigravity.hooks.json', /write_file|edit_file/, /call_mcp_tool|mcp_/],
+    ];
+    for (const [name, nativeMatcher, mcpMatcher] of templates) {
+      const config = JSON.parse(fs.readFileSync(path.join(ROOT, 'units/worktree/hooks/examples', name), 'utf8'));
+      const hookGroups = name === 'antigravity.hooks.json'
+        ? Object.values(config).flatMap((entry) => entry.PreToolUse)
+        : config.hooks.PreToolUse;
+      assert.ok(hookGroups.some((group) => nativeMatcher.test(group.matcher)), `${name} native matcher`);
+      assert.ok(hookGroups.some((group) => mcpMatcher.test(group.matcher)), `${name} MCP matcher`);
+    }
+  });
+
+  for (const host of ['codex', 'workbuddy', 'antigravity']) {
+    it(`${host} allows an in-scope native file write and blocks an out-of-scope write`, () => {
+      const { repo, worktree } = initRepo();
+      try {
+        const allowed = runHook(host, payloadFor(host, worktree, 'src/module.js'));
+        assert.equal(allowed.status, 0, allowed.stderr);
+        assert.equal(isDenied(host, allowed), false, allowed.stderr || allowed.stdout);
+
+        const blocked = runHook(host, payloadFor(host, worktree, 'private/secret.txt'));
+        assert.equal(isDenied(host, blocked), true, blocked.stderr || blocked.stdout);
+        if (host === 'codex') {
+          assert.match(JSON.parse(blocked.stdout).hookSpecificOutput.permissionDecisionReason, /outside_include/);
+        } else if (host === 'antigravity') {
+          assert.match(JSON.parse(blocked.stdout).reason, /outside_include/);
+        } else {
+          assert.match(blocked.stderr, /outside_include/);
+        }
+      } finally {
+        fs.rmSync(repo, { recursive: true, force: true });
+      }
+    });
+  }
+
+  it('uses each host’s native writer payload shape and fails closed when a writer has no target path', () => {
+    const { repo, worktree } = initRepo();
+    try {
+      const missingPathEvents = [
+        { host: 'codex', event: { ...payloadFor('codex', worktree, 'src/a.js'), tool_input: { command: '*** Begin Patch\n*** End Patch' } } },
+        { host: 'workbuddy', event: { ...payloadFor('workbuddy', worktree, 'src/a.js'), tool_input: { content: 'new' } } },
+        { host: 'antigravity', event: { ...payloadFor('antigravity', worktree, 'src/a.js'), toolCall: { name: 'write_file', args: { Content: 'new' } } } },
+      ];
+      for (const { host, event } of missingPathEvents) {
+        const result = runHook(host, event);
+        assert.equal(isDenied(host, result), true, `${host}: ${result.stderr || result.stdout}`);
+      }
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it('checks file-writing MCP tools when their tool name and arguments expose a target path', () => {
+    const { repo, worktree } = initRepo();
+    try {
+      for (const host of ['codex', 'workbuddy', 'antigravity']) {
+        for (const operation of ['write_file', 'create_file']) {
+          const allowed = runHook(host, mcpPayloadFor(host, worktree, 'src/from-mcp.js', operation));
+          assert.equal(allowed.status, 0, `${host}/${operation}: ${allowed.stderr}`);
+          assert.equal(isDenied(host, allowed), false, `${host}/${operation}: ${allowed.stderr || allowed.stdout}`);
+
+          const blocked = runHook(host, mcpPayloadFor(host, worktree, 'private/from-mcp.js', operation));
+          assert.equal(isDenied(host, blocked), true, `${host}/${operation}: ${blocked.stderr || blocked.stdout}`);
+        }
+      }
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it('protects main and only permits configured documentation paths', () => {
+    const { repo } = initRepo();
+    try {
+      const docs = runHook('antigravity', payloadFor('antigravity', repo, 'docs/guide.md'));
+      assert.equal(docs.status, 0, docs.stderr);
+      assert.equal(isDenied('antigravity', docs), false);
+
+      const source = runHook('antigravity', payloadFor('antigravity', repo, 'src/app.js'));
+      assert.equal(isDenied('antigravity', source), true);
+      assert.match(JSON.parse(source.stdout).reason, /protected_main/);
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+});

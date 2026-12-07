@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit|write_to_file|replace_in_file|mcp.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$(lab path worktree)/hooks/scope-hook.mjs\" --host workbuddy --require-scope --protect-main --allow-main \"docs/**,*.md\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
