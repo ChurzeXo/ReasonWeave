@@ -1,5 +1,11 @@
 # units/skills 变更日志 (CHANGELOG)
 
+## [Unreleased]
+
+### Changed
+- `rw-start` 可从只读投影的 worktree 列表自动定位唯一匹配的特性工作区；`rw-close` 与 `session-window-sop` 明确 tracked continuation 文件的 anchor 后单独提交顺序。
+- 对齐 `rw-start` 达标裁决文案与自动执行 `rw-close` 的规则。
+
 ## [2.8.1] - 2026-12-07
 
 ### ① 版本摘要与升级影响

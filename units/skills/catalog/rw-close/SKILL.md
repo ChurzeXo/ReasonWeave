@@ -26,14 +26,14 @@ Reuse the project's existing Baton `continuation` ticket (strictly bound to the 
    ```bash
    baton new <lane> continuation "<主目标标题>" --as <lane>
    ```
-2. Update the `continuation` ticket body (keep concise):
-   - **`## 断点摘要`** (≤ 3 non-empty lines): what was completed + fresh verification evidence + exact next step.
-   - **`## 已锁定约束`** (≤ 3 non-empty lines): human-approved scope boundaries / anti-pitfall rules so the next window sees them on screen 1 via `locked_constraints`.
-3. Stamp the branch and `HEAD` commit anchor into frontmatter (requires clean commit on current branch):
+2. Stamp the branch and the business-code `HEAD` anchor into frontmatter:
    ```bash
    baton anchor <continuation-id> --commit HEAD --repo <cwd>
    ```
    (`baton anchor` writes both `anchor_commit` and `branch` into frontmatter without mutating ticket lifecycle status.)
+3. Update the `continuation` ticket body (keep concise):
+   - **`## 断点摘要`** (≤ 3 non-empty lines): what was completed + fresh verification evidence + exact next step.
+   - **`## 已锁定约束`** (≤ 3 non-empty lines): human-approved scope boundaries / anti-pitfall rules so the next window sees them on screen 1 via `locked_constraints`.
 4. Append one structured progress entry (`in_progress` if continuing in next window, or `blocked` if awaiting human/external unlock) via MCP `baton_progress` or CLI:
    ```bash
    baton progress <continuation-id> --as <lane> --state in_progress|blocked \
@@ -41,7 +41,8 @@ Reuse the project's existing Baton `continuation` ticket (strictly bound to the 
      --next "<下一窗口唯一目标>" \
      --evidence-paths "<证据或测试日志路径>"
    ```
-5. Put any out-of-scope discoveries into `lab backlog add` instead of expanding the current window.
+5. If `.handoffs/` is tracked by Git, commit the updated continuation file separately after anchoring and progress updates, then confirm `git status --porcelain` is empty. Do not run `baton anchor` again after that ticket commit: the anchor must remain the business-code commit, and the ticket commit follows it.
+6. Put any out-of-scope discoveries into `lab backlog add` instead of expanding the current window.
 
 ### Step 3: Emit Minimal `/rw-start` Relay Prompt & Stop
 Output a single copyable code block for the next window, then explicitly stop:

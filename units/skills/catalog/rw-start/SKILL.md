@@ -17,6 +17,7 @@ When the connected MCP host explicitly advertises and has loaded/approved `rw-st
 
 1. Read the repository `AGENTS.md`, `constitution.md`, and the target Unit guidance that applies to the request. Do not ask the user to repeat constraints already recorded there.
 2. Determine the current repository root and the working lane from the request and project rules. Call `reasonweave_session_brief` with explicit `cwd` and `lane` before claiming the window is connected to prior work. Review the current branch's `continuation` ticket, `breakpoint_summary`, and `locked_constraints` (pass `full: true` only when you explicitly need the full backlog or folded stale tickets).
+   - If the user asks to continue a feature and this checkout is on `main`, inspect `sources.git.worktrees` (or run `git worktree list --porcelain`) and compare each non-main branch with the requested feature. For plausible matches, call `reasonweave_session_brief` using that worktree's `path` as `cwd` and inspect its branch-bound continuation and breakpoint summary. If exactly one worktree matches, use that `cwd` for the rest of this window. Ask the user only when multiple worktrees match or the feature cannot be identified safely; never start feature work on `main` just because the IDE opened it by default.
 3. Treat `verdict=BLOCKED`, `partial=true`, an unreadable required source, an unreachable anchor, or a dirty workspace as a stop condition under `session-window-sop`. Report the exact condition and required action before modifying files.
 4. Classify the request as one of:
    - **Continue:** identify the existing goal/task record, verify its current evidence and repository state, then resume its next step.
@@ -57,7 +58,7 @@ After each meaningful step, compare evidence with every acceptance criterion. Co
 ```text
 唯一目标：<一句话可验收目标>
 验收判据：<逐条标注 ✅ 已实证（附命令/证据路径） / ⏳ 进行中 / ❌ 未达标或受阻（原因）>
-窗口裁决：继续本窗（下一步：<动作>） | ✅ 已达标 → 建议立即执行 rw-close 存档关窗 | 🛑 明确受阻 → 建议执行 rw-close 存档并换窗（缺：<外部条件/审批人>）
+窗口裁决：继续本窗（下一步：<动作>） | ✅ 已达标 → 已自动执行 rw-close 存档关窗 | 🛑 明确受阻 → 建议执行 rw-close 存档并换窗（缺：<外部条件/审批人>）
 ```
 
 每轮只选择一个窗口裁决，并用真实证据更新每条验收判据。只有全部验收判据都有新鲜证据、所需测试与门禁通过，且没有未解决的范围或提交问题时，Agent 才判定为「已达标」；此时无需等待用户确认，立即主动加载并执行 `rw-close`。这是技能内的工作流，无需写入 AI 客户端命令配置；通过宿主支持的 Skill 机制加载 `rw-close`（Codex 使用 `$rw-close` 或 `/skills`），不要假设所有客户端都支持 `/rw-close`。如果明确受阻，列出缺失条件并建议关窗换窗，等待用户确认后再执行 `rw-close`。

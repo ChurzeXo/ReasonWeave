@@ -45,6 +45,26 @@ describe('units/skills: 技能契约与不变量门禁 (ADR-0015)', () => {
     ]) {
       assert.ok(content.includes(token), `rw-close/SKILL.md 缺少关键契约片段: ${token}`);
     }
+    assert.ok(content.includes('commit the updated continuation file separately after anchoring'));
+    assert.ok(content.includes('Do not run `baton anchor` again after that ticket commit'));
+  });
+
+  it('rw-close 与 session-window-sop 保证业务提交、anchor、tracked continuation 文件提交的顺序', () => {
+    const close = fs.readFileSync(path.join(CATALOG_DIR, 'rw-close', 'SKILL.md'), 'utf8');
+    const sop = fs.readFileSync(path.join(CATALOG_DIR, 'session-window-sop', 'SKILL.md'), 'utf8');
+    for (const content of [close, sop]) {
+      assert.match(content, /baton anchor <continuation-id> --commit HEAD/);
+      assert.match(content, /\.handoffs\//);
+      assert.match(content, /git status --porcelain/);
+      assert.match(content, /Do not run `baton anchor` again|不要在该工单提交后重跑 anchor/);
+    }
+    assert.ok(close.indexOf('commit atomically on the current branch')
+      < close.indexOf('baton anchor <continuation-id> --commit HEAD'));
+    assert.ok(close.indexOf('baton anchor <continuation-id> --commit HEAD')
+      < close.indexOf('commit the updated continuation file separately'));
+    assert.ok(sop.indexOf('原子提交') < sop.indexOf('baton anchor <continuation-id> --commit HEAD'));
+    assert.ok(sop.indexOf('baton anchor <continuation-id> --commit HEAD')
+      < sop.indexOf('单独提交更新的 continuation 文件'));
   });
 
   it('rw-start 技能包含每轮目标进度与窗口裁决契约', () => {
@@ -62,12 +82,15 @@ describe('units/skills: 技能契约与不变量门禁 (ADR-0015)', () => {
       '❌ 未达标或受阻',
       '窗口裁决',
       '继续本窗',
-      '✅ 已达标 → 建议立即执行 rw-close 存档关窗',
+      '✅ 已达标 → 已自动执行 rw-close 存档关窗',
       '🛑 明确受阻 → 建议执行 rw-close 存档并换窗',
       '主动加载并执行 `rw-close`',
       '无需等待用户确认',
       '无需写入 AI 客户端命令配置',
       '等待用户确认后再执行 `rw-close`',
+      'sources.git.worktrees',
+      'git worktree list --porcelain',
+      'If exactly one worktree matches, use that `cwd`',
     ]) {
       assert.ok(content.includes(token), `rw-start/SKILL.md 缺少每轮目标进度契约片段: ${token}`);
     }
