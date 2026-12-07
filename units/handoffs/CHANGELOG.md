@@ -4,6 +4,10 @@
 > **当前契约与唯一真相源仍是 [`README.md`](README.md)**；行为规范只以 README 为准，本文件仅供追溯。
 > 条目逐字保留原始变更记录（含被后续版本推翻的历史留痕），不做回改。
 
+## [Unreleased] - 2026-12-07 · `continuation` 分支绑定与已锁定约束模板（未动 `STUB_BODY`）
+- `baton anchor <id> --commit <hash> [--branch <name>] [--repo <path>]` 自动将当前 Git 分支（或显式 `--branch`）写入工单 frontmatter `branch` 字段，防止多分支/多 worktree 并行续办时跨分支误取 `anchor_commit`。
+- `baton new <lane> continuation "<标题>"` 自动探测并写入当前分支 `branch`，并生成含 `## 断点摘要`（≤3 行）与 `## 已锁定约束`（≤3 行）的专用续办骨架（`H_BODY_CONTINUATION`）。
+
 ## [2.6.3] - 2026-12-06 · 补齐 `init` / `install` / `link` / `lane` 子命令 `--help`/`-h` 零副作用守卫（未动 `STUB_BODY`）。
 
 ## [2.5.3] - 2026-12-06 · 同 lane 跨会话协同与 worktree 残留自动回收（未动 STUB_BODY，消费方无需重刷接入桩）

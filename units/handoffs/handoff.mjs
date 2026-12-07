@@ -846,6 +846,42 @@ const H_BODY_INTRA = `
 > 体积预算：正文 ≤60 行 / ≤4KB。
 `;
 
+// 仓内 continuation 续办骨架（ADR-0022）：带 `## 断点摘要` 与 `## 已锁定约束`（投影各只读抽取 ≤3 行）
+const H_BODY_CONTINUATION = `
+# <TITLE> (to_lane: <LANE>)
+
+## 断点摘要
+- <已完成事项与新鲜验证证据>
+- <下一步唯一目标>
+- <关键依赖或注意事项（最多 3 行）>
+
+## 已锁定约束
+- <人类已拍板的范围边界或防踩坑红线（最多 3 行，跨窗口第一屏只读投影）>
+
+## 目标（1–3 行）
+<本续办链路要达成的可验收终态。>
+
+## 验收判据（机器可判）
+- [ ] <命令或字段，能明确判是/否>
+
+## 外链
+- 背景 / 复盘：<reviews/ 路径>
+- 契约 / 设计：<docs/ 路径>
+
+> 体积预算：正文 ≤60 行 / ≤4KB。
+`;
+
+function detectGitBranch(repoDir) {
+  try {
+    const b = execFileSync('git', ['-C', repoDir, 'rev-parse', '--abbrev-ref', 'HEAD'], {
+      encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+    }).trim();
+    return b && b !== 'HEAD' ? b : '';
+  } catch {
+    return '';
+  }
+}
+
 function todayISO() {
   const d = new Date();
   const p = (n) => String(n).padStart(2, '0');
@@ -2574,10 +2610,15 @@ function cmdNewIntra(args) {
   if (toolProfile !== 'full') {
     fm.tool_profile = toolProfile;
   }
+  if (ty === 'continuation') {
+    const currentBranch = detectGitBranch(process.cwd()) || detectGitBranch(path.resolve(ROOT, '..'));
+    if (currentBranch) fm.branch = currentBranch;
+  }
   if (l === 'audit') {
     fm.audit_nonce = generateAuditNonce(id);
   }
-  const body = H_BODY_INTRA.replaceAll('<TITLE>', title).replaceAll('<LANE>', l).replaceAll('<WS>', ws).replaceAll('<AUDIT_NOTE>', auditNote);
+  const tpl = ty === 'continuation' ? H_BODY_CONTINUATION : H_BODY_INTRA;
+  const body = tpl.replaceAll('<TITLE>', title).replaceAll('<LANE>', l).replaceAll('<WS>', ws).replaceAll('<AUDIT_NOTE>', auditNote);
   writeFM(file, fm, body);
   const isZh = detectLang() === 'zh';
   if (isZh) {
@@ -8054,18 +8095,22 @@ for (let i = 0; i < rawArgv.length; i++) {
  */
 function cmdAnchor(args) {
   if (args.includes('--help') || args.includes('-h')) {
-    console.log('用法: baton anchor <id> --commit <hash> [--repo <path>]');
+    console.log('用法: baton anchor <id> --commit <hash> [--branch <name>] [--repo <path>]');
     return;
   }
-  const valueFlags = new Set(['--commit', '--repo']);
+  const valueFlags = new Set(['--commit', '--repo', '--branch']);
   const skip = new Set();
   for (let i = 0; i < args.length; i++) if (valueFlags.has(args[i])) skip.add(i + 1);
   const positional = args.filter((a, i) => !a.startsWith('-') && !skip.has(i));
   const idArg = positional[0];
-  const commitArg = args[args.indexOf('--commit') + 1] || positional[1];
-  const repoArg = args[args.indexOf('--repo') + 1] || process.cwd();
-  if (!idArg || !commitArg || !args.includes('--commit')) {
-    console.error('用法: baton anchor <id> --commit <hash> [--repo <path>]');
+  const commitIdx = args.indexOf('--commit');
+  const commitArg = commitIdx !== -1 ? args[commitIdx + 1] : positional[1];
+  const repoIdx = args.indexOf('--repo');
+  const repoArg = repoIdx !== -1 && args[repoIdx + 1] ? args[repoIdx + 1] : process.cwd();
+  const branchIdx = args.indexOf('--branch');
+  const explicitBranch = branchIdx !== -1 && args[branchIdx + 1] ? args[branchIdx + 1].trim() : '';
+  if (!idArg || !commitArg || commitIdx === -1) {
+    console.error('用法: baton anchor <id> --commit <hash> [--branch <name>] [--repo <path>]');
     process.exit(2);
   }
   let full;
@@ -8077,6 +8122,7 @@ function cmdAnchor(args) {
     console.error(`❌ anchor commit 不在 ${repoArg} 的当前历史中: ${commitArg}`);
     process.exit(1);
   }
+  const branchVal = explicitBranch || detectGitBranch(repoArg);
   const id = resolveTicketId(idArg, { strictRound: true, op: 'anchor' });
   const file = path.join(H_DIR, `${id}.md`);
   if (!fs.existsSync(file)) {
@@ -8085,17 +8131,28 @@ function cmdAnchor(args) {
   }
   const raw = fs.readFileSync(file, 'utf8');
   const eol = raw.includes('\r\n') ? '\r\n' : '\n';
-  let content = raw.replace(/\r\n/g, '\n');
-  if (/^anchor_commit:\s*.*$/m.test(content)) {
-    content = content.replace(/^anchor_commit:\s*.*$/m, `anchor_commit: ${full}`);
-  } else if (/^---\n/.test(content)) {
-    content = content.replace(/^---\n/, `---\nanchor_commit: ${full}\n`);
-  } else {
+  const normalized = raw.replace(/\r\n/g, '\n');
+  const fmMatch = normalized.match(/^---\n([\s\S]*?)\n---/);
+  if (!fmMatch) {
     console.error(`❌ 工单 ${id} 缺 frontmatter，无法写入 anchor_commit`);
     process.exit(1);
   }
+  let fmBlock = fmMatch[1];
+  if (/^anchor_commit:\s*.*$/m.test(fmBlock)) {
+    fmBlock = fmBlock.replace(/^anchor_commit:\s*.*$/m, `anchor_commit: ${full}`);
+  } else {
+    fmBlock = `anchor_commit: ${full}\n${fmBlock}`;
+  }
+  if (branchVal) {
+    if (/^branch:\s*.*$/m.test(fmBlock)) {
+      fmBlock = fmBlock.replace(/^branch:\s*.*$/m, `branch: ${branchVal}`);
+    } else {
+      fmBlock = `${fmBlock}\nbranch: ${branchVal}`;
+    }
+  }
+  const content = `---\n${fmBlock}\n---${normalized.slice(fmMatch[0].length)}`;
   writeAtomic(file, content.replace(/\n/g, eol));
-  console.log(`✅ 已为工单 ${id} 写入 anchor_commit: ${full}`);
+  console.log(`✅ 已为工单 ${id} 写入 anchor_commit: ${full}${branchVal ? ` (branch: ${branchVal})` : ''}`);
 }
 
 /**
