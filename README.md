@@ -196,7 +196,7 @@ baton-worktree audit --strict --json
 baton-worktree prune <ID>
 ```
 
-四锁各有责任边界：ReasonWeave 提供 Worktree/Scope 原语；消费方把 Scope 检查接入 Git `pre-commit`，并按实际 Agent/IDE 配置、审阅和信任写入前 Hook；消费方仓库维护者在 GitHub/GitLab 配置并核验 `main` 的 PR/MR 保护。Hook 未信任、远端规则未读取核验时都应标为未验证，不能只凭配置文件声称已生效。
+四锁各有责任边界：ReasonWeave 提供 Worktree/Scope 原语和 Codex、WorkBuddy、Antigravity 的写入前 Hook 适配器模板；消费方把 Scope 检查接入 Git `pre-commit`，按实际 Agent/IDE 安装并验证 Hook，同时记录 Bash / 未识别 MCP 等旁路；消费方仓库维护者在 GitHub/GitLab 配置并核验 `main` 的 PR/MR 保护。Hook 未加载或未完成信任审阅、远端规则未读取核验时都应标为未验证，不能只凭配置文件声称已生效。
 
 完整接入步骤、状态表和回收安全约束见 [多工作区管理与四锁接入 SOP](units/playbook/docs/24-workspace-management-four-locks.md)。
 
@@ -229,7 +229,7 @@ rw-mcp start [--cwd <项目路径>]     # 启动 stdio MCP 2.0 服务端（等�
 | **preflight** | [`units/preflight/`](units/preflight/) | 仓库不变量探针 + Git 提交门禁（v2.8.4），A1~A6 探针（含单一事实源对账与受保护 tracked 运行态污染守卫），防止“做完才发现还有一件事” |
 | **review-gate** | [`units/review-gate/`](units/review-gate/) | 本地 SAST 扫描 (OpenGrep) + review 门禁 + 双盲审计自动化重跑器 (`baton-audit-runner`，v2.8.4)，支持 `--no-suppress` 穿透扫描、Ruff Bandit 诚实降级结构化 JSON 标记与 macOS bash 3.2 兼容自愈、顶层同构 engine 元数据 |
 | **handoffs** | [`units/handoffs/`](units/handoffs/) | 跨仓 / 同仓任务交割中枢（v2.8.4），MCP 双桥优先策略、接入桩 `stub:sha256` 内容指纹解耦、声明式 Role-Action 权能矩阵与会话-工单互斥粘性锁 (ADR-0019)、Windows 文件锁指数退避自愈、动态角色权能锚定 Banner、双会话模型（工单基础 ID 关联发起方 `origin_session`，接收方使用自身会话 ID）、防跨会话硬门禁、会话身份锁、防角色漂移物理白名单、确定性 FSM 授权、宿主后台任务契约与自主续办协议、自主双盲审计分诊协议、`--profile readonly` 生产源码写保护物理硬门禁、密码学审计凭据签章、五态状态机与事件唤醒 |
-| **worktree** | [`units/worktree/`](units/worktree/) | 基于 Git Worktree 的物理目录隔离调度引擎（v2.8.4，ADR-0026），支持跨来源全景巡检 (`audit` / `list --all`)、Scope 越界与热点重叠预警 |
+| **worktree** | [`units/worktree/`](units/worktree/) | 基于 Git Worktree 的物理目录隔离调度引擎（v2.8.4，ADR-0026），支持跨来源全景巡检、Scope 越界与热点重叠预警，以及 Codex / WorkBuddy / Antigravity 写入前 Scope Hook 适配器 |
 | **skills** | [`units/skills/`](units/skills/) | 微观工程原子技能库与分发引擎（v2.8.4，ADR-0015 / ADR-0023 / ADR-0024），含 `rw-start` 每轮目标回报、唯一匹配 worktree 自动定位与达标后执行 `rw-close`，以及 `rw-audit` / `rw-audit-matrix` 入口、`task-brief` 与 `review-package` 零污染切片流水线 |
 | **mcp-server** | [`units/mcp-server/`](units/mcp-server/) | MCP 2.0 智能体工程协议服务器（v2.8.4，ADR-0021 Dual-Bridge 架构：Task Bridge / Skills over MCP / Elicitation 交互门禁 / Evidence 切片 / Backlog 拍板 / ToolAnnotations；session brief 只读列出 Git worktree 的 path、branch、head） |
 | **specs** | [`specs/`](specs/) | Spec Kit 活文档模板全集（`specs/templates/` 01-research 到 05-evidence），赋能 RePPIT 5 步规约驱动开发闭环 (ADR-0012) |
