@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Scope and protected-main check for the current worktree's staged paths.
+set -euo pipefail
+
+REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
+node "$REPO_ROOT/units/worktree/worktree.mjs" scope check \
+  --staged \
+  --require-scope \
+  --protect-main \
+  --allow-main "docs/**,*.md" \
+  --json

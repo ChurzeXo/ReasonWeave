@@ -60,10 +60,12 @@ npm publish --access public
 # 1. 运行自检
 npm test
 
-# 2. 预览包内容与体积 (断言无敏感运行态数据，包体积应在 700KB 以内)
+# 2. 预览包内容与体积（检查 files 白名单、运行态排除与 packed bytes）
 npm pack --dry-run
 
 # 3. 发布至 GitHub Packages 私有源
 npm publish
 ```
 > CI 自动化：仓库已接入 `.github/workflows/publish-package.yml`，在发布 GitHub Release 或手动派发时自动完成构建与推包。
+
+> **体积预算（ADR-0028）**：`npm pack --dry-run --json` 是包内容与体积的核验依据。npm 没有通用 700KB 上限；ReasonWeave 本地 packed tarball 预算为 1 MiB，较最近发布版增长达到 5% 时触发文件审查。v2.8.3 为 972,287 bytes，v2.8.4 当前预览约 980KB（增长约 0.8%）。该预算不能替代 `files` 白名单和 `.handoffs/`、`.worktrees/` 排除检查。详见 [ADR-0028](../architecture/adr/0028-npm.md) 与 [npm 发布文档](https://docs.npmjs.com/cli/publish#files-included-in-package)。

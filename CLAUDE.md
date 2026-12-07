@@ -22,9 +22,9 @@
 - 被拦截时按输出的「缺失清单 + 修复动作」自愈，**禁止用 `--no-verify` 绕过**；紧急豁免仅限 `SKIP_WIRING_GATE=1`，且需在回执/PR 补交 Wiring Proof。
 
 ### 5. 多 Unit Git 分支管理与隔离纪律（Multi-Unit Git Branching & Isolation Protocol）
-- **主干保护（Trunk SSOT）**：`main` 为权威 SSOT 与发布主干，发包与正式 Tag 仅基于 `main` 构建；严禁未经全量门禁检验前向 `main` 强推未验证代码。
+- **主干保护（Trunk SSOT · ADR-0027）**：`main` 为权威 SSOT 与发布主干，发包与正式 Tag 仅基于 `main` 构建；远端 `main` 所有变更必须经 PR/MR，禁止直推与强推。微小任务可保留本地快速提交路径，但须通过 PR/MR 合流。
 - **Agent 自主分支与 PR 决策矩阵**：
-  1. **微小单 Unit 改动 / 文档勘误** $\to$ 直走 `main`，测试绿灯后原子提交；
+  1. **微小单 Unit 改动 / 文档勘误** $\to$ 可复用现有主工作区，但提交前切到任务分支；本地门禁通过后经 PR/MR 合流；
   2. **中型特性 / CLI 变更 / 复杂逻辑** $\to$ 必须开特性分支 `feat/<unit>/<desc>`，提 PR 审查合入；
   3. **跨 $\ge 2$ 个 Unit / 破坏性架构改动** $\to$ 强制特性分支 `arch/<scope>/<desc>`，按 Unit 拆分原子 commit，并发起双盲审计工单（`to_lane: audit`）/ 架构 PR；
   4. **并发任务 / 耗时验证** $\to$ 强制 `baton-worktree allocate <id>` 物理隔离目录与分支。
@@ -34,7 +34,7 @@
 - **PR 提交与合流前置门禁**：PR 必须声明所属 Unit、变更影响面（`code-review-graph impact`）、全绿单测证据（`npm test`）与 Anti-Orphan 接线核验。
 
 ### 6. Release 发布与版本纪律（权威细则见 `AGENTS.md §Release`）
-- **Lockstep 单一事实源**：发版统一 bump 根目录 `package.json` `"version"`，同步对齐全部 10 个 `units/*/VERSION.md`（经 `tests/cli-contract.test.mjs` 强制校验），仅在有实质改动的 Unit 更新 `CHANGELOG.md`；联动对齐 `README.md`、`INSTALL.md`、`使用说明.md`、`docs/CONSUMER-PROMPTS.md`。
+- **Lockstep 单一事实源**：发版统一 bump 根目录 `package.json` `"version"`，同步对齐全部 11 个 `units/*/VERSION.md`（经 `tests/cli-contract.test.mjs` 强制校验），仅在有实质改动的 Unit 更新 `CHANGELOG.md`；联动对齐 `README.md`、`INSTALL.md`、`使用说明.md`、`docs/CONSUMER-PROMPTS.md`。
 - **接入桩按需刷新**：仅当改动 `STUB_BODY` 导致 `stub:sha256` 变化时才执行 `baton install` 刷新载体并提示消费方升级桩。
 - **发布硬门禁与 Release Notes 规范**：`main` 干净工作树 $\to$ 全量 `npm test` + `npm pack --dry-run` + `baton link --check` 实测全绿 $\to$ `git tag -a vX.Y.Z` + `git push origin main --tags` + `npm publish --access public` $\to$ `lab sync-consumers`；Release Notes 须包含「摘要与迁移影响（桩/MCP 重载）」、「按 Unit 归类的实际变更」、「E1 实测证据」与「注意事项」。
 
@@ -44,6 +44,7 @@
 
 ## Agent Guidelines Extension
 
+- **多工作区四锁治理（ADR-0027）**：并行/长任务必须独立 Worktree；新建工作区时登记负责人、Scope、基准和期限。提交前运行 worktree Scope 与主干写保护检查；Codex 写入前 Hook 需审阅并信任后才算启用；GitHub `main` 保护必须读取远端 Ruleset 验证，文档声明不算证据。四锁流程与消费方接入边界见 `units/playbook/docs/24-workspace-management-four-locks.md`。
 - **目标驱动长任务（ADR-0023 Proposed 试点）**：仅在本试点窗口按需采用，ADR 接受前不作为所有消费项目的强制规约。多步目标先写清结果、验收条件与项目边界，并复用项目现有 Issue / Baton 作为 SSOT；不另建并行 Goal 状态库。Baton 进度只追加 `in_progress|blocked`，不得替代交付与验收状态；连续三轮未减少核心阻断时重评路径或明确阻断。新窗口先核验仓库和证据再续办。
 
 <!-- handoff-stub:v2.1 begin -->

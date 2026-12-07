@@ -32,6 +32,8 @@
 | 0023 | 项目事实源上的目标启动、驱动执行与可核验进度 | Proposed | 2026-12-05 | handoffs / mcp-server / skills / global | `0023-goal-driven-execution-with-project-ssot.md` |
 | 0024 | 跨客户端工作流 Skill 入口与多维审计拆单 | Proposed | 2026-12-06 | skills / handoffs / global | `0024-reusable-workflow-skills-and-dimensional-audit-dispatch.md` |
 | 0026 | 通用多 Worktree 防混装、ADR 并发防撞与运行态污染守卫基础设施 | Accepted | 2026-12-06 | worktree / adr / preflight / global | `0026-multi-worktree-guardrails-and-collision-prevention.md` |
+| 0027 | 四锁工作区治理分层与消费方接入契约 | Accepted | 2026-12-07 | global / worktree / playbook | `0027-adr-0027.md` |
+| 0028 | npm 包体积预算与内容白名单治理 | Accepted | 2026-12-07 | global | `0028-npm.md` |
 
 ## 状态说明
 - **Proposed** — 已起草，等待评审。不入 Agent 上下文。

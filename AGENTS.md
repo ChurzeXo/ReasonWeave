@@ -40,7 +40,7 @@ docs/                辅助文档与待办 (docs/backlogs/)
    Agent 在着手改动前，必须自主评估任务性质与爆炸半径，按下表选择分支流转策略：
    | 变更场景 | 判定特征 | 决策策略 | 工作流范式 |
    |---|---|---|---|
-   | **A. 微小原子改动 (Trunk Fast-Path)** | 纯单 Unit 内部非破坏性实现、文档勘误、新增单元测试、或人类直接指令即时求助且爆炸半径仅限当前模块 | **主干就地推进 (Direct Main)** | 直接在 `main` 编写测试与实现，经 Fast Gate 与本地 `npm test` 绿灯后原子 commit 并推送到 `main`。 |
+   | **A. 微小原子改动 (Local Fast-Path)** | 纯单 Unit 内部非破坏性实现、文档勘误、新增单元测试，或影响面封闭的即时修补 | **本地快速提交 + PR/MR 合流** | 可复用稳定主工作区而不强制新建 Worktree；提交前切到任务分支并本地提交，远端 `main` 禁止直推，须经 PR/MR 与项目门禁后合流。 |
    | **B. 单 Unit 中型特性 / 缺陷重构** | 新增 CLI 命令/子命令、复杂 FSM 状态流转改动、需跨会话或多轮交互打磨的单 Unit 逻辑 | **开特性分支 + 独立 PR** | `git checkout -b feat/<unit>/<desc>` $\to$ 开发与单测 $\to$ 运行门禁 $\to$ `git push origin <branch>` $\to$ 呈批 PR（或通过 `gh pr create` 发起审查）。 |
    | **C. 跨 Unit 联动 / 破坏性架构演进** | 同时修改 $\ge 2$ 个 Unit、改动 `constitution.md`、修改公共 CLI 契约（`package.json bin`）、或升级全局协议基线 | **强制开特性分支 + 双盲审计工单 / 架构 PR** | `git checkout -b arch/<scope>/<desc>` $\to$ 按 Unit 拆解原子 commit $\to$ 开设 `to_lane: audit` 审计工单/PR 呈批人类与对端实测。 |
    | **D. 并发工单 / 耗时压测 / 实验性探索** | 多会话并发处理不同工单、长链路排错、或需对比多个方案的性能与退化基线 | **强制物理 Worktree 隔离** | `baton-worktree allocate <ticket-id>` $\to$ 独立目录与独立分支 $\to$ 交付验收后 `baton-worktree prune <ticket-id>` 安全回收。 |
@@ -84,6 +84,7 @@ docs/                辅助文档与待办 (docs/backlogs/)
 - **产物同构与防御性探针（Schema Invariance & Defensive Probe · ADR-0013）**：多执行引擎（原生 vs 降级）工具的产物必须输出一致的顶层控制元数据（`engine`, `fallback`, `version`）；环境探针（`lab doctor`）严禁盲目吞没异常，必须明确区分物理文件缺失、进程超时与 PATH 未配置。
 - **变更影响面与客观证据律（Blast Radius & Evidence Grounding · E1）**：进行大型重构、跨模块改动或交割审计（`to_lane: audit`）时，严禁口头猜测或凭借裸 grep 妄断“无下游影响”；推荐调用 `code-review-graph impact`（或 MCP 工具）量化变动爆炸半径与关联单测覆盖，产出客观 E1 级静态证据附入工单回执（详见 `docs/code-review-graph-guide.md`）。
 - **跨窗口断点与开窗/关窗纪律（ADR-0022）**：冷启动只读投影（`reasonweave_session_brief`）聚合 backlog、指定 lane 工单及 Git（含只读 `sources.git.worktrees`），不写状态、不新建 checkpoint/第二事实源；续办特性且 IDE 当前在 `main` 时，按 `rw-start` 检查 worktree 并对唯一匹配项改用其 `cwd`，多候选才询问。断点只写既有 `continuation`；仅 `type=continuation` 且 `from_lane=to_lane` 允许同 lane 会话追加 progress，task/bug/audit 等仍受跨角色自我闭环门禁约束。关窗先提交业务代码，再 `baton anchor --commit HEAD`；若 `.handoffs/` 受 Git 跟踪，再单独提交 continuation 文件并确认工作树干净，之后不得重跑 anchor。开窗按 `anchor..HEAD` 确认增量。无 anchor 的最近提交仅为有限预览；anchor 不可达或任一必需源失败 / `partial=true` 时 `verdict=BLOCKED` 并停止声明边界。按 `session-window-sop` 执行，不做自动循环引擎。
+- **多工作区四锁治理（ADR-0027）**：并行/长任务必须独立 Worktree；新建工作区时登记负责人、Scope、基准和期限。提交前运行 worktree Scope 与主干写保护检查；Codex 写入前 Hook 需审阅并信任后才算启用；GitHub `main` 保护必须读取远端 Ruleset 验证，文档声明不算证据。四锁流程与消费方接入边界见 `units/playbook/docs/24-workspace-management-four-locks.md`。
 - **目标驱动长任务（ADR-0023 Proposed 试点）**：仅在本试点窗口按需采用，ADR 接受前不作为所有消费项目的强制规约。多步目标先写清结果、验收条件与项目边界，并复用项目现有 Issue / Baton 作为 SSOT；不另建并行 Goal 状态库。Baton 进度只追加 `in_progress|blocked`，不得替代交付与验收状态；连续三轮未减少核心阻断时重评路径或明确阻断。新窗口先核验仓库和证据再续办。
 - **文档与规约联动对齐律（Doc-Code Synchronization Invariant）**：严禁代码演进但文档与规则滞后；提交前必须自主对照「变更触发矩阵」判定并联动更新：
   1. **动版本 / Unit / 接入桩** $\to$ 联动 `VERSION.md`、`CHANGELOG.md`，运行 `baton install` 幂等刷新全载体（`AGENTS.md`、`CLAUDE.md`、`GEMINI.md`、`README.md`），同步对齐 `INSTALL.md`、`使用说明.md`、`README.md` 与 `docs/CONSUMER-PROMPTS.md` 预期版本字面量；
@@ -112,12 +113,12 @@ docs/                辅助文档与待办 (docs/backlogs/)
    - 必须且仅能在工作树干净的 `main` 分支执行发版。
    - 若涉及多个 Unit，必须遵循「**先共享底座（如 `bin/`），后业务 Unit，最后根文档与发布快照**」的原子 commit 顺序拆分提交；严禁跳过 `.githooks/pre-commit` 分发器（`10-review-gate` SAST 扫描 + `30-orphan-guard` 孤儿/接线对账）。
 2. **Lockstep 版本与接入桩判定矩阵**：
-   - **升版规则**：修订根目录 `package.json` `"version"`（单一事实源），同步更新全部 10 个 `units/*/VERSION.md` 首行至同版本号；**仅在实际发生变更的 Unit** 的 `CHANGELOG.md` 写入条目。
+   - **升版规则**：修订根目录 `package.json` `"version"`（单一事实源），同步更新全部 11 个 `units/*/VERSION.md` 首行至同版本号；**仅在实际发生变更的 Unit** 的 `CHANGELOG.md` 写入条目。
    - **接入桩规则（`stub:sha256`）**：若本轮修改了 `units/handoffs/handoff.mjs` 中的 `STUB_BODY_ZH` / `STUB_BODY_EN`，必须运行 `baton install` 刷新 `AGENTS.md` / `CLAUDE.md` / `GEMINI.md` / `README.md` 及全局载体；若未改 `STUB_BODY`，严禁制造无意义桩变更，应在发布说明中明示「消费方无需重刷接入桩」。
    - **文档快照联动**：同步更新 `README.md`、`INSTALL.md`、`使用说明.md`、`docs/CONSUMER-PROMPTS.md` 中的预期版本引用，确保 `tests/cli-contract.test.mjs` Doc-Code 对账 100% 通过。
 3. **发版前客观门禁 (Pre-Release Gates)**：
    - 最终提交（或发布前最后一次代码修改）后必须实测全绿：
-     - `npm test`（Exit 0：含环境体检、全 Unit 套件、CLI 对称契约、10 Unit Lockstep 对齐与 Doc-Code 对账）；
+     - `npm test`（Exit 0：含环境体检、全 Unit 套件、CLI 对称契约、11 Unit Lockstep 对齐与 Doc-Code 对账）；
      - `npm pack --dry-run`（确认包名 `reasonweave-X.Y.Z.tgz`、`files` 白名单体积合理，且绝不含 `.handoffs/handoffs/`、`.handoffs/receipts/`、`.worktrees/` 等本地运行态数据）；
      - `baton link --check`（Exit 0：`package.json == VERSION.md == 引擎版本` 且全部载体 `stub:sha256` 一致）。
 4. **打 Tag、推仓、发布与收尾校验**：
