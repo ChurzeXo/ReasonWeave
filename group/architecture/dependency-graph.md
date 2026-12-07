@@ -53,7 +53,7 @@ graph TD
 | `units/skills/` | Node CLI 引擎 | `VERSION.md` / README | Node.js >= 18, git | 中频 (微观原子技能与切片流水线演进) |
 | `units/mcp-server/` | MCP 协议服务器 | `VERSION.md` / README | Node.js >= 18, git | 中频 (MCP 工具与只读投影演进) |
 | `units/backlog/` | 规范文档 + 模板 | `VERSION.md` | 无 | 低频 (记录格式演进) |
-| `units/playbook/` | 文档与方法论全集 | `README.md` | 无 | 持续积累 |
+| `units/playbook/` | 文档与方法论全集 | `VERSION.md` / README | 无 | 持续积累 |
 
 ## 3. 版本收口与跨 Unit 变更规则
 1. **全仓 Lockstep 统一版本策略（SSOT: 根 `package.json`）**：所有 Unit 共用根目录 `package.json` 的统一版本号（via `bin/version.mjs`），并将各 Unit 下的 `VERSION.md` 同步对齐至该统一版本号；任一 Unit 的逻辑调整，在本 Unit 目录更新 `CHANGELOG.md` 并在发版时整体 bump 统一版本。
