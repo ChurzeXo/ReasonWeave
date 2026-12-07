@@ -4,7 +4,7 @@
 > **当前契约与唯一真相源仍是 [`README.md`](README.md)**；行为规范只以 README 为准，本文件仅供追溯。
 > 条目逐字保留原始变更记录（含被后续版本推翻的历史留痕），不做回改。
 
-## [Unreleased]
+## [2.8.2] - 2026-12-07 · 跨窗口 continuation 进度权限修复（未动 `STUB_BODY`）
 - `baton progress` 仅对 `type=continuation` 且 `from_lane === to_lane` 放行同 lane 会话追加进度；普通 task/bug/audit 的发起会话继续受 `CROSS_LANE_IMPERSONATION_BLOCKED` 门禁约束。
 
 ## [2.8.0] - 2026-12-07 · `continuation` 分支绑定与已锁定约束模板（未动 `STUB_BODY`）

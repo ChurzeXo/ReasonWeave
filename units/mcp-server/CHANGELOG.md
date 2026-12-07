@@ -2,7 +2,7 @@
 
 All notable changes to this unit will be documented in this file.
 
-## [Unreleased]
+## [2.8.2] - 2026-12-07
 
 ### Added
 - `reasonweave_session_brief` 升级为 schema `v5`，`sources.git.worktrees` 只读列出 `git worktree list --porcelain` 的 `{ path, branch, head }`，供 `rw-start` 自动发现隔离工作区。
