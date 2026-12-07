@@ -18,7 +18,7 @@ function createTestRepo(lanes = ['arch', 'impl', 'audit', 'coordinator']) {
   fs.mkdirSync(path.join(tmpDir, '.handoffs', '.sessions'), { recursive: true });
   fs.writeFileSync(
     path.join(tmpDir, '.handoffs', '.handoff-hub.json'),
-    JSON.stringify({ mode: 'intra-repo', project: 'test', lanes, types: ['task', 'continuation'], workspace_default: 'same', close_policy: 'sender' })
+    JSON.stringify({ mode: 'intra-repo', project: 'test', lanes, types: ['task', 'audit', 'continuation'], workspace_default: 'same', close_policy: 'sender' })
   );
   return tmpDir;
 }
@@ -85,6 +85,54 @@ describe('Same-lane cross-session handoff deadlock fix', () => {
     const contentAudit = readTicket(tmpDir, idAudit);
     assert.match(contentAudit, /from_lane:\s*impl(?:\r?\n|$)/);
     assert.match(contentAudit, /to_lane:\s*audit(?:\r?\n|$)/);
+  });
+
+  it('continuation 同 lane 发起会话可追加 progress，普通 task / audit 仍禁止发起方伪装接收方', () => {
+    const origin = '01a24a1a-649c-7ce2-a2ed-7c6b82796a10';
+    const createContinuation = runBaton(
+      tmpDir,
+      ['new', 'impl', 'continuation', '跨窗口续办', '--as', 'impl'],
+      { BATON_SESSION_ID: origin },
+    );
+    assert.equal(createContinuation.status, 0, createContinuation.stderr);
+    const continuationId = ticketIdFrom(createContinuation.stdout);
+    const continuationProgress = runBaton(
+      tmpDir,
+      ['progress', continuationId, '--as', 'impl', '--state', 'in_progress', '--summary', '续办状态已记录'],
+      { BATON_SESSION_ID: origin },
+    );
+    assert.equal(continuationProgress.status, 0, continuationProgress.stderr);
+    assert.match(readTicket(tmpDir, continuationId), /Summary: 续办状态已记录/);
+
+    const createTask = runBaton(
+      tmpDir,
+      ['new', 'impl', 'task', '普通同 lane 任务', '--as', 'impl'],
+      { BATON_SESSION_ID: origin },
+    );
+    assert.equal(createTask.status, 0, createTask.stderr);
+    const taskId = ticketIdFrom(createTask.stdout);
+    const taskProgress = runBaton(
+      tmpDir,
+      ['progress', taskId, '--as', 'impl', '--state', 'in_progress', '--summary', '不得写入'],
+      { BATON_SESSION_ID: origin },
+    );
+    assert.equal(taskProgress.status, 1);
+    assert.match(taskProgress.stderr, /CROSS_LANE_IMPERSONATION_BLOCKED/);
+
+    const createAudit = runBaton(
+      tmpDir,
+      ['new', 'audit', 'audit', '独立审计', '--from', 'impl'],
+      { BATON_SESSION_ID: origin },
+    );
+    assert.equal(createAudit.status, 0, createAudit.stderr);
+    const auditId = ticketIdFrom(createAudit.stdout);
+    const auditProgress = runBaton(
+      tmpDir,
+      ['progress', auditId, '--as', 'audit', '--state', 'in_progress', '--summary', '不得写入'],
+      { BATON_SESSION_ID: origin },
+    );
+    assert.equal(auditProgress.status, 1);
+    assert.match(auditProgress.stderr, /CROSS_LANE_IMPERSONATION_BLOCKED/);
   });
 
   it('2. 显式 impl->impl 工单：不同会话接单方锁定 impl 可完整走通 show -> receipt --deliver -> check -> accept 闭环', () => {

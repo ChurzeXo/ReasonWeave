@@ -2141,7 +2141,13 @@ function assertRoleCommandAllowed(op, lane, ticketFm = null) {
   }
 
   const allowedActions = ROLE_ACTION_MATRIX[roleCategory] || ROLE_ACTION_MATRIX.executor;
-  if (!allowedActions.has(op)) {
+  const ticketType = String(ticketFm?.type || ticketFm?.task_type || '').toLowerCase().trim();
+  const sameLaneContinuationProgress = op === 'progress'
+    && ticketType === 'continuation'
+    && fromLanes.length === 1
+    && fromLanes[0] === toLane
+    && l === toLane;
+  if (!allowedActions.has(op) && !sameLaneContinuationProgress) {
     const roleTitleZh = roleCategory === 'initiator' ? '发起方' : (roleCategory === 'audit' ? '独立审查方' : '执行方');
     const roleTitleEn = roleCategory === 'initiator' ? 'Initiator' : (roleCategory === 'audit' ? 'Reviewer' : 'Executor');
     if (isZh) {
@@ -8202,8 +8208,19 @@ function cmdProgress(args) {
       process.exit(1);
     }
     const assignedLane = String(fm.to_lane || '').toLowerCase();
+    const fromLane = String(fm.from_lane || '').toLowerCase().trim();
+    const type = String(fm.type || fm.task_type || '').toLowerCase().trim();
+    const sameLaneContinuation = type === 'continuation' && fromLane === assignedLane;
+    const currentSession = getSessionId();
+    const originSession = getOriginSession(fm);
+    if (!sameLaneContinuation && lane === assignedLane && isRealSessionId(currentSession)
+      && originSession && currentSession === originSession) {
+      console.error(`❌ 跨角色伪装拦截 (CROSS_LANE_IMPERSONATION_BLOCKED): 当前会话 [${currentSession}] 是该工单的发起方会话 (origin_session)，严禁以接收方 ${assignedLane} 身份写入进度！`);
+      process.exit(1);
+    }
     const effectiveLane = resolveExecutionLane(lane, {
-      fromLane: fm.from_lane || '', toLane: assignedLane, op: 'receipt', ticketId: id,
+      fromLane: fm.from_lane || '', toLane: assignedLane,
+      op: sameLaneContinuation ? 'progress' : 'receipt', ticketId: id,
     });
     assertRoleCommandAllowed('progress', effectiveLane, fm);
     if (effectiveLane !== assignedLane) {
