@@ -133,7 +133,7 @@ units/mcp-server/
 | **Evidence** | `evidence_query` | 按关键词或行号切片读取已挂载证据（防上下文膨胀） | `path`, `keyword`, `start_line`, `max_lines`（只读） |
 | **Backlog** | `backlog_list` | 列出 `docs/backlogs/` 活决策与待办条目 | `filter_status`（只读） |
 | **Backlog** | `backlog_ready` | 原子就绪队列：无未完成前置依赖的可开工项（复用 backlog CLI 依赖解析） | `cwd`（只读） |
-| **Session** | `reasonweave_session_brief` | 跨窗口冷启动只读投影（schema `v3`）：backlog ready + lane 内活动工单（含待发起方验收的 `delivered`、断点与最新进度）+ Git 增量；`closed` 不回流；必需来源失败显式 `BLOCKED` | `cwd`, `lane` 必填；`session_id`, `all_lanes`, `limit` 可选（只读）。CLI 等价：`lab board --lane <lane>`（同源 `src/core/session-projection.mjs`，BLOCKED 非零退出） |
+| **Session** | `reasonweave_session_brief` | 跨窗口冷启动只读投影（schema `v4`）：默认精简高信噪比模式（backlog Top N + 当前分支 `continuation` 优先 + 折叠陈旧/其他分支工单），按分支精准匹配 `anchor_commit`（严禁跨分支误 BLOCKED），只读抽取 `## 断点摘要` 与 `## 已锁定约束`（各 ≤3 行）；必需来源失败显式 `BLOCKED` | `cwd`, `lane` 必填；`session_id`, `all_lanes`, `limit`, `full`, `backlog_limit`, `stale_days` 可选（只读）。CLI 等价：`lab board --lane <lane> [--full] [--backlog-limit <n>]`（同源 `src/core/session-projection.mjs`，BLOCKED 非零退出） |
 | **Backlog** | `backlog_triage` | 带 Elicitation 确认的批量拍板（采纳/延后/废弃/转工单） | `backlog_id`, `decision`, `confirmed`, `elicitation_id`, `notes` |
 | **Skills** | `reasonweave_skills_list` | 列出官方微观工程原子技能摘要（兼容 Bridge） | 无（只读） |
 | **Skills** | `reasonweave_skills_get` | 按需动态拉取指定原子技能完整 Playbook | `name`（只读） |

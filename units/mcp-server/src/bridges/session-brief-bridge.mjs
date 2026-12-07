@@ -26,6 +26,9 @@ export function registerSessionBriefBridge(server, bridgeOptions = {}) {
         session_id: { type: 'string', description: '可选，仅作身份/门禁校验记录，不作投影过滤键' },
         all_lanes: { type: 'boolean', description: '可选，显式 opt-in 跨 lane 只读；默认只汇总指定 lane' },
         limit: { type: 'integer', description: '无 anchor 时最近提交的预览条数（默认 5，最大 20）' },
+        full: { type: 'boolean', description: '可选，默认 false 返回高信噪比精简投影（Top N backlog + 折叠陈旧/其他分支工单）；传 true 按需取全量' },
+        backlog_limit: { type: 'integer', description: '精简模式下 backlog ready/blocked 各返回的最大条数（默认 10，最大 100）' },
+        stale_days: { type: 'integer', description: '精简模式下将非当前分支 continuation 且非 delivered 的超期工单折叠计数的天数阈值（默认 14）' },
       },
     },
     async (args) => {
@@ -36,6 +39,9 @@ export function registerSessionBriefBridge(server, bridgeOptions = {}) {
         sessionId: args.session_id || null,
         allLanes: Boolean(args.all_lanes),
         limit: Number(args.limit) || 5,
+        full: Boolean(args.full),
+        backlogLimit: Number(args.backlog_limit) || 10,
+        staleDays: Number(args.stale_days) || 14,
       });
       return {
         content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],

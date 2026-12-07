@@ -438,6 +438,7 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
     assert.ok(names.includes('test-driven-development'));
     assert.ok(names.includes('systematic-debugging'));
     assert.ok(names.includes('rw-start'), 'MCP Skills Bridge 应公开窗口入口技能');
+    assert.ok(names.includes('rw-close'), 'MCP Skills Bridge 应公开对称关窗技能');
     assert.ok(names.includes('rw-audit'), 'MCP Skills Bridge 应公开单份审计入口技能');
     assert.ok(names.includes('rw-audit-matrix'), 'MCP Skills Bridge 应公开多维审计入口技能');
 
@@ -1541,9 +1542,11 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
       assert.equal(brief.partial, false);
       assert.equal(brief.sources.backlog.ready_count, 2);
       assert.equal(brief.sources.handoffs.count, 2);
-      assert.equal(brief.schema, 'reasonweave_session_brief/v3');
+      assert.equal(brief.schema, 'reasonweave_session_brief/v4');
+      assert.equal(brief.compact, true);
       assert.equal(brief.sources.handoffs.tickets[0].breakpoint_summary,
         '已完成 A 并跑通门禁 / 下一步做 B / 注意 X 依赖 Y');
+      assert.deepEqual(brief.sources.handoffs.tickets[0].locked_constraints, []);
       assert.deepEqual(brief.sources.handoffs.tickets[0].progress, {
         recorded_at: '2026-12-05T08:00:00.000Z', state: 'blocked',
         summary: '等待独立测试机窗口', next: '请求消费方安排窗口',
@@ -1592,7 +1595,7 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
         [boardCli, '--cwd', REPO_ROOT_FOR_TEST, '--lane', 'impl', '--limit', '2', '--json'],
         { encoding: 'utf8' });
       const ok = JSON.parse(repoProjection.stdout);
-      assert.equal(ok.schema, 'reasonweave_session_brief/v3');
+      assert.equal(ok.schema, 'reasonweave_session_brief/v4');
       assert.ok(['GO', 'BLOCKED'].includes(ok.verdict));
       assert.equal(repoProjection.status, ok.verdict === 'GO' ? 0 : 1);
 
@@ -1641,6 +1644,154 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
       });
       assert.equal(laneResp.result.isError, false, laneResp.result.content[0].text);
       assert.match(laneResp.result.content[0].text, /coordinator/);
+    } finally {
+      sandbox.cleanup();
+    }
+  });
+
+  it('Test 22: reasonweave_session_brief/v4 多分支 continuation anchor 隔离、防跨分支误 BLOCKED 与 locked_constraints 提取', async () => {
+    const sandbox = createSandbox();
+    try {
+      fs.mkdirSync(sandbox.bDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(sandbox.bDir, '01-ready.md'),
+        ['---', 'id: 1', 'title: Ready item', 'type: future', 'priority: high', 'status: open',
+          'owner: 待拍板', 'dep_on: none', 'created: 2026-12-07', 'updated: 2026-12-07', '---', '', '- Ready'].join('\n')
+      );
+      execFileSync('git', ['-C', sandbox.dir, 'add', '-A'], { stdio: 'ignore' });
+      execFileSync('git', ['-C', sandbox.dir, '-c', 'user.email=test@example.com', '-c', 'user.name=Test', 'commit', '-m', 'base'], { stdio: 'ignore' });
+
+      // 分支 A 独立提交
+      execFileSync('git', ['-C', sandbox.dir, 'checkout', '-b', 'feat/branch-a'], { stdio: 'ignore' });
+      fs.writeFileSync(path.join(sandbox.dir, 'a.txt'), 'branch-a\n');
+      execFileSync('git', ['-C', sandbox.dir, 'add', 'a.txt'], { stdio: 'ignore' });
+      execFileSync('git', ['-C', sandbox.dir, '-c', 'user.email=test@example.com', '-c', 'user.name=Test', 'commit', '-m', 'commit on A'], { stdio: 'ignore' });
+      const headA = execFileSync('git', ['-C', sandbox.dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+
+      // 分支 B 从 base 分叉独立提交
+      execFileSync('git', ['-C', sandbox.dir, 'checkout', '-b', 'feat/branch-b', 'HEAD~1'], { stdio: 'ignore' });
+      fs.writeFileSync(path.join(sandbox.dir, 'b.txt'), 'branch-b\n');
+      execFileSync('git', ['-C', sandbox.dir, 'add', 'b.txt'], { stdio: 'ignore' });
+      execFileSync('git', ['-C', sandbox.dir, '-c', 'user.email=test@example.com', '-c', 'user.name=Test', 'commit', '-m', 'commit on B'], { stdio: 'ignore' });
+      const headB = execFileSync('git', ['-C', sandbox.dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+
+      // 写入两条分别绑定 A / B 分支的 continuation（A 文件名排在 B 前面，复现原盲取 Bug）
+      fs.writeFileSync(
+        path.join(sandbox.dir, '.handoffs', 'handoffs', '01-cont-a.md'),
+        ['---', 'handoff_id: cont-a', 'type: continuation', 'status: draft', 'to_lane: impl',
+          'branch: feat/branch-a', `anchor_commit: ${headA}`, 'created: 2026-12-07', '---', '',
+          '# A 分支续办', '', '## 断点摘要', '- A 断点', '', '## 已锁定约束', '- 仅限 A 范围'].join('\n')
+      );
+      fs.writeFileSync(
+        path.join(sandbox.dir, '.handoffs', 'handoffs', '02-cont-b.md'),
+        ['---', 'handoff_id: cont-b', 'type: continuation', 'status: draft', 'to_lane: impl',
+          'branch: feat/branch-b', `anchor_commit: ${headB}`, 'created: 2026-12-07', '---', '',
+          '# B 分支续办', '', '## 断点摘要', '- B 断点', '',
+          '## 已锁定约束', '- 当前只覆盖 App1/App2/App3', '- X 模块非发布阻断', '- 禁止改动核心协议', '- 第四行应被截断'].join('\n')
+      );
+
+      const server = createReasonWeaveMcpServer({ cwd: sandbox.dir });
+      // 在 branch-b 上调用：必须命中 cont-b，绝不误取 cont-a 报 BLOCKED
+      const respB = await server.handleMessage({
+        jsonrpc: '2.0', id: 601, method: 'tools/call',
+        params: { name: 'reasonweave_session_brief', arguments: { cwd: sandbox.dir, lane: 'impl' } },
+      });
+      const briefB = JSON.parse(respB.result.content[0].text);
+      assert.equal(briefB.verdict, 'GO');
+      assert.equal(briefB.sources.git.branch, 'feat/branch-b');
+      assert.equal(briefB.sources.git.anchor_commit, headB);
+      assert.equal(briefB.sources.git.anchor_ticket_id, 'cont-b');
+      assert.equal(briefB.sources.git.increment_complete, true);
+      assert.equal(briefB.sources.handoffs.tickets[0].id, 'cont-b');
+      assert.equal(briefB.sources.handoffs.other_branch_count, 1);
+      assert.deepEqual(briefB.sources.handoffs.tickets[0].locked_constraints, [
+        '当前只覆盖 App1/App2/App3',
+        'X 模块非发布阻断',
+        '禁止改动核心协议',
+      ]);
+
+      // 切到无 continuation 的分支 C：严禁拿 A/B 的 anchor 误报 BLOCKED
+      execFileSync('git', ['-C', sandbox.dir, 'checkout', '-b', 'feat/branch-c', 'HEAD~1'], { stdio: 'ignore' });
+      const respC = await server.handleMessage({
+        jsonrpc: '2.0', id: 602, method: 'tools/call',
+        params: { name: 'reasonweave_session_brief', arguments: { cwd: sandbox.dir, lane: 'impl' } },
+      });
+      const briefC = JSON.parse(respC.result.content[0].text);
+      assert.equal(briefC.verdict, 'GO');
+      assert.equal(briefC.sources.git.anchor_commit, null);
+      assert.equal(briefC.sources.git.increment_complete, false);
+      assert.ok(briefC.warnings.some((w) => w.includes('已忽略 2 张其他分支')));
+    } finally {
+      sandbox.cleanup();
+    }
+  });
+
+  it('Test 23: reasonweave_session_brief/v4 默认精简模式（backlog_limit / stale_count）与 full=true 全量模式', async () => {
+    const sandbox = createSandbox();
+    try {
+      fs.rmSync(sandbox.bDir, { recursive: true, force: true });
+      fs.mkdirSync(sandbox.bDir, { recursive: true });
+      for (let i = 1; i <= 15; i += 1) {
+        const prio = i <= 3 ? 'high' : i <= 10 ? 'medium' : 'low';
+        fs.writeFileSync(
+          path.join(sandbox.bDir, `${String(i).padStart(2, '0')}-item.md`),
+          ['---', `id: ${i}`, `title: Ready item ${i}`, 'type: future', `priority: ${prio}`, 'status: open',
+            'owner: 待拍板', 'dep_on: none', 'created: 2026-12-07', 'updated: 2026-12-07', '---', '', `- Detail ${i}`].join('\n')
+        );
+      }
+      execFileSync('git', ['-C', sandbox.dir, 'add', '-A'], { stdio: 'ignore' });
+      execFileSync('git', ['-C', sandbox.dir, '-c', 'user.email=test@example.com', '-c', 'user.name=Test', 'commit', '-m', 'init'], { stdio: 'ignore' });
+      const head = execFileSync('git', ['-C', sandbox.dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+      const curBranch = execFileSync('git', ['-C', sandbox.dir, 'rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8' }).trim();
+
+      // 1 张当前分支 continuation + 3 张超期陈旧工单（2025-01-01）+ 1 张虽旧但待验收的 delivered 工单
+      fs.writeFileSync(
+        path.join(sandbox.dir, '.handoffs', 'handoffs', '01-cur.md'),
+        ['---', 'handoff_id: cur-cont', 'type: continuation', 'status: draft', 'to_lane: impl',
+          `branch: ${curBranch}`, `anchor_commit: ${head}`, 'created: 2026-12-07', '---', '',
+          '# 当前续办', '', '## Locked Constraints', '- Keep scope tight'].join('\n')
+      );
+      for (let s = 1; s <= 3; s += 1) {
+        fs.writeFileSync(
+          path.join(sandbox.dir, '.handoffs', 'handoffs', `1${s}-stale.md`),
+          ['---', `handoff_id: stale-${s}`, 'type: task', 'status: draft', 'to_lane: impl',
+            'created: 2025-01-01', 'updated: 2025-01-01', '---', '', `# 陈旧工单 ${s}`].join('\n')
+        );
+      }
+      fs.writeFileSync(
+        path.join(sandbox.dir, '.handoffs', 'handoffs', '20-delivered.md'),
+        ['---', 'handoff_id: old-delivered', 'type: feature', 'status: delivered', 'to_lane: impl',
+          'created: 2025-01-01', '---', '', '# 待验收旧单仍须可见'].join('\n')
+      );
+
+      const server = createReasonWeaveMcpServer({ cwd: sandbox.dir });
+      const compactResp = await server.handleMessage({
+        jsonrpc: '2.0', id: 701, method: 'tools/call',
+        params: { name: 'reasonweave_session_brief', arguments: { cwd: sandbox.dir, lane: 'impl' } },
+      });
+      const compact = JSON.parse(compactResp.result.content[0].text);
+      assert.equal(compact.compact, true);
+      assert.equal(compact.sources.backlog.ready_count, 15);
+      assert.equal(compact.sources.backlog.ready.length, 10);
+      assert.equal(compact.sources.backlog.truncated, true);
+      assert.deepEqual(Object.keys(compact.sources.backlog.ready[0]).sort(), ['id', 'priority', 'status', 'title', 'type']);
+      assert.equal(compact.sources.handoffs.total_count, 5);
+      assert.equal(compact.sources.handoffs.stale_count, 3);
+      assert.equal(compact.sources.handoffs.count, 2);
+      assert.equal(compact.sources.handoffs.tickets[0].id, 'cur-cont');
+      assert.deepEqual(compact.sources.handoffs.tickets[0].locked_constraints, ['Keep scope tight']);
+      assert.equal(compact.sources.handoffs.tickets[1].id, 'old-delivered');
+
+      const fullResp = await server.handleMessage({
+        jsonrpc: '2.0', id: 702, method: 'tools/call',
+        params: { name: 'reasonweave_session_brief', arguments: { cwd: sandbox.dir, lane: 'impl', full: true } },
+      });
+      const full = JSON.parse(fullResp.result.content[0].text);
+      assert.equal(full.compact, false);
+      assert.equal(full.sources.backlog.ready.length, 15);
+      assert.equal(full.sources.backlog.truncated, false);
+      assert.equal(full.sources.handoffs.stale_count, 0);
+      assert.equal(full.sources.handoffs.count, 5);
     } finally {
       sandbox.cleanup();
     }

@@ -2,6 +2,14 @@
 
 All notable changes to this unit will be documented in this file.
 
+## [Unreleased] - 2026-12-07
+
+### Changed (ADR-0022 跨窗口闭环改造)
+- `reasonweave_session_brief` schema `v3` → `v4`（`src/core/session-projection.mjs`、`session-brief-bridge.mjs` 与 `lab board` 同源升级）：
+  - **多分支 `anchor_commit` 精准隔离**：优先匹配 `type=continuation` 且 `branch === currentBranch` 的工单（同分支多单按最近更新确定性选取并告警）；无 `branch` 字段的历史工单仅作带告警回退；严禁拿其他分支的 `anchor_commit` 执行 `merge-base --is-ancestor` 导致跨分支误 `BLOCKED`；新增 `sources.git.anchor_ticket_id`。
+  - **默认精简高信噪比投影（`compact: true`）**：`backlog` 默认按优先级返回 Top N（`backlog_limit=10`，只带 `id/title/priority/type/status` 及 `truncated` 标记）；`handoffs` 优先展示当前分支 `continuation` 与 `delivered` 活跃工单，将超期陈旧工单（默认 `stale_days=14`）折叠为 `stale_count`、其他分支 `continuation` 折叠为 `other_branch_count`；传 `full=true`（CLI `--full`）按需返回全量。
+  - **已锁定约束只读投影**：新增 `extractLockedConstraints`，从 `continuation` 工单的 `## 已锁定约束` / `## Locked Constraints` 只读抽取最多 3 行非空正文至 `locked_constraints[]`，不写状态、不另建平行数据库。
+
 ## [2.5.3] - 2026-12-06
 
 ### Fixed

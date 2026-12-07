@@ -17,10 +17,10 @@ function arg(name, fallback) {
 }
 
 function help() {
-  console.log(`用法: lab board [--cwd <dir>] --lane <lane> [--session-id <id>] [--all-lanes] [--limit <n>] [--json]
+  console.log(`用法: lab board [--cwd <dir>] --lane <lane> [--session-id <id>] [--all-lanes] [--limit <n>] [--backlog-limit <n>] [--stale-days <n>] [--full] [--json]
 
 跨窗口冷启动只读投影（与 MCP reasonweave_session_brief 共用实现）：
-  聚合 backlog ready + 指定 lane 的 handoff/continuation（含断点摘要）+ Git 增量。
+  聚合 backlog ready + 指定 lane 的 handoff/continuation（含断点摘要与已锁定约束）+ Git 增量。
   任一必需源失败 → verdict=BLOCKED，非零退出码；不写状态、不认领工单。
 
 参数:
@@ -29,6 +29,9 @@ function help() {
   --session-id <id>    可选，仅作记录，不作过滤键
   --all-lanes          可选，显式 opt-in 跨 lane 只读
   --limit <n>          无 anchor 时最近提交预览条数（默认 5，最大 20）
+  --backlog-limit <n>  精简模式下 backlog ready/blocked 最大展示条数（默认 10）
+  --stale-days <n>     精简模式下折叠陈旧工单的天数阈值（默认 14）
+  --full               按需输出全量 backlog 与全部未关闭工单（关闭默认精简折叠）
   --json               结构化 JSON 输出（默认人类可读摘要）
 
 退出码: 0 = GO；1 = BLOCKED；2 = 参数错误
@@ -60,6 +63,9 @@ const result = buildSessionBrief({
   sessionId: arg('session-id', null),
   allLanes: process.argv.includes('--all-lanes'),
   limit: Number(arg('limit', 5)) || 5,
+  full: process.argv.includes('--full'),
+  backlogLimit: Number(arg('backlog-limit', 10)) || 10,
+  staleDays: Number(arg('stale-days', 14)) || 14,
 });
 
 if (process.argv.includes('--json')) {
@@ -69,13 +75,18 @@ if (process.argv.includes('--json')) {
   console.log(`\n=== 跨窗口断点投影 [${result.verdict}] ===`);
   console.log(`仓: ${cwd}  lane: ${lane}  branch: ${git.branch || '?'}`);
   console.log(`HEAD: ${git.head || '?'}  dirty: ${git.dirty === null ? '?' : git.dirty ? 'YES' : 'no'}`);
-  console.log(`\nBacklog: ready ${backlog.ready_count} / blocked ${backlog.blocked_count}`);
+  console.log(`\nBacklog: ready ${backlog.ready_count} / blocked ${backlog.blocked_count}${backlog.truncated ? ' (精简摘要，--full 查看全量)' : ''}`);
   for (const e of backlog.ready || []) console.log(`  [ready] #${e.id} ${e.title}`);
   for (const e of backlog.blocked || []) console.log(`  [blocked] #${e.id} ${e.title} (dep_on: ${e.dep_on || '?'})`);
-  console.log(`\n工单(${handoffs.count}):`);
+  const foldedNote = [
+    handoffs.stale_count ? `折叠陈旧 ${handoffs.stale_count}` : '',
+    handoffs.other_branch_count ? `忽略其他分支 ${handoffs.other_branch_count}` : '',
+  ].filter(Boolean).join(' / ');
+  console.log(`\n工单(${handoffs.count}/${handoffs.total_count ?? handoffs.count}${foldedNote ? ` · ${foldedNote}` : ''}):`);
   for (const t of handoffs.tickets || []) {
-    console.log(`  ${t.id} [${t.type}/${t.status}] lane=${t.to_lane}`);
+    console.log(`  ${t.id} [${t.type}/${t.status}] lane=${t.to_lane}${t.branch ? ` branch=${t.branch}` : ''}`);
     if (t.breakpoint_summary) console.log(`    断点: ${t.breakpoint_summary}`);
+    if (t.locked_constraints?.length) console.log(`    已锁定约束: ${t.locked_constraints.join(' | ')}`);
     if (t.anchor_commit) console.log(`    anchor: ${t.anchor_commit}`);
   }
   console.log(`\nGit 增量(${git.commits.length}${git.increment_complete ? ' · 完整' : ' · 有限预览'}):`);
