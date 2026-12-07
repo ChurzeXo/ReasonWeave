@@ -17,6 +17,7 @@ graph TD
     BACKLOG["units/backlog (待办捕获)"]
     ORPHAN["units/orphan (孤儿清道夫与死代码治理)"]
     SKILLS["units/skills (微观原子技能库与切片引擎)"]
+    MCPSERVER["units/mcp-server (ReasonWeave MCP 协议服务器)"]
     
     PLAYBOOK -.->|"理论出处"| PREFLIGHT
     PLAYBOOK -.->|"理论出处"| REVIEW
@@ -35,6 +36,7 @@ graph TD
     PREFLIGHT -.->|"可协同编排 (pre-commit.d)"| REVIEW
     PREFLIGHT -.->|"可协同编排 (pre-commit.d)"| ORPHAN
     HANDOFFS -.->|"闭环回执可联动"| BACKLOG
+    MCPSERVER -.->|"提供只读会话与 worktree 投影"| SKILLS
 ```
 
 ## 2. Unit 详细清单与演进节奏
@@ -49,6 +51,7 @@ graph TD
 | `units/spec-guard/` | Node CLI 引擎 | `VERSION.md` / README | Node.js >= 18 | 中频 (规约对账与边界探针演进) |
 | `units/orphan/` | Node CLI 引擎 | `VERSION.md` / README | Node.js >= 18 | 中频 (死代码与孤儿依赖/凭证治理) |
 | `units/skills/` | Node CLI 引擎 | `VERSION.md` / README | Node.js >= 18, git | 中频 (微观原子技能与切片流水线演进) |
+| `units/mcp-server/` | MCP 协议服务器 | `VERSION.md` / README | Node.js >= 18, git | 中频 (MCP 工具与只读投影演进) |
 | `units/backlog/` | 规范文档 + 模板 | `VERSION.md` | 无 | 低频 (记录格式演进) |
 | `units/playbook/` | 文档与方法论全集 | `README.md` | 无 | 持续积累 |
 
