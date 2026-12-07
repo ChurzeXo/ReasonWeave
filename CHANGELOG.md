@@ -1,5 +1,28 @@
 # ReasonWeave Release Notes
 
+## [2.8.3] - 2026-12-07
+
+### ① 版本摘要与升级影响
+
+同步发布入口文档与 Agent 规则中的跨窗口续办说明。本版仅修正文档与 Lockstep 版本快照，不改变运行时代码；未变动 `STUB_BODY` / `stub:sha256:a34afaba`，消费方无需重跑 `baton install`，MCP 客户端无需 Refresh/Restart。
+
+### ② 按 Unit 分类变更
+
+- **ReasonWeave 根文档**：`README.md` 补充唯一匹配 worktree 自动定位、`rw-close` 与 session brief 的只读 worktree 字段；`AGENTS.md` / `GEMINI.md` 对齐 continuation progress 例外、worktree 选择及 tracked continuation 文件提交顺序。
+- **Lockstep 发布快照**：根 `package.json` 与 10 个 Unit `VERSION.md` 对齐至 2.8.3；安装说明和消费方提示词的当前版本引用同步更新。
+
+### ③ 客观验证证据 (E1)
+
+- 最终 `env -u CODEX_SESSION_ID -u CODEX_THREAD_ID -u CODEX_TOOL_CALL_ID npm test`：Exit 0；11 组汇总共 395 项通过、0 失败；Doctor 报告 OpenGrep 可执行文件存在但版本探测执行异常的告警。
+- `npm_config_cache=/private/tmp/reasonweave-npm-cache npm pack --dry-run --json`：Exit 0，`reasonweave-2.8.3.tgz`，294 个文件，压缩包 972,287 bytes；清单未含 `.handoffs/` / `.worktrees/` 运行态目录。
+- `node units/handoffs/handoff.mjs link --check`：Exit 0，10 个 Unit 版本与 `stub:sha256:a34afaba` 一致。
+- 发布提交 pre-commit：`10-review-gate` 与 `30-orphan-guard` 均通过。
+
+### ④ 兼容与注意事项
+
+- 本版无运行时代码行为变化；MCP Server 不需要重启。
+- `stub:sha256` 未变化，标准接入桩无需刷新；如消费方使用的是早期非标准接入桩，仍按既有自检结果处理。
+
 ## [2.8.2] - 2026-12-07
 
 ### ① 版本摘要与升级影响
@@ -24,4 +47,4 @@
 
 - `reasonweave_session_brief` 的 schema 标识由 v4 升至 v5；原有投影字段保留，新增 `sources.git.worktrees`。
 - 消费方接入桩无需刷新。更新 MCP Server 包后重启该 Server 进程。
-- 发布版本已合入本地 `main`；远端推送尚未执行，由发布操作者在本地终端完成。
+- 2.8.2 已推送 `main` / `v2.8.2` 并发布至 npm；后续版本按本节记录的发布门禁执行。
