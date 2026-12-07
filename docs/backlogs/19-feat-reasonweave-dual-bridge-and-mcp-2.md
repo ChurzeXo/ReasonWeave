@@ -1,3 +1,16 @@
+---
+id: 19
+title: ReasonWeave Dual-Bridge 双桥架构与 MCP 2.0 基础设施演进
+type: future
+priority: medium
+status: open
+owner: 待拍板
+dep_on: none
+handoff_ref: ''
+created: 2026-11-30
+updated: 2026-11-30
+---
+
 # 19. ReasonWeave Dual-Bridge 双桥架构与 MCP 2.0 基础设施演进
 
 - **ID**: BACKLOG-20261130-02
