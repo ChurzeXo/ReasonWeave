@@ -1,5 +1,31 @@
 # ReasonWeave Release Notes
 
+## [2.8.4] - 2026-12-07
+
+### ① 版本摘要与升级影响
+
+本版加入四锁工作区治理 SOP、Scope 提交门禁和 npm 包体积预算。未变动 `STUB_BODY` / `stub:sha256:a34afaba`，消费方无需重跑 `baton install`；MCP 客户端无需 Refresh/Restart。仓库级 Codex Hook 仅在维护者通过 `/hooks` 审阅并信任后启用，且只覆盖 `apply_patch`。
+
+### ② 按 Unit 分类变更（Added / Changed / Fixed）
+
+- **playbook**：新增多工作区管理与四锁接入 SOP §24，说明 Worktree、Scope、Git Hook、宿主 Hook 与服务端规则的责任边界。
+- **architecture / packaging contract**：新增 Accepted ADR-0027、ADR-0028；将本仓 packed tarball 预算调整为 1 MiB，增长达到 5% 时复核包内容；README 补充消费方命令示例。
+- **仓库治理**：新增 staged Scope + 主干保护 pre-commit 检查和 Codex `apply_patch` Hook 示例；验证 GitHub `main` PR-only Ruleset。
+- **Lockstep 快照**：根 `package.json` 与 11 个 Unit `VERSION.md` 对齐至 2.8.4，并同步 README、INSTALL、使用说明与消费方升级提示。
+
+### ③ 客观验证证据 (E1)
+
+- 最终 `npm test`：Exit 0；node:test 汇总 395 项通过、0 失败。运行时使用当前 worktree 的临时 CLI shim，并清理宿主注入的 `CODEX_THREAD_ID` / `CODEX_SESSION_ID`。
+- `npm pack --dry-run --json`：299 个文件、980,313 bytes，低于 1 MiB 预算；不含 `.handoffs/`、`.worktrees/` 等运行态目录，`.codex/` Hook 配置不进入 npm 包。
+- `node bin/lab.mjs doctor` 与 `node units/handoffs/handoff.mjs link --check`：Exit 0，11 Unit Lockstep / 接入桩核验通过；link 检查提示全局 shim 仍指向主 checkout，本次未改全局环境。
+- `code-review-graph impact --base main`：风险评估为 low，79 个直接变更节点、0 个下游节点受影响；26 个文档/版本文件未被图谱索引，未计入影响判断。
+
+### ④ 兼容与注意事项
+
+- `stub:sha256` 未变化，消费方无需刷新接入桩；MCP 客户端无需重启。
+- Codex Hook 示例需在项目层 `/hooks` 审阅并信任后才运行；只拦截 `apply_patch`，其它写入通道仍依赖 Git 提交门禁。
+- 四锁 SOP 中的远端保护证据仅适用于本仓已验证的 GitHub Ruleset；消费方需自行配置并读取其服务端实际规则。
+
 ## [2.8.3] - 2026-12-07
 
 ### ① 版本摘要与升级影响
