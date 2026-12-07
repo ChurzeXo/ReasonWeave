@@ -16,7 +16,7 @@ When the connected MCP host explicitly advertises and has loaded/approved `rw-st
 ## Start protocol
 
 1. Read the repository `AGENTS.md`, `constitution.md`, and the target Unit guidance that applies to the request. Do not ask the user to repeat constraints already recorded there.
-2. Determine the current repository root and the working lane from the request and project rules. Call `reasonweave_session_brief` with explicit `cwd` and `lane` before claiming the window is connected to prior work.
+2. Determine the current repository root and the working lane from the request and project rules. Call `reasonweave_session_brief` with explicit `cwd` and `lane` before claiming the window is connected to prior work. Review the current branch's `continuation` ticket, `breakpoint_summary`, and `locked_constraints` (pass `full: true` only when you explicitly need the full backlog or folded stale tickets).
 3. Treat `verdict=BLOCKED`, `partial=true`, an unreadable required source, an unreachable anchor, or a dirty workspace as a stop condition under `session-window-sop`. Report the exact condition and required action before modifying files.
 4. Classify the request as one of:
    - **Continue:** identify the existing goal/task record, verify its current evidence and repository state, then resume its next step.
@@ -54,7 +54,7 @@ After each meaningful step, compare evidence with every acceptance criterion. Co
 
 - **Complete:** every criterion has fresh, relevant evidence and the project task source records the result. Stop this goal; do not silently start another one in the same window.
 - **Blocked:** record the missing criterion, evidence, attempted paths, why they failed, the human/external condition required, and safe independent work completed.
-- **Continue in another window:** update the existing task or continuation record, follow `session-window-sop` and anchor rules, and have the next window verify the actual repository and evidence before resuming.
+- **Continue in another window:** invoke `rw-close` (`$rw-close` / `/rw-close`) to verify clean state, update the branch-bound `continuation` record (`branch`, `baton anchor --commit HEAD`, `## 断点摘要`, `## 已锁定约束`, `baton progress`), and emit a minimal `/rw-start` relay prompt so the next window verifies the actual repository and evidence before resuming.
 - Never claim automatic wakeup or continuation unless the active host provides and has verified it.
 
 ## Anti-Rationalization

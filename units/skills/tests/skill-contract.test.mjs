@@ -21,11 +21,29 @@ describe('units/skills: 技能契约与不变量门禁 (ADR-0015)', () => {
       'brainstorming',
       'goal-driven-execution',
       'rw-start',
+      'rw-close',
       'rw-audit',
       'rw-audit-matrix',
+      'session-window-sop',
     ];
     for (const req of required) {
       assert.ok(entries.includes(req), `缺失必须的技能: ${req}`);
+    }
+  });
+
+  it('rw-close 技能包含固定关窗三步协议与接力提示词契约', () => {
+    const closePath = path.join(CATALOG_DIR, 'rw-close', 'SKILL.md');
+    assert.ok(fs.existsSync(closePath), '缺失 rw-close/SKILL.md');
+    const content = fs.readFileSync(closePath, 'utf8');
+    for (const token of [
+      'baton anchor',
+      '## 断点摘要',
+      '## 已锁定约束',
+      'baton progress',
+      '/rw-start',
+      '本窗口已存档，请关闭并新开窗口',
+    ]) {
+      assert.ok(content.includes(token), `rw-close/SKILL.md 缺少关键契约片段: ${token}`);
     }
   });
 

@@ -96,7 +96,7 @@ describe('units/skills: CLI 物理契约与沙箱安装测试 (ADR-0013 / ADR-00
         encoding: 'utf8',
       });
       const installed = path.join(sandbox.dir, '.claude', 'skills');
-      for (const name of ['rw-start', 'rw-audit', 'rw-audit-matrix']) {
+      for (const name of ['rw-start', 'rw-close', 'rw-audit', 'rw-audit-matrix']) {
         const skillDir = path.join(installed, name);
         assert.ok(fs.lstatSync(skillDir).isSymbolicLink());
         assert.ok(fs.existsSync(path.join(skillDir, 'SKILL.md')));

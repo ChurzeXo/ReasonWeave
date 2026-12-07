@@ -1,5 +1,13 @@
 # units/skills 变更日志 (CHANGELOG)
 
+## [Unreleased] - 2026-12-07
+
+### Added
+- 新增对称关窗技能 `rw-close`（`catalog/rw-close/SKILL.md`）：与 `rw-start` 成对落地固定三步收尾协议（核验干净工作树与 Exit 0 验证证据 → 持久化当前分支绑定 `continuation` 的 `branch`/`anchor_commit`/`## 断点摘要`/`## 已锁定约束`/`baton progress` → 输出极简 `/rw-start` 接力提示词并明确声明关窗）。
+
+### Changed
+- 同步更新 `rw-start`、`session-window-sop` 与 `units/skills/README.md` 索引，纳入 `rw-close` 关窗入口、分支绑定 `anchor_commit`、`## 已锁定约束` 投影与精简默认投影说明。
+
 ## [2.6.3] - 2026-12-06
 
 - **CLI 参数 Fail-Closed 加固 (`skills.mjs` + `bin/task-brief.mjs` + `bin/review-package.mjs`)**：`install` / `list` / `check` / `brief` / `review` 均支持 `--help` / `-h` 零副作用打印至 stdout，并拦截未知选项与空 `--client` 取值。

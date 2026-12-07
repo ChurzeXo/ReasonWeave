@@ -25,8 +25,9 @@ description: 开窗/关窗双阶段 SOP：新窗口冷启动先取只读投影�
 
 ## 开窗（Open Window）—— 固定前奏
 
-1. **取投影**：调用 MCP `reasonweave_session_brief`，必填 `cwd`（目标仓绝对路径）与 `lane`（impl / audit / arch）。
+1. **取投影**：调用 MCP `reasonweave_session_brief`，必填 `cwd`（目标仓绝对路径）与 `lane`（impl / audit / arch）；默认返回高信噪比精简投影（Top N backlog + 当前分支 `continuation` 优先 + 折叠陈旧/其他分支工单），按需传 `full=true` 取全量。
    - `session_id` 只作身份/门禁记录，**不作跨窗口过滤键**；不要传别人的会话 ID 来"接单"。
+   - 第一屏核对当前分支 `continuation` 的 `breakpoint_summary` 与 `locked_constraints`（人类已拍板的范围/防踩坑边界）。
 2. **读裁决**：
    - `verdict=GO` 且 `partial=false` → 可继续；
    - `verdict=BLOCKED` 或 `partial=true` → **禁止开工声明**，按 T8 上报 BLOCKED，等人类处理；
@@ -36,17 +37,17 @@ description: 开窗/关窗双阶段 SOP：新窗口冷启动先取只读投影�
 5. **挑一个任务**：`backlog ready` 的无阻塞项，或投影 `sources.handoffs.tickets` 中本 lane 唯一的工单；不得全局抢单。
 6. **跑基线**：先跑 `lab doctor` / preflight 冒烟，确认环境没坏再写第一行代码。
 
-## 关窗（Close Window）—— 固定收尾
+## 关窗（Close Window）—— 固定收尾（对称入口：`rw-close` / `/rw-close`）
 
 1. **验证**：跑该任务的最小测试与门禁，保留 Exit 0 证据；禁止「应该修好了」式结论。
-2. **原子提交**：一个任务一个 commit；按 `<type>(<unit>): <description>` 命名，不带无关改动。
-3. **落 anchor**（仅 `continuation` 工单）：
+2. **原子提交**：一个任务一个 commit；按 `<type>(<unit>): <description>` 命名，不带无关改动，确认 `git status --porcelain` 干净。
+3. **落 anchor 与分支绑定**（当前分支的 `continuation` 工单）：
    ```bash
    baton anchor <continuation-id> --commit HEAD --repo <目标仓>
    ```
-   锚点写入工单 frontmatter `anchor_commit`，下次开窗按 `anchor..HEAD` 算完整增量。
-4. **更新 SSOT**：越界发现 → `lab backlog add`，不要在当前窗口展开；断点摘要写进既有 `continuation` 工单的 `## 断点摘要` 段（≤3 行非空正文），投影只读抽取为 `breakpoint_summary`，不新建 checkpoint 文件。
-5. **关窗**：向用户声明「本窗口已完成并存档，请关闭并新开窗口」。不要在同一窗口继续下一个任务。
+   命令同时写入工单 frontmatter `anchor_commit` 与当前分支 `branch`，防止多分支/多 worktree 并行续办时跨分支误取 anchor；下次开窗按同分支 `anchor..HEAD` 算完整增量。
+4. **更新 SSOT**：越界发现 → `lab backlog add`，不要在当前窗口展开；在既有 `continuation` 工单中维护 `## 断点摘要`（≤3 行）与 `## 已锁定约束`（≤3 行），并追加一条 `baton progress`（`in_progress` 或 `blocked` + 证据路径 + 下一步），投影只读抽取为 `breakpoint_summary` 与 `locked_constraints`，不新建 checkpoint 文件。
+5. **输出接力卡并关窗**：输出极简 `/rw-start` 接力提示词（含 `cwd`、分支、`continuation` 工单 ID 与下一目标），并向用户明确声明「本窗口已存档，请关闭并新开窗口」。不要在同一窗口继续下一个任务。
 
 ## 失败与停止条件
 
