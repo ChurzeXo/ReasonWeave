@@ -1,0 +1,18 @@
+{
+  "description": "ReasonWeave write-before Scope guard for Codex apply_patch edits.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "apply_patch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$(git rev-parse --show-toplevel)/.codex/hooks/check-worktree-scope.mjs\"",
+            "statusMessage": "Checking worktree Scope",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}
