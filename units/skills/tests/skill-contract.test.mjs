@@ -47,6 +47,32 @@ describe('units/skills: 技能契约与不变量门禁 (ADR-0015)', () => {
     }
   });
 
+  it('rw-start 技能包含每轮目标进度与窗口裁决契约', () => {
+    const startPath = path.join(CATALOG_DIR, 'rw-start', 'SKILL.md');
+    assert.ok(fs.existsSync(startPath), '缺失 rw-start/SKILL.md');
+    const content = fs.readFileSync(startPath, 'utf8');
+    for (const token of [
+      'Per-Turn Goal Status',
+      '每轮回复最末尾',
+      '除纯简短追问外',
+      '唯一目标',
+      '验收判据',
+      '✅ 已实证',
+      '⏳ 进行中',
+      '❌ 未达标或受阻',
+      '窗口裁决',
+      '继续本窗',
+      '✅ 已达标 → 建议立即执行 rw-close 存档关窗',
+      '🛑 明确受阻 → 建议执行 rw-close 存档并换窗',
+      '主动加载并执行 `rw-close`',
+      '无需等待用户确认',
+      '无需写入 AI 客户端命令配置',
+      '等待用户确认后再执行 `rw-close`',
+    ]) {
+      assert.ok(content.includes(token), `rw-start/SKILL.md 缺少每轮目标进度契约片段: ${token}`);
+    }
+  });
+
   for (const skillName of entries) {
     describe(`技能: ${skillName}`, () => {
       const skillPath = path.join(CATALOG_DIR, skillName, 'SKILL.md');

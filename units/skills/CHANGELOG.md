@@ -1,5 +1,23 @@
 # units/skills 变更日志 (CHANGELOG)
 
+## [2.8.1] - 2026-12-07
+
+### ① 版本摘要与升级影响
+- `rw-start` 增加每轮目标回报，并在证据确认全部达标后自动调用 `rw-close`。本次未改 `STUB_BODY` / `stub:sha256`，消费方无需重跑 `baton install`；MCP 客户端无需 Refresh/Restart。
+
+### ② 按 Unit 分类变更（Changed）
+- **skills**：新增每轮唯一目标、逐条验收证据与窗口裁决契约；同步 `session-window-sop`、技能索引与契约测试。达标后自动关窗，明确受阻则列明缺失条件并等待用户确认。
+- **backlog / repo preflight 配置**：两条旧 backlog 补齐既有 frontmatter，新增根级 `preflight.conf` 声明 YAML frontmatter 格式，使 A1–A6 探针按本仓规范运行。
+
+### ③ 客观验证证据（E1）
+- `env -u CODEX_SESSION_ID -u CODEX_THREAD_ID -u CODEX_TOOL_CALL_ID npm test`：Exit 0。
+- `node bin/lab.mjs preflight run`：Exit 0，22 条 backlog 格式通过。
+- `npm_config_cache=/private/tmp/reasonweave-npm-cache npm pack --dry-run`：Exit 0，`reasonweave-2.8.1.tgz` 预览共 294 个文件，压缩包约 969.5 kB。
+- `node units/handoffs/handoff.mjs link --check`：Exit 0，10 个 Unit 版本与 `stub:sha256:a34afaba` 一致。
+
+### ④ 兼容与注意事项
+- 自动关窗仅在每项验收判据均有新鲜证据、测试和门禁通过且无未解决提交问题时触发；不依赖客户端自定义命令配置。明确受阻仍需用户确认后关窗。
+
 ## [2.8.0] - 2026-12-07
 
 ### Added

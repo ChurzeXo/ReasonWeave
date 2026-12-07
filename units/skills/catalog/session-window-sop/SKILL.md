@@ -36,6 +36,7 @@ description: 开窗/关窗双阶段 SOP：新窗口冷启动先取只读投影�
 4. **声明唯一边界**：一句话写出本窗口唯一 Issue/Feature，例如「本窗口只做 X，Y 记入 backlog」。
 5. **挑一个任务**：`backlog ready` 的无阻塞项，或投影 `sources.handoffs.tickets` 中本 lane 唯一的工单；不得全局抢单。
 6. **跑基线**：先跑 `lab doctor` / preflight 冒烟，确认环境没坏再写第一行代码。
+7. **逐轮回报**：由 `rw-start` 启动的窗口按其「每轮末尾目标进度回报」更新验收证据与窗口裁决；全部判据有新鲜证据且门禁通过时自动执行 `rw-close`，无需客户端命令配置或额外确认；明确受阻则列明缺失条件并等待用户确认。
 
 ## 关窗（Close Window）—— 固定收尾（对称入口：`rw-close` / `/rw-close`）
 

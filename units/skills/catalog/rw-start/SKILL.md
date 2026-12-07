@@ -50,6 +50,18 @@ Use the project's existing task source and tools. For Baton projects, follow the
 
 After each meaningful step, compare evidence with every acceptance criterion. Continue through implementation, testing, independent review, fixes, and re-verification as required by the project. A local test passing is progress, not proof of whole-goal completion. After three consecutive attempts that do not reduce the core gap, change the hypothesis or report the precise blocker and unlock condition.
 
+## 每轮末尾目标进度回报（Per-Turn Goal Status）
+
+只要本窗口由 `rw-start` 启动，除纯简短追问外，每轮回复最末尾都必须附下列结构化回报（共 3 行；验收判据可按项换行，不加冗余进度叙述）：
+
+```text
+唯一目标：<一句话可验收目标>
+验收判据：<逐条标注 ✅ 已实证（附命令/证据路径） / ⏳ 进行中 / ❌ 未达标或受阻（原因）>
+窗口裁决：继续本窗（下一步：<动作>） | ✅ 已达标 → 建议立即执行 rw-close 存档关窗 | 🛑 明确受阻 → 建议执行 rw-close 存档并换窗（缺：<外部条件/审批人>）
+```
+
+每轮只选择一个窗口裁决，并用真实证据更新每条验收判据。只有全部验收判据都有新鲜证据、所需测试与门禁通过，且没有未解决的范围或提交问题时，Agent 才判定为「已达标」；此时无需等待用户确认，立即主动加载并执行 `rw-close`。这是技能内的工作流，无需写入 AI 客户端命令配置；通过宿主支持的 Skill 机制加载 `rw-close`（Codex 使用 `$rw-close` 或 `/skills`），不要假设所有客户端都支持 `/rw-close`。如果明确受阻，列出缺失条件并建议关窗换窗，等待用户确认后再执行 `rw-close`。
+
 ## Finish and hand off
 
 - **Complete:** every criterion has fresh, relevant evidence and the project task source records the result. Stop this goal; do not silently start another one in the same window.
