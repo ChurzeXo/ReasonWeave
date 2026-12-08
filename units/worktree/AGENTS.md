@@ -8,6 +8,7 @@
 2. **生命周期闭环**：工单派发时使用 `baton-worktree allocate <id>` 分配目录，工单闭环（accept/close/reject）后必须执行 `baton-worktree prune <id>` 及时回收，并定期运行 `baton-worktree audit` 清理外部目录僵尸树。
 3. **依赖共享只读保护**：通过符号链接共享的 `node_modules`、`target` 或 `.venv` 禁止随意删除或强制降级破坏主工作区缓存。
 4. **POSIX / 纯 Node 原生**：引擎代码严禁引入第三方外部 npm 依赖，必须使用 Node.js 原生模块 (`node:fs`, `node:path`, `node:child_process`, `node:crypto`)。
+5. **宿主 Hook 适配边界**：所有客户端适配器必须调用同一 Worktree Scope CLI；按 Codex、WorkBuddy、Antigravity 的真实 PreToolUse 输入/输出协议独立归一与测试。只声明被 matcher 实际覆盖且有阻断用例证明的工具；不得宣称通用 Shell 或未识别 MCP 写入路径已被拦截。
 
 ## 常用命令
 ```bash

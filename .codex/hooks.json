@@ -1,13 +1,13 @@
 {
-  "description": "ReasonWeave write-before Scope guard for Codex apply_patch edits.",
+  "description": "ReasonWeave write-before Scope guard for Codex file edits and file-writing MCP tools.",
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "apply_patch",
+        "matcher": "apply_patch|mcp__.*",
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$(git rev-parse --show-toplevel)/.codex/hooks/check-worktree-scope.mjs\"",
+            "command": "node \"$(git rev-parse --show-toplevel)/.codex/hooks/check-worktree-scope.mjs\" --require-scope --protect-main --allow-main \"docs/**,*.md\"",
             "statusMessage": "Checking worktree Scope",
             "timeout": 30
           }

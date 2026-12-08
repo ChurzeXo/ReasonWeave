@@ -53,9 +53,9 @@ git status --short --branch
 baton-worktree scope check --files "<目标路径>" --require-scope --json
 ```
 
-在支持写入前 Hook 的 Agent/IDE 中，使用宿主适配器调用 `scope check --files`。记录 Hook 是否加载、是否通过用户信任审阅、覆盖了哪些文件写工具。未接入的 Bash、MCP 或其它工具路径标为未覆盖，继续依靠提交门禁兜底。
+在支持写入前 Hook 的 Agent/IDE 中，使用 `units/worktree/hooks/scope-hook.mjs` 对应宿主适配器调用 `scope check --files`。ReasonWeave 提供 Codex、WorkBuddy、Antigravity 的配置模板；消费方选择本项目使用的宿主并安装配置。记录 Hook 是否加载、是否通过宿主要求的信任审阅、覆盖了哪些文件写工具，并分别实测允许与越界阻断。
 
-Codex 示例配置见本仓 `.codex/hooks.json` 与 `.codex/hooks/check-worktree-scope.mjs`。项目级 Hook 必须出现在可信项目层，并在 Codex `/hooks` 中审阅、信任当前定义后才运行。该示例只拦截 `apply_patch`，不代表所有本地写入通道都被拦截。
+Codex 配置见本仓 `.codex/hooks.json` 与 `.codex/hooks/check-worktree-scope.mjs`；WorkBuddy 和 Antigravity 示例分别见 `units/worktree/hooks/examples/workbuddy.settings.json` 与 `antigravity.hooks.json`。适配器覆盖原生文件写入/编辑工具和可识别、参数含目标路径的文件类 MCP 工具。任意 Bash / `run_command` 脚本、名称或参数无法识别的 MCP 写入仍是旁路；默认不宣称 Hook 覆盖这些路径，消费方应记录并用宿主沙箱及提交门禁补足。不同客户端的配置加载、信任与重载要求以其当前版本为准，并须现场验证。
 
 ### 4. 提交门禁
 
@@ -95,7 +95,7 @@ baton-worktree prune <ticket-id>
 |---|---|---|---|
 | 1. 生命周期管理 | Worktree 分配/巡检/回收入口 | 所有来源的目录清单、分支/HEAD、dirty/untracked、Scope、期限、整合状态；整合前巡检退出码 | 公共能力由 ReasonWeave 提供；任务字段、整合门禁由消费方定义 |
 | 2. 提交门禁 | Git `pre-commit` | `core.hooksPath`、分发器与子检查列表、故意越界的阻断证据、已知绕过路径 | 消费方安装和核验；ReasonWeave 提供命令/模板 |
-| 3. 写入前拦截 | Agent/IDE `PreToolUse` 或等价 Hook | 宿主、事件与 matcher、加载/信任状态、覆盖工具、允许/阻断样例、旁路 | 消费方按宿主配置；ReasonWeave 提供可调用的 Scope CLI |
+| 3. 写入前拦截 | Agent/IDE `PreToolUse` 或等价 Hook | 宿主、事件与 matcher、加载/信任状态、覆盖工具、允许/阻断样例、旁路 | 消费方按宿主配置；ReasonWeave 提供 Scope CLI 与 Codex / WorkBuddy / Antigravity 适配器模板 |
 | 4. 远端保护 | Git 服务端 Ruleset/Branch protection | 真实服务端配置、目标分支、PR/MR、强推限制、必需 CI 及查询时间 | 消费方仓库管理员 |
 
 状态使用 `未配置`、`已配置待验证`、`待核验`、`已验证`。缺权限或无法读取服务端配置时写 `待核验`，不得从文档、工作流 YAML 或仓库可见性推断远端设置。
@@ -106,7 +106,7 @@ baton-worktree prune <ticket-id>
 |---|---|---|
 | 1. 生命周期 | `units/worktree` 提供 `allocate/list/audit/scope/status/prune`；本 SOP 串接整合前后流程 | 能力已实现；每个新 Worktree 须带 Scope，TTL 只触发复查 |
 | 2. 提交门禁 | `.githooks/pre-commit.d/15-worktree-scope` 经 `.githooks/pre-commit` 分发器运行 | 已配置；现有 `core.hooksPath=.githooks`，仍须以真实越界提交验证阻断 |
-| 3. 写入前 | `.codex/hooks.json` → `.codex/hooks/check-worktree-scope.mjs` | 已配置待信任；仅覆盖 Codex `apply_patch`；必须在 `/hooks` 审阅信任并记录结果 |
+| 3. 写入前 | Codex 项目 Hook；另有 WorkBuddy / Antigravity 可选模板 | Codex 适配器覆盖原生文件编辑与可识别文件类 MCP 工具，仍需在 `/hooks` 审阅信任；WorkBuddy / Antigravity 模板尚未在本仓客户端加载核验；任意 Shell 与未知 MCP 写入是已知旁路 |
 | 4. 远端保护 | GitHub `main` Ruleset `28924481` | 已验证：active；强制 PR、要求对话解决、禁止删除/强推、无 bypass。单写权限协作者且无 PR CI，因此未设审批数/状态检查；以 GitHub API 回读为证（2026-12-07） |
 
 消费方可复用这张表，填写自己的 hook、服务端设置和核验输出。每个消费方只安装实际采用的适配器，不复制 ReasonWeave 的方法论正文。

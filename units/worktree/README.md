@@ -29,7 +29,11 @@
 3. **零工作区污染 Scope 管理与单树快速拦截（Scope / Scope Check）**：
    - Scope 元数据存放在 `<gitCommonDir>/reasonweave-worktree-scopes/`，不向工作区写入 untracked 文件；
    - `scope check` 面向 Git `pre-commit` 与 AI Agent `PreToolUse`，仅校验当前单个 worktree 与目标文件集合，绝不因同仓其他并行 worktree 状态误报；支持 `--staged`、`--files`（纯 Node 零 Git 子进程快路径）、`--protect-main` / `--allow-main` 主干写保护与 `--require-scope`。
-4. **安全闭环回收（Prune）**：
+4. **多宿主写入前适配器（PreToolUse Adapters）**：
+   - `hooks/scope-hook.mjs` 将 Codex、WorkBuddy 与 Antigravity 的原生文件工具事件归一后调用同一个 `scope check --files`，不复制 Scope 规则；宿主配置模板位于 `hooks/examples/`。
+   - 对文件类 MCP 工具，仅在工具名表明文件操作且参数暴露目标路径时执行 Scope 检查；已识别的写工具缺少目标路径、Hook 输入异常或 Scope 检查失败时一律阻断。
+   - 任意 Bash / `run_command` 脚本不做不可靠的静态写路径猜测，默认不由该 Hook 覆盖。消费方必须在四锁记录中写明此旁路，并用沙箱、提交门禁等措施补足；不能将模板存在视为锁已验证。
+5. **安全闭环回收（Prune）**：
    - 工单验收合并后，安全卸载工作目录、Scope 元数据与关联分支；未提交/未合并改动保护需显式 `--force`。
 
 ---
@@ -57,12 +61,19 @@ baton-worktree scope check --staged --protect-main --allow-main "docs/**,*.md"
 # 示例 B：AI Agent PreToolUse 写前快速拦截（零 Git 子进程快路径，支持相对/绝对路径）
 baton-worktree scope check --files "$TARGET_FILE" --protect-main --allow-main "docs/**,*.md" --json
 
+# 多宿主 PreToolUse 适配器（消费方复制 hooks/examples 中对应的 Hook 配置）
+node "$(lab path worktree)/hooks/scope-hook.mjs" --host codex --require-scope --protect-main --allow-main "docs/**,*.md"
+
 # 5. 查看特定隔离区内的 Git 状态
 baton-worktree status 05-feat-login
 
 # 6. 任务完成安全回收
 baton-worktree prune 05-feat-login
 ```
+
+三种宿主适配器均调用上述 Scope CLI；`--host` 控制各自 Hook 的输入/输出协议。建议配置 `--require-scope --protect-main`，并由消费方按本仓策略设置 `--allow-main`。WorkBuddy 配置使用 `.codebuddy/settings.json`；Antigravity App、CLI 和 IDE 使用工作区 `.agents/hooks.json`；Codex 使用 `.codex/hooks.json`。模板命令中的 `$(lab path worktree)` 适用于 POSIX shell，Windows 消费方应替换为 ReasonWeave Unit 的绝对路径。
+
+Scope Hook 覆盖的是识别出的原生文件写入/编辑工具，以及带有明确文件操作名称和路径参数的 MCP 工具。Shell 命令可以通过重定向、脚本、别名或子进程写文件，通用静态提取无法可靠证明目标路径；默认配置不匹配 Bash / `run_command`，消费方需记录并补齐该旁路。Hook 加载/信任状态也必须在实际客户端中核验。
 
 ---
 

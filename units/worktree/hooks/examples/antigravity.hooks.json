@@ -1,0 +1,16 @@
+{
+  "reasonweave-scope-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "write_file|edit_file|call_mcp_tool|mcp_.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$(lab path worktree)/hooks/scope-hook.mjs\" --host antigravity --require-scope --protect-main --allow-main \"docs/**,*.md\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
