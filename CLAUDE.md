@@ -35,8 +35,9 @@
 
 ### 6. Release 发布与版本纪律（权威细则见 `AGENTS.md §Release`）
 - **Lockstep 单一事实源**：发版统一 bump 根目录 `package.json` `"version"`，同步对齐全部 11 个 `units/*/VERSION.md`（经 `tests/cli-contract.test.mjs` 强制校验），仅在有实质改动的 Unit 更新 `CHANGELOG.md`；联动对齐 `README.md`、`INSTALL.md`、`使用说明.md`、`docs/CONSUMER-PROMPTS.md`。
+- **Agent 自主 Git 交付与发布（ADR-0025 Accepted）**：用户明确授权交付终点后，按 PR 与发布门禁连续推进；合并、发布须在授权范围内，OTP/安全密钥由用户输入。步骤和状态核验见 [SOP-05](docs/sop/05-release-pr-merge-github-release-sop.md) 与 [Playbook](units/playbook/docs/25-agent-autonomous-git-operations.md)。
 - **接入桩按需刷新**：仅当改动 `STUB_BODY` 导致 `stub:sha256` 变化时才执行 `baton install` 刷新载体并提示消费方升级桩。
-- **发布硬门禁与 Release Notes 规范**：`main` 干净工作树 $\to$ 全量 `npm test` + `npm pack --dry-run` + `baton link --check` 实测全绿 $\to$ `git tag -a vX.Y.Z` + `git push origin main --tags` + `npm publish --access public` $\to$ `lab sync-consumers`；Release Notes 须包含「摘要与迁移影响（桩/MCP 重载）」、「按 Unit 归类的实际变更」、「E1 实测证据」与「注意事项」。
+- **发布硬门禁与 Release Notes 规范**：干净 `main` 通过 `npm test` / `npm pack --dry-run` / `baton link --check` / `lab doctor` 后创建 tag 并精确推送；npm 发布后须显式基于同一 tag 创建 GitHub Release，再核验 npm 精确版本、dist-tag、Release 与消费方。步骤见 [SOP-05](docs/sop/05-release-pr-merge-github-release-sop.md)。Release Notes 须包含「摘要与迁移影响（桩/MCP 重载）」、「按 Unit 归类的实际变更」、「E1 实测证据」与「注意事项」。
 
 ### 7. Windows 平台适配红线（权威细则见 `AGENTS.md §Windows 平台适配与跨平台开发规范`）
 - **Shim 与免权限兼容**：同时兼容 `npm install -g` / `npm link` 的相对变量 shim（`%dp0%` / `%~dp0` / `$basedir`）与 `baton link` 的 `.cmd` / `.ps1`；`resolvesToEngine` 须展开相对变量并经 `fs.realpathSync` 穿透 junction，`baton doctor` 严禁仅凭 `existsSync` 报假绿灯；禁止依赖管理员符号链接或 POSIX `chmod`。

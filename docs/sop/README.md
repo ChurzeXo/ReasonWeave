@@ -13,6 +13,7 @@
 | **SOP-02** | [**日常端到端工程协同与三态流转 SOP**](02-day-to-day-engineering-sop.md) | 日常需求立项、工单派发、微观工程实测、三态裁决 (GO/NO-GO/BLOCKED)、受阻免责呈报与闭环回收 | `baton new`, `baton forward --wait`, `skills`, `baton receipt` |
 | **SOP-03** | [**Baton 跨端流转与自主双盲审计 SOP**](03-handoffs-and-audit-sop.md) | 跨 AI 客户端（Antigravity $\leftrightarrow$ ChatGPT/Claude）流转、防技能语义撞车、HMAC 防伪令牌核验、独立审计重跑 | `baton forward --blind`, `baton-audit-runner`, `baton reject` |
 | **SOP-04** | [**全局死代码清道夫与反未接线排查 SOP**](04-anti-orphan-governance-sop.md) | 提交前增量切片反假接线门禁、S1~S3 求解器自检、孤儿依赖与废弃凭据治理 | `lab-orphan check-diff --staged`, `check-deps`, `scan-secrets` |
+| **SOP-05** | [**分支、PR 合流与版本发布 SOP**](05-release-pr-merge-github-release-sop.md) | 从分支隔离、PR 审查和 `main` 合并，到 Git tag、npm 版本/dist-tag、GitHub Release 与消费方核验 | `git`, `gh`, `npm`, `lab doctor` |
 
 ---
 

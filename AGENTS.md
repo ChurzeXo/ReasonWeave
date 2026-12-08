@@ -109,6 +109,12 @@ docs/                辅助文档与待办 (docs/backlogs/)
 
 ## Release 发布与发布说明规范（Release Protocol · 强制）
 
+### Agent 自主 Git 交付与发布（ADR-0025 Accepted）
+
+- 用户明确委托交付目标后，Agent 连续完成必要的检查、原子提交、推送和 PR，不逐步索要“继续”；合并、正式 tag、npm 发布、GitHub Release 与消费方同步按用户授权终点执行。
+- Agent 分别核验 PR 合流、`main` commit、Git tag、npm 精确版本/dist-tag、GitHub Release 和消费方同步状态，不以一个状态推断另一个，也不把已发出命令当作完成证据。
+- OTP / 安全密钥 / 浏览器登录由用户在官方终端或客户端完成；禁止要求用户把验证码粘贴到聊天、伪造凭证或绕过保护规则。
+- 详细步骤与失败续办见 [SOP-05](docs/sop/05-release-pr-merge-github-release-sop.md)；授权边界见 [ADR-0025](group/architecture/adr/0025-agent-autonomous-git-operations.md) 与 [Playbook](units/playbook/docs/25-agent-autonomous-git-operations.md)。
 1. **发版前提与原子提交顺序**：
    - 必须且仅能在工作树干净的 `main` 分支执行发版。
    - 若涉及多个 Unit，必须遵循「**先共享底座（如 `bin/`），后业务 Unit，最后根文档与发布快照**」的原子 commit 顺序拆分提交；严禁跳过 `.githooks/pre-commit` 分发器（`10-review-gate` SAST 扫描 + `30-orphan-guard` 孤儿/接线对账）。
@@ -122,8 +128,8 @@ docs/                辅助文档与待办 (docs/backlogs/)
      - `npm pack --dry-run`（确认包名 `reasonweave-X.Y.Z.tgz`、`files` 白名单体积合理，且绝不含 `.handoffs/handoffs/`、`.handoffs/receipts/`、`.worktrees/` 等本地运行态数据）；
      - `baton link --check`（Exit 0：`package.json == VERSION.md == 引擎版本` 且全部载体 `stub:sha256` 一致）。
 4. **打 Tag、推仓、发布与收尾校验**：
-   - 依次执行 `git tag -a vX.Y.Z -m "Release reasonweave vX.Y.Z"` $\to$ `git push origin main --tags` $\to$ `npm publish --access public` $\to$ 本机运行 `lab sync-consumers` 与 `lab doctor`。
-   - **诚实汇报传播状态**：若 `npm publish` 返回 `+ reasonweave@X.Y.Z` 但立即执行 `npm view reasonweave dist-tags` 仍显示前一版本，须如实注明为 registry CDN 异步索引延迟，严禁虚报尚未观测到的远端响应。
+   - 在干净 `main` 创建 `vX.Y.Z` annotated tag；分别推送 `main` 与精确 tag（`git push origin main`、`git push origin vX.Y.Z`），并核验远端 tag commit；随后 `npm publish --access public`，再以同一 tag 显式创建并核验 GitHub Release，最后按授权运行 `lab sync-consumers` 与 `lab doctor`。Git tag、npm 包和 GitHub Release 是三个独立对象，任一成功不代表其余已完成。
+   - **诚实汇报传播状态**：`+ reasonweave@X.Y.Z` 表示 npm CLI 报告上传成功；仍须查询 `npm view reasonweave@X.Y.Z version` 与 `npm view reasonweave dist-tags --json`，并确认查询 registry。若结果滞后，记录确切输出并稍后复查；不得立即断言 CDN 延迟、虚报远端可见，也不得重复发布同一版本。
 5. **Release Notes / Changelog 标准模板（四段结构）**：
    - **① 版本摘要与升级影响**：一句话说明版本主旨 + 明确标出「是否变动 `stub:sha256`（消费方是否需重跑 `baton install`）」与「MCP 客户端是否需 Refresh/Restart」。
    - **② 按 Unit 分类变更（Added / Changed / Fixed）**：仅陈述本轮实际落盘并验证过的模块、文件、CLI/MCP 工具能力，禁止泛化夸大。
