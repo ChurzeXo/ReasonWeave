@@ -1,5 +1,28 @@
 # ReasonWeave Release Notes
 
+## [2.9.2] - 2026-12-08
+
+### ① 版本摘要与升级影响
+
+新增可直接交给 WorkBuddy 的新设备安装与已有设备升级提示词，并将设备级 ReasonWeave 安装与消费项目级 Scope Hook 配置分开说明。未变动 `STUB_BODY` / `stub:sha256:a34afaba`，消费方无需重跑 `baton install`；MCP 协议未变，无需 Refresh/Restart。
+
+### ② 按 Unit 分类变更（Added / Changed / Fixed）
+
+- **worktree**：补充 WorkBuddy 项目级 Hook 使用说明，并提供可复制的新安装和升级提示词入口；覆盖保留现有配置、客户端加载、阻断实测及 Shell/MCP 旁路汇报。
+- **全局文档**：新增 `docs/WORKBUDDY-INSTALL-UPGRADE-PROMPTS.md`，从根 `AGENTS.md`、README、《使用说明》和消费方提示词索引导航；同步 Lockstep 版本快照。
+
+### ③ 客观验证证据 (E1)
+
+- 最终 `env -u CODEX_SESSION_ID -u CODEX_THREAD_ID -u CODEX_TOOL_CALL_ID npm test`：Exit 0；12 组 Node 测试共 409 项通过、0 失败，S1–S3 求解器自检通过。OpenGrep 环境探针有超时告警，Python fallback 可用。
+- `npm pack --dry-run --json`：`reasonweave-2.9.2.tgz`，308 个文件，1,000,500 bytes packed / 2,873,127 bytes unpacked；包含 WorkBuddy 提示词，不含 `.handoffs/`、`.worktrees/`、`.codex/`。
+- `node bin/lab.mjs doctor`：Exit 0，11 个 Unit Lockstep 对齐；OpenGrep 版本探针超时告警。`node units/handoffs/handoff.mjs link --check`：Exit 0，版本与 `stub:sha256:a34afaba` 一致。
+- `node bin/lab.mjs orphan check-diff --staged`：Exit 0，新增孤儿 0；`code-review-graph impact --detail-level minimal`：索引已刷新，风险 low、0 个受影响节点（2 跳内）、0 个额外文件。
+
+### ④ 兼容与注意事项
+
+- 本版只增加文档，不改变 CLI 或运行时代码；不要求消费方刷新接入桩或重启 MCP。
+- 消费方需在 WorkBuddy 中按提示词完成项目配置、加载和真实阻断验证；npm 升级本身不会自动改写各项目的 Hook 配置。
+
 ## [2.9.1] - 2026-12-08
 
 ### ① 版本摘要与升级影响
