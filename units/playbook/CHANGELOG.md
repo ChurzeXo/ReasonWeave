@@ -1,6 +1,9 @@
 # Changelog — units/playbook
 
-## [Unreleased]
+## [2.9.1] - 2026-12-08
+
+### Added
+- 新增 Agent 自主 Git 交付 Playbook，覆盖 PR/main 合流、tag、npm 发布、GitHub Release 与失败续办边界（SOP-05 / ADR-0025）。
 
 ## [2.9.0] - 2026-12-08
 

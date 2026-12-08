@@ -119,7 +119,8 @@ playbook/
 │   ├── 21-spec-driven-reppit-closed-loop.md SDD 规约驱动开发与 RePPIT 分级工程防线 ← 新增
 │   ├── 22-multi-unit-git-branching.md 多 Unit Git 分支管理与提交原子性
 │   ├── 23-goal-driven-execution.md 项目事实源上的目标驱动长任务执行 ← 新增
-│   └── 24-workspace-management-four-locks.md 多工作区管理与四锁接入 SOP ← 新增
+│   ├── 24-workspace-management-four-locks.md 多工作区管理与四锁接入 SOP ← 新增
+│   └── 25-agent-autonomous-git-operations.md Agent 自主 Git 交付与发布边界
 ├── templates/                可直接改写的模板
 ├── references/               AEF 原文 + 外部链接索引
 └── examples/owisel.md        真实案例拆解

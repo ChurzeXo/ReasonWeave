@@ -1,5 +1,29 @@
 # ReasonWeave Release Notes
 
+## [2.9.1] - 2026-12-08
+
+### ① 版本摘要与升级影响
+
+新增从分支与 PR、main 合并、Git 标签、npm 发布到 GitHub Release 的完整发布 SOP，并同步 ADR-0025、Agent 规则与 Playbook。未变动 `STUB_BODY` / `stub:sha256:a34afaba`，消费方无需重跑 `baton install`；MCP 协议未变，无需 Refresh/Restart。
+
+### ② 按 Unit 分类变更（Added / Changed / Fixed）
+
+- **architecture / SOP**：新增 PR、合并、精确 Git 标签、npm 版本与 dist-tag、GitHub Release 的端到端流程和失败恢复指引。
+- **architecture / ADR**：接受 ADR-0025，明确 Agent Git 操作的授权边界与远端状态独立核验。
+- **playbook**：新增 Agent 自主 Git 发布生命周期方法论章节。
+- **全局 Agent 规则**：同步发布纪律与 SOP / ADR / Playbook 导航。
+
+### ③ 客观验证证据 (E1)
+
+- 最终 `npm test`：Exit 0；S1–S3 预检、各 Unit 测试、CLI 合同与文档版本对账全绿（CLI/Doc-Code 门禁 54 项通过，0 失败）。
+- `npm pack --dry-run --json`：307 个文件，997,814 bytes packed / 2,865,681 bytes unpacked；不含 `.handoffs/`、`.worktrees/`、`.codex/` 运行态目录。
+- `node bin/lab.mjs doctor` 与 `node units/handoffs/handoff.mjs link --check`：Exit 0，Lockstep 与接入桩核验通过。
+- 三个文档原子提交均通过 pre-commit review-gate、worktree scope、orphan-guard。
+
+### ④ 兼容与注意事项
+
+- 消费方无需重刷接入桩；MCP 客户端无需重启。
+- 本版只新增规范和文档，不改变 CLI 或运行时行为。
 ## [2.9.0] - 2026-12-08
 
 ### ① 版本摘要与升级影响
