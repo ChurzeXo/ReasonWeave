@@ -31,6 +31,7 @@
 | 0022 | 跨窗口断点续传的只读投影、Backlog 关闭契约收敛与开窗/关窗 SOP | Accepted | 2026-12-05 | backlog / handoffs / mcp-server / skills / global | `0022-cross-window-checkpoint-read-only-projection-and-window-sop.md` |
 | 0023 | 项目事实源上的目标启动、驱动执行与可核验进度 | Proposed | 2026-12-05 | handoffs / mcp-server / skills / global | `0023-goal-driven-execution-with-project-ssot.md` |
 | 0024 | 跨客户端工作流 Skill 入口与多维审计拆单 | Proposed | 2026-12-06 | skills / handoffs / global | `0024-reusable-workflow-skills-and-dimensional-audit-dispatch.md` |
+| 0025 | Agent 自主 Git 交付与发布边界 | Accepted | 2026-12-08 | global / adr / playbook | `0025-agent-autonomous-git-operations.md` |
 | 0026 | 通用多 Worktree 防混装、ADR 并发防撞与运行态污染守卫基础设施 | Accepted | 2026-12-06 | worktree / adr / preflight / global | `0026-multi-worktree-guardrails-and-collision-prevention.md` |
 | 0027 | 四锁工作区治理分层与消费方接入契约 | Accepted | 2026-12-07 | global / worktree / playbook | `0027-adr-0027.md` |
 | 0028 | npm 包体积预算与内容白名单治理 | Accepted | 2026-12-07 | global | `0028-npm.md` |
