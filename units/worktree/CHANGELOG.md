@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-08
+
 ### Added
 - **多宿主 Scope 写入前适配器**：新增统一 `hooks/scope-hook.mjs`，为 Codex、WorkBuddy、Antigravity 原生文件写入与可识别的文件类 MCP 工具调用共享 Scope 检查；附三种宿主配置模板及逐宿主允许/阻断集成测试。Shell 命令写文件未纳入覆盖范围，文档明确记录旁路。
 
