@@ -75,6 +75,8 @@ baton-worktree prune 05-feat-login
 
 Scope Hook 覆盖的是识别出的原生文件写入/编辑工具，以及带有明确文件操作名称和路径参数的 MCP 工具。Shell 命令可以通过重定向、脚本、别名或子进程写文件，通用静态提取无法可靠证明目标路径；默认配置不匹配 Bash / `run_command`，消费方需记录并补齐该旁路。Hook 加载/信任状态也必须在实际客户端中核验。
 
+WorkBuddy 在新设备安装 ReasonWeave 或升级既有设备时，可复制仓库随包分发的 [WorkBuddy 安装与升级提示词](../../docs/WORKBUDDY-INSTALL-UPGRADE-PROMPTS.md)。提示词将全局适配器检查与消费项目级 Hook 合并、加载和验证分开处理。
+
 ---
 
 ## 4. 目录结构约定
