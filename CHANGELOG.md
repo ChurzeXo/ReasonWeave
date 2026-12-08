@@ -1,5 +1,29 @@
 # ReasonWeave Release Notes
 
+## [2.9.0] - 2026-12-08
+
+### ① 版本摘要与升级影响
+
+新增共享 Worktree Scope 写入前 Hook，支持 Codex、WorkBuddy、Antigravity，并提供消费方 Agent 自助安装指引。未变动 `STUB_BODY` / `stub:sha256:a34afaba`，无需重跑 `baton install`；MCP Server 协议未变，无需因本次发布重启 MCP。消费方需按使用说明安装项目级 Hook，并按客户端要求审阅、信任或重载。
+
+### ② 按 Unit 分类变更（Added / Changed / Fixed）
+
+- **worktree**：新增共享 `scope-hook.mjs`、三种宿主模板及逐宿主允许/阻断测试；识别到文件写入但无法解析目标路径时 fail closed。任意 Bash / `run_command` 和未知 MCP 写入路径明确列为旁路。
+- **playbook**：四锁 SOP 增加多宿主 Hook 配置与覆盖边界。
+- **仓库文档**：README 与《使用说明》新增 Agent 自助配置步骤、客户端配置路径、全局更新授权边界、保留现有 Hook 的合并规则和实测要求。
+
+### ③ 客观验证证据 (E1)
+
+- 最终 `npm test`：Exit 0；11 组测试共 402 项通过、0 失败。运行时使用当前仓库的临时 Baton shim，并清理宿主注入的会话变量。
+- `npm pack --dry-run --json`：304 个文件，989,849 bytes packed / 2,847,549 bytes unpacked；包含 README、《使用说明》和多宿主适配器，不含 `.handoffs/`、`.worktrees/` 运行态数据。
+- `node bin/lab.mjs doctor`：Exit 0，11 Unit 版本对齐；OpenGrep 版本探针超时告警。`node units/handoffs/handoff.mjs link --check`：Exit 0，版本与 `stub:sha256:a34afaba` 一致。
+
+### ④ 兼容与注意事项
+
+- 本次不修改接入桩，不要求消费方刷新 `baton install`；只需更新全局包并按实际宿主合并 Hook 配置。
+- Hook 默认只覆盖宿主原生文件写入/编辑工具与可识别、带目标路径的文件类 MCP 操作；任意 Shell 写入和未知 MCP 操作需由消费方记录并以沙箱及提交门禁补足。
+- Hook 配置按项目级落盘；Codex 等客户端需完成各自的信任/重载流程后才算启用。
+
 ## [2.8.4] - 2026-12-07
 
 ### ① 版本摘要与升级影响
