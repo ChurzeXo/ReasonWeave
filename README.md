@@ -200,6 +200,10 @@ baton-worktree prune <ID>
 
 完整接入步骤、状态表和回收安全约束见 [多工作区管理与四锁接入 SOP](units/playbook/docs/24-workspace-management-four-locks.md)。
 
+#### 让 Agent 自助配置写入前 Hook
+
+在消费方项目中，可让当前 Agent 检查并配置项目级 Hook。Agent 应先确认全局 ReasonWeave 已包含 `$(lab path worktree)/hooks/scope-hook.mjs`，再为当前项目实际使用的 Codex、WorkBuddy 或 Antigravity 合并对应模板；用户要求全客户端接入时再配置三者。保留现有 Hook，不覆盖用户级配置。Codex Hook 还需在 `/hooks` 审阅并信任；各客户端都要按其要求重载并实测拦截。模板、检查步骤和可复制的 Agent 指令见[《使用说明》的多宿主 Hook 自助接入章节](使用说明.md#multi-host-scope-hook-setup)。
+
 ### 4. `baton-audit-runner` — 双盲审计自动化运行器
 ```bash
 baton-audit-runner run <ID> [--auto-receipt] # 在无上下文隔离进程中自动重跑测试命令，Exit 0 自动签发回执
