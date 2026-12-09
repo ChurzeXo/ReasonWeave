@@ -19,7 +19,9 @@
 - 反向用例：不存在的版本 `9.9.9` → Exit 1；`--json` 输出结构经解析校验。
 - 工作流 YAML 经解析校验：触发器 `push` + `workflow_dispatch`，13 步，`contents: write`；Release 说明提取逻辑对 v2.11.0 段实测通过。
 - 新工作流端到端 CI 实测：run `48263361102`（`workflow_dispatch`, branch `arch/release/single-tag-entry`）**13 步全绿 / conclusion=success**——含长期红灯的 `npm test`、幂等跳过重复 `publish` 与 `create`、以及四对象核验 `5/5`。修复前同一工作流连续多次在 `npm test` 失败（5 fail / 4 cancel）。
-- v2.11.1 首次真实 tag 触发实测：见下方 ④ 的发布记录。
+- v2.11.1 首次真实 tag 触发实测（run `48268316418`，`event=push`, ref `v2.11.1`）：前 12 步全绿，`npm publish` 返回 `+ reasonweave@2.11.1`，GitHub Release 基于同一 tag 创建成功；末步核验报 npm 两项 404 → 定位为 **registry 异步传播**（publish 于 `09:14:16` 返回成功，`09:14:21` 查询仍 404，约 `155s` 后方可见），非发布失败。随后手工核验 `5/5` 全通过、Exit 0。
+- 由此新增 `--wait` 重试：`lab release verify <ver> --wait [次数]` 对 npm 两项按 15s 间隔重试（默认 20 次 ≈ 5 分钟），git / gh 两项永不重试。工作流核验步骤已带 `--wait`。实测：已存在版本 5.2s 一次通过（不空转）；不存在版本按指定次数重试后正确失败。
+- `node --test tests/release-verify.test.mjs`：15/15 通过（新增 5 项重试用例，含「默认不重试」「dist-tag 命令成功但值未更新仍需重试」）。
 
 ### ④ 兼容与注意事项
 - 维护者今后发版只需推送 `v*` tag，不要再手工 `npm publish` 或 `gh release create`；OTP 仍由用户在官方终端完成。

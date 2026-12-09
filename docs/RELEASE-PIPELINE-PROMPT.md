@@ -140,16 +140,21 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Verify four release objects
-        run: node bin/lab.mjs release verify "${{ steps.ver.outputs.version }}"
+        # --wait 不可省：npm 发布后 registry 异步生效（实测 2.5 分钟才可见），
+        # 裸查询必然 404 → 假红灯。只对 npm 两项重试，git/gh 仍单次判定。
+        run: node bin/lab.mjs release verify "${{ steps.ver.outputs.version }}" --wait
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}    # 漏这个 → 核验步骤必失败
 ```
 
-### 三个必须避开的坑（都真实踩过）
+### 四个必须避开的坑（全部真实踩过）
 
 1. **核验步骤漏 `GH_TOKEN`**：`gh release view` 在 CI 里没有 token 会直接报错，整步失败。上面最后一步显式传了。
 2. **`fetch-depth: 0` 不能省**：祖先判定（`git merge-base --is-ancestor`）需要完整历史，浅克隆会让核验误判。
 3. **tag 触发是 detached HEAD**：这是与"分支触发"最大的行为差异。任何依赖当前分支名的脚本都要改用 `GITHUB_REF_NAME`。
+4. **npm 发布是异步的（最坑的一个）**：`npm publish` 打印 `+ pkg@ver` 只代表**提交成功**，不代表 registry 已可查。实测 v2.11.1 发布步骤在 `09:14:16` 返回成功，核验步骤 `09:14:21` 查询拿到 `E404`，约 `155s` 后才可见。**如果核验紧跟发布执行，必须带重试等待**，否则每次发版都会假红灯。
+
+   > 判据细节：`npm view <pkg> dist-tags` 在版本未生效时**依然成功返回旧 latest**，所以重试条件必须是"`latest` 不等于目标版本"，不能只看命令是否失败。
 
 ---
 
@@ -167,9 +172,11 @@ jobs:
 
 **第 2 项的判据是祖先关系，不是相等。** 这是实战修正：最初要求 tag commit `== origin/main HEAD`，结果发版后 main 继续前进（合并下个 PR）就误报失败。正确语义是"tag 锚定的提交已在 main 历史中"。
 
-任一项失败 → exit 1。**核验未通过不得宣称发布完成。**
+**第 3、4 项必须支持重试等待**，原因见 §2 第 4 坑。建议实现：`--wait` 模式对 npm 两项按 15s 间隔重试至多 20 次（≈5 分钟），默认不重试（避免掩盖真实缺陷）。git / gh 两项永不重试——它们立刻一致，重试只会把真问题拖成超时。
 
-实现建议：把命令执行器做成可注入参数（`verifyRelease(version, { exec })`），单测用桩执行器，不依赖网络与真实仓库。
+任一失败 → exit 1。**核验未通过不得宣称发布完成。**
+
+实现建议：把命令执行器与 sleep 都做成可注入参数（`verifyRelease(version, { exec, attempts, sleep })`），单测用桩执行器，不依赖网络、不真实等待。
 
 ---
 
@@ -206,7 +213,8 @@ jobs:
 |---|---|---|
 | CI 在测试步骤失败 | 读 `gh run view <id> --log-failed` 定位真实用例，修代码或修测试 | 跳过用例、`continue-on-error`、放宽断言 |
 | publish 报 EOTP | 请人在官方终端执行 publish | Agent 索取验证码、尝试绕过 2FA |
-| publish 成功但 404 | 重查 registry，确认查的是同一 registry | 重复 publish 同一版本（版本不可覆盖） |
+| publish 成功但 404 | 重查 registry（等待 2–5 分钟）；这是异步传播，不是失败 | 重复 publish 同一版本（版本不可覆盖） |
+| 核验报 npm 404 但 publish 步骤绿 | 看 publish 日志是否有 `+ pkg@ver`：有则等传播，重跑核验即可 | 重新打 tag、重新 publish |
 | Release 未创建 | 复用已推 tag 单独 `gh release create` 或重跑 `workflow_dispatch` | 重新打 tag（tag 不可移动） |
 | 核验失败 | 定位缺失对象，只补缺失的那一项 | 口头宣称完成、用旧记录充数 |
 | 工作流整体红灯 | 用 `workflow_dispatch(version)` 补发 | 把幂等步骤误判为失败而重复处理 |
@@ -232,6 +240,7 @@ jobs:
 | `release: published` 触发发包 | 与发布顺序相反，包已存在必红灯 |
 | Agent 手工 `npm publish` 绕过 CI | 绕过测试门禁，且会与 CI 抢同版本 |
 | 用 `latest` 已更新判断发布成功 | `latest` 有 CDN 传播延迟，且精确版本可能未上传 |
+| 核验紧跟 publish 且不带重试 | npm 异步处理需 1–3 分钟生效，必出假红灯 |
 | tag commit 必须等于 main HEAD | 发版后 main 前进即误报，应判祖先关系 |
 | 拆成 publish.yml + release.yml 两个工作流 | 依赖执行顺序假设，任一失败链路断裂 |
 | 测试串行化当成治红灯的万能药 | 只解决竞态；真实缺陷（如未捕获的 spawn error）仍在 |

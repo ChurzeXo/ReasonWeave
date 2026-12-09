@@ -42,8 +42,33 @@ function makeCheck(name, result, pass, detail) {
   };
 }
 
+/**
+ * 同步 sleep（不引第三方依赖）。npm 发布为异步处理：CLI 返回 `+ pkg@ver` 后，
+ * registry 仍可能数分钟不可见（实测 v2.11.1 约 155s）。故 --wait 模式下需阻塞重试。
+ */
+function syncSleep(ms) {
+  if (!ms || ms <= 0) return;
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/**
+ * npm registry 查询专用重试：仅在 attempts > 1（--wait）时生效。
+ * 只对 npm 两项重试——git / gh 是立刻一致的，对它们重试只会掩盖真实缺陷。
+ */
+function execWithRetry(exec, command, args, attempts, delayMs, sleep) {
+  let result = exec(command, args);
+  for (let i = 1; i < attempts && !result.ok; i += 1) {
+    sleep(delayMs);
+    result = exec(command, args);
+  }
+  return result;
+}
+
 export function verifyRelease(version, deps = {}) {
   const exec = deps.exec || defaultExec;
+  const attempts = Math.max(1, Number(deps.attempts) || 1);
+  const delayMs = Number.isFinite(deps.delayMs) ? deps.delayMs : 15000;
+  const sleep = deps.sleep || syncSleep;
   const tag = `v${version}`;
   const checks = [];
 
@@ -71,15 +96,25 @@ export function verifyRelease(version, deps = {}) {
     tagOk ? `${tag} → ${tagSha} 已合入 origin/main（HEAD ${headSha}）` : `${tag} 未推送或其锚定提交未合入 origin/main`));
 
   // 3. npm 精确版本：npm 包不可覆盖，精确版本存在才是真实发布。
-  const npmExact = exec('npm', ['view', `${PKG_NAME}@${version}`, 'version', '--registry=' + REGISTRY]);
+  //    发布后 registry 异步生效，故按 attempts 重试（默认 1 次即不重试，CI 传 --wait）。
+  const npmExact = execWithRetry(exec,
+    'npm', ['view', `${PKG_NAME}@${version}`, 'version', '--registry=' + REGISTRY],
+    attempts, delayMs, sleep);
   const npmOk = npmExact.ok && npmExact.out.trim() === version;
   checks.push(makeCheck('npm 精确版本', npmExact, npmOk,
-    npmOk ? `${PKG_NAME}@${version}` : `${PKG_NAME}@${version} 在 registry 不可见`));
+    npmOk ? `${PKG_NAME}@${version}` : `${PKG_NAME}@${version} 在 registry 不可见（发布后可能仍在处理，可用 --wait 重试）`));
 
   // 4. dist-tag：精确版本存在不代表是默认安装版本。
-  const distTags = exec('npm', ['view', PKG_NAME, 'dist-tags', '--json', '--registry=' + REGISTRY]);
+  //    注意：版本尚未生效时该命令依然成功并返回旧的 latest，因此重试条件是「latest 不等」而非「命令失败」。
+  const distArgs = ['view', PKG_NAME, 'dist-tags', '--json', '--registry=' + REGISTRY];
+  let distTags = exec('npm', distArgs);
   let latest = '';
-  try { latest = JSON.parse(distTags.out).latest || ''; } catch { /* 输出非 JSON 时按缺失处理 */ }
+  for (let i = 1; i <= attempts; i += 1) {
+    try { latest = JSON.parse(distTags.out).latest || ''; } catch { latest = ''; }
+    if (latest === version || i >= attempts) break;
+    sleep(delayMs);
+    distTags = exec('npm', distArgs);
+  }
   const distOk = distTags.ok && latest === version;
   checks.push(makeCheck('npm latest 标签', distTags, distOk,
     distOk ? `latest = ${version}` : `latest = ${latest || '未知'}，期望 ${version}`));
@@ -113,9 +148,11 @@ function printReport(report, asJson) {
 function main() {
   const argv = process.argv.slice(2);
   if (argv.includes('--help') || argv.includes('-h')) {
-    console.log(`用法: lab release verify [版本号] [--json]
-  version    形如 2.11.0（可带 v 前缀）；省略时读取 package.json 版本
+    console.log(`用法: lab release verify [版本号] [--json] [--wait [次数]]
+  version    形如 2.11.1（可带 v 前缀）；省略时读取 package.json 版本
   --json     输出结构化 JSON，便于 CI 消费
+  --wait     发布后立即核验时使用：对 npm 两项按 15s 间隔重试（默认 20 次 ≈ 5 分钟），
+             以吸收 registry 异步生效延迟（实测可达 ~155s）。默认不重试。
 退出码: 全部通过 0；任一项缺失 1`);
     process.exit(0);
   }
@@ -125,12 +162,19 @@ function main() {
   }
 
   const asJson = argv.includes('--json');
+  // --wait [次数]：次数可省略，省略时用默认值。
+  const waitIdx = argv.indexOf('--wait');
+  let attempts = 1;
+  if (waitIdx >= 0) {
+    const next = argv[waitIdx + 1];
+    attempts = next && /^\d+$/.test(next) ? Math.max(1, Number(next)) : 20;
+  }
   // 经 `lab release verify <ver>` 转发时 argv 首项是子命令名 verify；直接 `node release-verify.mjs <ver>` 时没有。
-  const raw = argv.find((a) => !a.startsWith('-') && a !== 'verify');
+  const raw = argv.find((a) => !a.startsWith('-') && a !== 'verify' && !/^\d+$/.test(a));
   const pkgVersion = JSON.parse(fs.readFileSync(path.join(PKG_ROOT, 'package.json'), 'utf8')).version;
   const version = (raw || pkgVersion).replace(/^v/, '');
 
-  const report = verifyRelease(version);
+  const report = verifyRelease(version, { attempts });
   printReport(report, asJson);
   process.exit(report.ok ? 0 : 1);
 }

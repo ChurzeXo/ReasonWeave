@@ -12,7 +12,10 @@ const SHA = '1fd99721b4c62237aa1833a02d551a615a56c6f5';
 function stubExec(overrides = {}) {
   return (command, args) => {
     const key = [command, ...args.slice(0, 3)].join(' ');
-    if (overrides[key]) return overrides[key];
+    // override 可以是结果对象，也可以是返回结果的函数（用于模拟多次调用状态变化）。
+    if (overrides[key]) {
+      return typeof overrides[key] === 'function' ? overrides[key](command, args) : overrides[key];
+    }
     if (command === 'git' && args[0] === 'rev-parse') return { ok: true, out: SHA + '\n' };
     if (command === 'git' && args[0] === 'log') return { ok: true, out: 'Merge pull request #10 from ChurzeXo/arch/handoffs\n' };
     if (command === 'git' && args[0] === 'ls-remote') {
@@ -99,6 +102,77 @@ test('release verify: 报告为纯数据，--json 消费无需二次执行', () 
   assert.doesNotThrow(() => JSON.stringify(report));
   assert.equal(typeof report.ok, 'boolean');
   assert.equal(report.tag, 'v2.11.0');
+});
+
+// --- registry 异步传播重试（实战：v2.11.1 发布后约 155s 才可见，裸查询必 404）---
+
+test('release verify: 默认不重试——首查缺失即判定失败（避免掩盖真实缺陷）', () => {
+  let calls = 0;
+  const exec = stubExec({
+    'npm view reasonweave@2.11.0 version': () => {
+      calls += 1;
+      return { ok: false, out: '', err: 'E404 Not Found' };
+    },
+  });
+  const report = verifyRelease('2.11.0', { exec, sleep: () => { calls += 1000; } });
+  assert.equal(report.ok, false);
+  assert.equal(report.checks[2].ok, false);
+  assert.equal(calls, 1, '默认 attempts=1，只应查询一次');
+});
+
+test('release verify: --wait 模式下重试可吸收 registry 传播延迟', () => {
+  let exactCalls = 0;
+  let latestCalls = 0;
+  let slept = 0;
+  const exec = (command, args) => {
+    const key = [command, ...args.slice(0, 3)].join(' ');
+    if (key === 'npm view reasonweave@2.11.0 version') {
+      exactCalls += 1;
+      // 前两次模拟「仍在处理」，第三次才可见
+      return exactCalls < 3 ? { ok: false, out: '', err: 'E404' } : { ok: true, out: '2.11.0\n' };
+    }
+    if (key === 'npm view reasonweave dist-tags') {
+      latestCalls += 1;
+      return { ok: true, out: latestCalls < 3 ? '{"latest":"2.10.0"}\n' : '{"latest":"2.11.0"}\n' };
+    }
+    return stubExec()(command, args);
+  };
+  const report = verifyRelease('2.11.0', { exec, attempts: 5, sleep: () => { slept += 1; } });
+  assert.equal(report.ok, true, '重试后应判定通过');
+  assert.equal(exactCalls, 3);
+  assert.equal(latestCalls, 3);
+  assert.ok(slept >= 4, `应实际等待过（git/gh 不重试，npm 两项各等 2 次），实际 ${slept}`);
+});
+
+test('release verify: --wait 耗尽重试仍缺失则失败', () => {
+  const exec = stubExec({
+    'npm view reasonweave@2.11.0 version': { ok: false, out: '', err: 'E404 Not Found' },
+  });
+  const report = verifyRelease('2.11.0', { exec, attempts: 3, sleep: () => {} });
+  assert.equal(report.ok, false);
+  assert.equal(report.checks[2].ok, false);
+  assert.match(report.checks[2].detail, /--wait/);
+});
+
+test('release verify: dist-tag 即使命令成功但 latest 未更新，--wait 也会重试', () => {
+  // 关键差异：版本未生效时 dist-tags 命令依然成功并返回旧 latest，
+  // 若按「命令失败」决定是否重试就会漏掉这一项。
+  let calls = 0;
+  const exec = stubExec({
+    'npm view reasonweave dist-tags': () => {
+      calls += 1;
+      return { ok: true, out: '{"latest":"2.10.0"}\n' };
+    },
+  });
+  const report = verifyRelease('2.11.0', { exec, attempts: 4, sleep: () => {} });
+  assert.equal(calls, 4, '应按 attempts 重试到上限');
+  assert.equal(report.checks[3].ok, false);
+});
+
+test('release verify CLI: --help 暴露 --wait 与默认重试说明', () => {
+  const out = execFileSync('node', [script, '--help'], { encoding: 'utf8' });
+  assert.match(out, /--wait/);
+  assert.match(out, /15s|重试/);
 });
 
 const script = path.join(REPO_ROOT, 'scripts', 'release-verify.mjs');

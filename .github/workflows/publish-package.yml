@@ -118,6 +118,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Verify four release objects
-        run: node bin/lab.mjs release verify "${{ steps.ver.outputs.version }}"
+        # --wait：npm 发布后 registry 异步生效（实测 v2.11.1 约 155s 才可见），
+        # 裸查询会 404 导致假红灯。只对 npm 两项重试，git/gh 仍单次判定。
+        run: node bin/lab.mjs release verify "${{ steps.ver.outputs.version }}" --wait
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
