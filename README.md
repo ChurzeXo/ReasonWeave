@@ -77,12 +77,13 @@ npm link
 
 ### 可复用 Agent 工作流 Skills
 
-ReasonWeave 的 Skills 可按宿主安装。**Codex 使用 `$rw-start` 或 `/skills`；Claude Code 可把同一批 Skills 暴露为字面 `/rw-start`、`/rw-audit` 和 `/rw-audit-matrix`。**不同客户端的命令注册机制不通用。
+ReasonWeave 的 Skills 可按宿主安装。**Codex 使用 `$rw-start` 或 `/skills`；Claude Code 可把同一批 Skills 暴露为字面 `/rw-start`、`/rw-audit` 和 `/rw-audit-matrix`；WorkBuddy 通过 Skill 目录挂载，按 WorkBuddy 原生 Skill 加载/选择器调用。**不同客户端的命令注册机制不通用；字面 `/rw-*` 仍只有 Claude Code 官方支持，WorkBuddy 侧不是斜杠命令。
 
 ```bash
 cd /path/to/your-project
 lab skills install --project --client codex       # Codex: $rw-start 或 /skills
 lab skills install --project --client claude-code # Claude Code: /rw-start 等
+lab skills install --project --client workbuddy   # WorkBuddy: .workbuddy/skills 目录挂载
 ```
 
 Codex 目前不提供受支持的根级自定义 `/rw-*` 注册方式；其旧 [Custom Prompts](https://developers.openai.com/codex/custom-prompts) 机制已弃用。不要把 `/prompts:rw-start` 或 Skill 名称误称为 Codex 的 `/rw-start` 命令。

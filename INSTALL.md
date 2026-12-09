@@ -169,6 +169,17 @@ lab skills install --project --client claude-code
 
 Claude Code 将这些工作流作为原生斜杠技能提供：`/rw-start`、`/rw-audit`、`/rw-audit-matrix`。也可用 `--global --client claude-code` 安装到用户级 `~/.claude/skills/`。如果目标目录已存在同名技能，安装器会拒绝覆盖。
 
+### WorkBuddy（Skill 目录挂载）
+
+WorkBuddy 只读取 `~/.workbuddy/skills` 与 `<项目>/.workbuddy/skills`。在消费项目根目录挂载：
+
+```bash
+lab skills install --project --client workbuddy   # <项目>/.workbuddy/skills/
+lab skills install --global --client workbuddy    # ~/.workbuddy/skills/
+```
+
+WorkBuddy 侧是 **Skill 目录挂载**，调用方式以 WorkBuddy 原生 Skill 加载/选择器为准；不要声称 WorkBuddy 获得字面 `/rw-*` 斜杠命令，字面 `/rw-*` 仍只有 Claude Code 官方支持。若目标目录已存在同名技能，安装器同样拒绝覆盖。
+
 ### 其他支持 Skills 的客户端
 
 - 如果客户端明确支持并启用了 MCP Skills 扩展，可按其原生审批和加载流程激活 ReasonWeave 提供的 Skill；仅能读取 `SKILL.md` 资源不代表已加载或已激活。
