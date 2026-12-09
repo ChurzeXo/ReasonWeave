@@ -29,7 +29,7 @@
 - **路径 / 换行 / NTFS 锁**：路径与 `PATH` 规范化后大小写不敏感比对；解析器兼容 `CRLF/LF`；核心文件 I/O 走指数退避防 `EBUSY/EPERM`；禁硬编码 `/bin/sh`/`which`/`ln -sf`；相关改动须补跨平台模拟单测。
 
 ## Release 发布纪律（ADR-0025 Accepted）
-- **完整流程与失败续办**：严格按 [SOP-05](docs/sop/05-release-pr-merge-github-release-sop.md) 与 [Playbook §25](units/playbook/docs/25-agent-autonomous-git-operations.md) 执行；推 `v*` tag 是唯一发版入口（ADR-0029），跨项目复用模板见 [docs/RELEASE-PIPELINE-PROMPT.md](docs/RELEASE-PIPELINE-PROMPT.md)。
+- **完整流程与失败续办**：严格按 [SOP-05](docs/sop/05-release-pr-merge-github-release-sop.md) 与 [Playbook §25](units/playbook/docs/25-agent-autonomous-git-operations.md) 执行；推 `v*` tag 是唯一发版入口（ADR-0029），跨项目复用模板见 [docs/RELEASE-PIPELINE-PROMPT.md](docs/RELEASE-PIPELINE-PROMPT.md)；已有成品参考包时按 [落地配置提示词](docs/release-pipeline/LANDING-PROMPT.md) 配置，不要从零重写工作流与脚本。
 - **授权与核验**：仅在干净 `main` 发版；用户委托交付终点后连续推进，OTP/安全密钥由用户在官方终端完成；分别独立核验 PR 合流、`main` commit、Git tag、`npm view reasonweave@X.Y.Z` / `dist-tags`、GitHub Release 与 `lab sync-consumers`，禁以一推多。
 - **发版门禁与桩判定**：发版前必过 `npm test`、`npm pack --dry-run`、`baton link --check`；仅改 `STUB_BODY` 时才跑 `baton install` 刷新载体；Release Notes 须含「摘要与桩/MCP 影响、按 Unit 变更、E1 实测证据、注意事项」四段。
 - **单一入口与强制核验（ADR-0029 Accepted）**：推送 `vX.Y.Z` tag 是正式发版唯一入口，工作流一次完成 test → 发包 → 建 Release → 核验；创建 Release 不再触发工作流。发布动作幂等，重跑不重复发包/建 Release。收尾必须执行 `lab release verify X.Y.Z`（CI 用 `--json`），五项缺一即非零退出，不得以「命令未抛异常」宣称发布完成。

@@ -2,13 +2,14 @@
 
 ## 为什么这一步是「关键」
 
-发布管线有**两类**指令，职责不同，缺一不可：
+发布管线有**三类**指令，职责不同，缺一不可：
 
 | 文件 | 职责 | 读它的时机 |
 |---|---|---|
-| `RELEASE-PIPELINE-PROMPT.md` | **搭建**管线的指令（一次性） | 建管线时投喂给 Agent |
-| **`AGENTS.md`** | **发布方式**的硬规则（运行期） | Agent **每次会话冷启动** |
-| `README.md` | 人类入口指针 + Agent 兜底 | 人看、Agent 兜底 |
+| `RELEASE-PIPELINE-PROMPT.md` §0 | 无成品包时**从零搭建**（一次性） | 建管线时投喂给 Agent |
+| **`LANDING-PROMPT.md` §2** | 已有成品包时**落地配置**（一次性） | 接入时投喂给 Agent |
+| **`AGENTS.md`**（本文件片段 1） | **发布方式**的硬规则（运行期） | Agent **每次会话冷启动** |
+| `README.md`（本文件片段 2） | 人类入口指针 + Agent 兜底 | 人看、Agent 兜底 |
 | SOP | 详细操作步骤 | 具体执行时查 |
 
 **关键点**：Agent 冷启动只读 `AGENTS.md`，不会主动去翻 `RELEASE-PIPELINE-PROMPT.md`。要让 Agent **自主识别**「推 `v*` tag 是唯一发版入口、严禁手工 `npm publish`、收尾必跑核验」，这三条硬规则必须落在 `AGENTS.md`——否则每次发版都得人重新投喂提示词，谈不上「自主」。
@@ -48,7 +49,7 @@
 
 正式发版只有一个入口：推送 `vX.Y.Z` tag，CI 自动完成测试、发包、建 Release 与五项核验。
 维护者**不要**手工 `npm publish` 或 `gh release create`。
-详见 [docs/RELEASE-PIPELINE-PROMPT.md](docs/RELEASE-PIPELINE-PROMPT.md) 与 [docs/sop/](docs/sop/)。
+发布纪律见 `AGENTS.md` 的「发布」节，管线实现见 [.github/workflows/publish-package.yml](.github/workflows/publish-package.yml)。
 升级本地包：`npm update -g <pkg>`
 ```
 
@@ -56,9 +57,10 @@
 
 ## 落库清单（复制到目标仓时逐项打勾）
 
-- [ ] `.github/workflows/publish-package.yml` + `scripts/*.mjs`（改 4 个变量，见本包 README）
+- [ ] 先按 [`LANDING-PROMPT.md`](LANDING-PROMPT.md) §2 投喂落地指令（含 5 文件复制与 4 变量替换）
+- [ ] `.github/workflows/publish-package.yml` + `scripts/*.mjs` + `tests/*.test.mjs`（改 4 个变量，见本包 README）
 - [ ] **AGENTS.md 加入「发布」硬规则**（片段 1）
 - [ ] **README.md 加入「发布」指针**（片段 2）
-- [ ] SOP 落 `docs/sop/` 并在 AGENTS.md / README 挂指针
+- [ ] （可选）把本套 SOP 落 `docs/sop/`；不落时 README 指针指向 `AGENTS.md` 与工作流文件即可，不要挂空链接
 - [ ] Secrets：`NPM_TOKEN`；branch protection：`main` Require pull request
 - [ ] 至少一次真实 `v*` tag 触发 run 作为验收证据

@@ -9,6 +9,11 @@
 
 ## 0. 直接可用的提示词（复制这一段）
 
+> **先选路径**：本节是**从零搭建**提示词（让 Agent 自己写出工作流与脚本）。
+> 若已有成品参考包 `release-pipeline/`，**不要投喂本节**——改用
+> [`release-pipeline/LANDING-PROMPT.md`](release-pipeline/LANDING-PROMPT.md) §2 的落地提示词，
+> 否则 Agent 会重写成品包，重新踩 §2 记录的四个坑。
+
 ```text
 请为本仓库建立标准发布流程，严格按以下约束实施，不要自创变体：
 
@@ -270,7 +275,8 @@ jobs:
 - `scripts/extract-release-notes.mjs` —— CHANGELOG 段提取（缺失/空段明确报错）
 - `tests/*.test.mjs` —— 24/24 单测（各失败分支 + 重试 + semver + merge-agnostic 祖先判据）
 - `landing-snippets.md` —— 「让 Agent 自主识别发布方式」的 AGENTS.md / README.md 落库片段（两条可直接复制）
+- `LANDING-PROMPT.md` —— 「已有成品包 → 落地配置」的可投喂提示词（一次性执行指令，非运行期规则）
 
-落地只需：复制文件 → 改 §1 四个变量 → 配 `NPM_TOKEN` → 开 branch protection。详见 [`release-pipeline/README.md`](release-pipeline/README.md)。
+落地只需：复制 5 个文件 → 改 §1 四个变量 → 配 `NPM_TOKEN` → 开 branch protection。文件清单与前置条件见 [`release-pipeline/README.md`](release-pipeline/README.md)；**可直接投喂给目标仓 Agent 的完整落地指令**见 [`release-pipeline/LANDING-PROMPT.md`](release-pipeline/LANDING-PROMPT.md) §2（含工序、禁止项与验收判据）。
 
 **关键：要让目标仓的 Agent 自主识别发布方式，不能只靠本文档（一次性投喂）**。Agent 冷启动只读 `AGENTS.md`，不会主动翻本提示词。三条硬规则——唯一 tag 入口、严禁手工 `npm publish`、收尾五项核验——必须落进目标仓的 `AGENTS.md`，并在 `README.md` 挂指针。可直接复制的片段见 [`release-pipeline/landing-snippets.md`](release-pipeline/landing-snippets.md)。

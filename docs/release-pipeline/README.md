@@ -1,6 +1,6 @@
 # 标准发布流程参考包（跨项目复用）
 
-把「单一 tag 入口 + 五项独立核验 + 幂等发布」落地到任意 GitHub npm 仓库的**可直接落地实现**。配套提示词见 [`../RELEASE-PIPELINE-PROMPT.md`](../RELEASE-PIPELINE-PROMPT.md)；本目录是那份提示词对应的**无占位符、已通过单测**的成品。
+把「单一 tag 入口 + 五项独立核验 + 幂等发布」落地到任意 GitHub npm 仓库的**可直接落地实现**。从零搭建提示词见 [`../RELEASE-PIPELINE-PROMPT.md`](../RELEASE-PIPELINE-PROMPT.md)；**已有本成品包时改投喂 [`LANDING-PROMPT.md`](LANDING-PROMPT.md) §2**（复制 + 改四变量 + 接线 + 实测），不要再从零重写。本目录是那份提示词对应的**无占位符、已通过单测**的成品。
 
 ## 目录映射（复制到目标仓库的位置）
 
@@ -12,6 +12,7 @@
 | `tests/release-verify.test.mjs` | `tests/release-verify.test.mjs` | 核验门禁单测（17 项） |
 | `tests/extract-release-notes.test.mjs` | `tests/extract-release-notes.test.mjs` | 提取脚本单测（7 项） |
 | `landing-snippets.md` | （不复制，作落库指南） | 目标仓 AGENTS.md / README.md 的「发布」片段 |
+| `LANDING-PROMPT.md` | （不复制，作落地指令） | 可直接投喂给目标仓 Agent 的配置提示词 |
 
 ## 落地前只需改 4 个变量（工作流 `jobs.publish.env`）
 

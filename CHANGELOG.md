@@ -1,5 +1,10 @@
 # ReasonWeave Release Notes
 
+## [Unreleased]
+
+- **文档（release）**：`docs/RELEASE-PIPELINE-PROMPT.md` 硬化为跨项目模板并附成品参考包 `docs/release-pipeline/`（工作流 + 2 脚本 + 2 单测 + 落库片段，24/24 通过）；新增 `docs/release-pipeline/LANDING-PROMPT.md`——「已有成品包 → 落地配置」的可投喂提示词，补齐「从零搭建 / 一次性落地 / 运行期硬规则」三类指令的路由，避免消费方误投喂 §0 而重写成品包。根 README / SOP 索引 / AGENTS.md 同步挂指针。
+- 纯文档改动，未改 `STUB_BODY` 与版本号，消费方无需重刷接入桩，不发版。
+
 ## [2.11.1] - 2026-12-09
 
 ### ① 版本摘要与升级影响

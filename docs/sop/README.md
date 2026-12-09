@@ -15,7 +15,7 @@
 | **SOP-04** | [**全局死代码清道夫与反未接线排查 SOP**](04-anti-orphan-governance-sop.md) | 提交前增量切片反假接线门禁、S1~S3 求解器自检、孤儿依赖与废弃凭据治理 | `lab-orphan check-diff --staged`, `check-deps`, `scan-secrets` |
 | **SOP-05** | [**分支、PR 合流与版本发布 SOP**](05-release-pr-merge-github-release-sop.md) | 从分支隔离、PR 审查和 `main` 合并，到 Git tag、npm 版本/dist-tag、GitHub Release 与消费方核验 | `git`, `gh`, `npm`, `lab doctor` |
 
-> 需把本套发布流程复制到其它项目时，使用跨项目复用模板：[**docs/RELEASE-PIPELINE-PROMPT.md**](../RELEASE-PIPELINE-PROMPT.md)（含工作流骨架、核验门禁规格、失败恢复决策表与反模式清单）。
+> 需把本套发布流程复制到其它项目时，使用跨项目复用模板：[**docs/RELEASE-PIPELINE-PROMPT.md**](../RELEASE-PIPELINE-PROMPT.md)（含工作流骨架、核验门禁规格、失败恢复决策表与反模式清单）。已有成品参考包时改投喂 [**落地配置提示词**](../release-pipeline/LANDING-PROMPT.md)，不要从零重写工作流与脚本。
 
 ---
 

@@ -10,7 +10,7 @@
 - 🚀 **标准作业程序 (SOP 全集)**：👉 [docs/sop/](docs/sop/README.md)（AEF 2.0 工业化执行标准：全仓初始化、日常协同、双盲审计、反未接线排查、PR 合流与版本发布）
 - 📥 **安装与配置手册**：👉 [INSTALL.md](INSTALL.md)（1 分钟快速上手；§4 为老版本升级必读）
 - 📋 **消费方接入与改造提示词大全**：👉 [docs/CONSUMER-PROMPTS.md](docs/CONSUMER-PROMPTS.md)（新项目接入 / 老项目平滑改造 / **场景五：升级安装**，直接复制给 AI 即可使用）
-- 🚢 **标准发布流程提示词（跨项目复用）**：👉 [docs/RELEASE-PIPELINE-PROMPT.md](docs/RELEASE-PIPELINE-PROMPT.md)（单一 tag 入口 + 五项核验 + 幂等发布，直接复制给其它项目的 AI 即可照做）；无占位符成品参考包见 [docs/release-pipeline/README.md](docs/release-pipeline/README.md)
+- 🚢 **标准发布流程提示词（跨项目复用）**：👉 [docs/RELEASE-PIPELINE-PROMPT.md](docs/RELEASE-PIPELINE-PROMPT.md)（从零搭建；单一 tag 入口 + 五项核验 + 幂等发布）；无占位符成品参考包见 [docs/release-pipeline/README.md](docs/release-pipeline/README.md)，**已有成品包时直接投喂 [落地配置提示词](docs/release-pipeline/LANDING-PROMPT.md)**
 - 🧰 **WorkBuddy 新设备安装与升级提示词**：👉 [docs/WORKBUDDY-INSTALL-UPGRADE-PROMPTS.md](docs/WORKBUDDY-INSTALL-UPGRADE-PROMPTS.md)（分别配置设备级 ReasonWeave 与项目级 Scope Hook）
 - 📖 **详细使用指南**：[使用说明.md](使用说明.md)（ZSpec 思想背景与各模块接入实操）
 - 📜 **最高工程宪法**：[constitution.md](constitution.md)（AEF 2.0 宪法：单一事实源、三态裁决、反未接线、防伪凭据）
