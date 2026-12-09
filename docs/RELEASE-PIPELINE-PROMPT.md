@@ -269,5 +269,8 @@ jobs:
 - `scripts/verify-release.mjs` —— §3 五项核验门禁（含 semver 校验、`--wait` 重试、可注入 exec/sleep）
 - `scripts/extract-release-notes.mjs` —— CHANGELOG 段提取（缺失/空段明确报错）
 - `tests/*.test.mjs` —— 24/24 单测（各失败分支 + 重试 + semver + merge-agnostic 祖先判据）
+- `landing-snippets.md` —— 「让 Agent 自主识别发布方式」的 AGENTS.md / README.md 落库片段（两条可直接复制）
 
 落地只需：复制文件 → 改 §1 四个变量 → 配 `NPM_TOKEN` → 开 branch protection。详见 [`release-pipeline/README.md`](release-pipeline/README.md)。
+
+**关键：要让目标仓的 Agent 自主识别发布方式，不能只靠本文档（一次性投喂）**。Agent 冷启动只读 `AGENTS.md`，不会主动翻本提示词。三条硬规则——唯一 tag 入口、严禁手工 `npm publish`、收尾五项核验——必须落进目标仓的 `AGENTS.md`，并在 `README.md` 挂指针。可直接复制的片段见 [`release-pipeline/landing-snippets.md`](release-pipeline/landing-snippets.md)。

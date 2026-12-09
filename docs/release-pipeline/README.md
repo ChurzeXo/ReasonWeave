@@ -11,6 +11,7 @@
 | `scripts/verify-release.mjs` | `scripts/verify-release.mjs` | 发布后五项核验门禁 |
 | `tests/release-verify.test.mjs` | `tests/release-verify.test.mjs` | 核验门禁单测（17 项） |
 | `tests/extract-release-notes.test.mjs` | `tests/extract-release-notes.test.mjs` | 提取脚本单测（7 项） |
+| `landing-snippets.md` | （不复制，作落库指南） | 目标仓 AGENTS.md / README.md 的「发布」片段 |
 
 ## 落地前只需改 4 个变量（工作流 `jobs.publish.env`）
 
@@ -22,6 +23,8 @@
 | `NODE_VERSION` | Node 主版本（与本地开发对齐） |
 
 其余全部通过 `$PKG_NAME` / `$REPO` / `$RELEASE_TITLE` 引用，**杜绝散落硬编码**（这是本参考包相对原始模板的关键修正——原骨架里 `${PKG_NAME}` 从未定义，照抄必炸）。
+
+**关键：要让目标仓的 Agent 自主识别发布方式，不能只靠提示词（一次性投喂）。** Agent 冷启动只读目标仓 `AGENTS.md`，不会主动翻提示词。三条硬规则（唯一 tag 入口 / 严禁手工 `npm publish` / 收尾五项核验）必须落进目标仓 `AGENTS.md` 并在 `README.md` 挂指针——可直接复制的两条片段见 [`landing-snippets.md`](landing-snippets.md)。
 
 ## 前置条件（仓库侧）
 
