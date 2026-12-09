@@ -1,6 +1,6 @@
 {
   "name": "reasonweave",
-  "version": "2.11.0",
+  "version": "2.11.1",
   "description": "Agent Engineering Framework (AEF) & Disciplines Toolkit for multi-agent software engineering",
   "type": "module",
   "main": "bin/lab.mjs",
