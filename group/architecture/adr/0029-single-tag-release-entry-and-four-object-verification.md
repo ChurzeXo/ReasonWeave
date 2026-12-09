@@ -35,6 +35,8 @@ v2.11.0 实际暴露两个叠加缺陷：
 | 四对象核验门禁 | ✅ 已实现 | `scripts/release-verify.mjs`，挂载为 `lab release verify`；9 项沙箱单测覆盖五项通过与各失败分支 |
 | 测试串行化 | ✅ 已实现 | `package.json` `test` 脚本全部 `node --test --test-concurrency=1` |
 | SOP-05 联动 | ✅ 已更新 | 触发、顺序、幂等、DoD 以本 ADR 为准 |
+| CI 长期红灯根因 | ✅ 已修复 | Linux 无 xclip 时剪贴板 spawn 未捕获 error 打崩 CLI；测试执行器 shell ppid 漂移与 close 监听竞态。三项均为真实缺陷，未跳过用例 |
+| 端到端 CI 实测 | ✅ 已通过 | run `48263361102`：13 步全绿，conclusion=success（test / pack / 桩 / Lockstep / 幂等发包 / 幂等建 Release / 四对象核验） |
 
 ## 4. Rationale（证据背书）
 
@@ -53,5 +55,5 @@ v2.11.0 实际暴露两个叠加缺陷：
 
 ## 6. Future（后续实现任务）
 
-- 观察接下来 2–3 次 tag 触发运行，确认串行测试在 CI 上稳定全绿；若仍有环境相关失败，应定位具体用例的环境依赖并修复，而非跳过。
+- 观察接下来 2–3 次真实 `v*` tag 触发运行，确认端到端全绿稳定；若仍有环境相关失败，应定位具体用例的环境依赖并修复，而非跳过。
 - 视需要将 `release verify` 的报告接入发布看板或通知渠道。

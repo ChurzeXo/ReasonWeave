@@ -8,7 +8,8 @@
 ### ② 按 Unit 分类变更（Added / Changed / Fixed）
 - **CI / 全局**：`.github/workflows/publish-package.yml` 触发由 `release: published` 改为 `push: tags: ['v*']`（保留 `workflow_dispatch(version)` 补发）；一次完成版本一致性、全量测试、包内容、桩与 Lockstep 核验、`npm publish`、`gh release create`、四对象核验。发布动作幂等：npm 精确版本或 Release 已存在即跳过，重跑不重复发版。工作流获 `contents: write`，checkout `fetch-depth: 0`。
 - **bin / scripts**：新增 `lab release verify [version] [--json]`，逐项独立查询 PR 合流、tag 解引用指向、npm 精确版本、dist-tag、正式 Release，缺任一项 exit 1；仅查询不改远端。
-- **测试**：新增 10 项核验门禁单测（含经 `lab` 主入口转发的接线证明）；`package.json` 全部 `node --test` 加 `--test-concurrency=1`，消除 CI runner 并发竞态，不跳过或放宽任何用例。
+- **handoffs（CI 长期红灯根因修复）**：`copyToClipboard` 由异步 `spawn` 改为同步 `spawnSync`——Linux 无 `xclip` 时未捕获的 `error` 事件会直接打崩 CLI（实测 `spawn xclip ENOENT`），现按 xclip → wl-copy 顺序 Fail-open 降级；修正测试执行器经 `/bin/sh` 启动导致的 ppid 会话身份漂移与子进程 `close` 事件监听竞态。以上均为真实缺陷修复，未跳过或放宽任何断言。
+- **测试**：新增 10 项核验门禁单测（含经 `lab` 主入口转发的接线证明）；`package.json` 全部 `node --test` 加 `--test-concurrency=1`，消除 CI runner 并发竞态。
 - **文档**：新增 ADR-0029；SOP-05 与 `AGENTS.md` 联动单一入口、幂等与强制核验门禁。
 
 ### ③ 客观验证证据 (E1)
@@ -16,6 +17,7 @@
 - `node bin/lab.mjs release verify 2.11.0`：Exit 0，五项全通过（PR 合流 `1fd9972`、tag 指向、npm 精确版本、`latest`、正式 Release）。
 - 反向用例：不存在的版本 `9.9.9` → Exit 1；`--json` 输出结构经解析校验。
 - 工作流 YAML 经解析校验：触发器 `push` + `workflow_dispatch`，13 步，`contents: write`；Release 说明提取逻辑对 v2.11.0 段实测通过。
+- 新工作流端到端 CI 实测：run `48263361102`（`workflow_dispatch`, branch `arch/release/single-tag-entry`）**13 步全绿 / conclusion=success**——含长期红灯的 `npm test`、幂等跳过重复 `publish` 与 `create`、以及四对象核验 `5/5`。修复前同一工作流连续多次在 `npm test` 失败（5 fail / 4 cancel）。
 
 ### ④ 兼容与注意事项
 - 维护者今后发版只需推送 `v*` tag，不要再手工 `npm publish` 或 `gh release create`；OTP 仍由用户在官方终端完成。
