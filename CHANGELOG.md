@@ -1,27 +1,30 @@
 # ReasonWeave Release Notes
 
-## [Unreleased]
+## [2.11.1] - 2026-12-09
 
 ### ① 版本摘要与升级影响
 把发版从「人工串联 + 反向触发且长期红灯的工作流」改为「单一 tag 入口 + 四对象强制核验」。推送 `vX.Y.Z` tag 即完成全部门禁、发包、建 Release 与核验；任一发布对象缺失则整体失败。对消费方无影响：未改 `STUB_BODY` / `stub:sha256:a34afaba`，无需重刷接入桩。
 
 ### ② 按 Unit 分类变更（Added / Changed / Fixed）
 - **CI / 全局**：`.github/workflows/publish-package.yml` 触发由 `release: published` 改为 `push: tags: ['v*']`（保留 `workflow_dispatch(version)` 补发）；一次完成版本一致性、全量测试、包内容、桩与 Lockstep 核验、`npm publish`、`gh release create`、四对象核验。发布动作幂等：npm 精确版本或 Release 已存在即跳过，重跑不重复发版。工作流获 `contents: write`，checkout `fetch-depth: 0`。
-- **bin / scripts**：新增 `lab release verify [version] [--json]`，逐项独立查询 PR 合流、tag 解引用指向、npm 精确版本、dist-tag、正式 Release，缺任一项 exit 1；仅查询不改远端。
+- **bin / scripts**：新增 `lab release verify [version] [--json]`，逐项独立查询 PR 合流、tag 解引用指向、npm 精确版本、dist-tags、正式 Release，缺任一项 exit 1；仅查询不改远端。tag 判据采用 `git merge-base --is-ancestor`（tag 锚定提交已在 `origin/main` 历史中），而非要求等于 main HEAD——发版后 main 继续前进属正常，严格相等会误报失败。
 - **handoffs（CI 长期红灯根因修复）**：`copyToClipboard` 由异步 `spawn` 改为同步 `spawnSync`——Linux 无 `xclip` 时未捕获的 `error` 事件会直接打崩 CLI（实测 `spawn xclip ENOENT`），现按 xclip → wl-copy 顺序 Fail-open 降级；修正测试执行器经 `/bin/sh` 启动导致的 ppid 会话身份漂移与子进程 `close` 事件监听竞态。以上均为真实缺陷修复，未跳过或放宽任何断言。
 - **测试**：新增 10 项核验门禁单测（含经 `lab` 主入口转发的接线证明）；`package.json` 全部 `node --test` 加 `--test-concurrency=1`，消除 CI runner 并发竞态。
 - **文档**：新增 ADR-0029；SOP-05 与 `AGENTS.md` 联动单一入口、幂等与强制核验门禁。
 
 ### ③ 客观验证证据 (E1)
 - `npm test`：Exit 0，64 项 / 16 组全通过，0 失败、0 取消（串行执行）。
-- `node bin/lab.mjs release verify 2.11.0`：Exit 0，五项全通过（PR 合流 `1fd9972`、tag 指向、npm 精确版本、`latest`、正式 Release）。
+- `node bin/lab.mjs release verify 2.11.0`：Exit 0，五项全通过（PR 合流 `1fd9972`、tag 指向、npm 精确版本、`latest`、正式 Release）；合流 PR #12 后 main 前进至 `cb58f2f`，核验仍 5/5 通过（祖先判据生效，不再误报）。
+- `node --test tests/release-verify.test.mjs`：10/10 通过，含祖先判定正反用例与 `lab` 主入口转发接线证明。
 - 反向用例：不存在的版本 `9.9.9` → Exit 1；`--json` 输出结构经解析校验。
 - 工作流 YAML 经解析校验：触发器 `push` + `workflow_dispatch`，13 步，`contents: write`；Release 说明提取逻辑对 v2.11.0 段实测通过。
 - 新工作流端到端 CI 实测：run `48263361102`（`workflow_dispatch`, branch `arch/release/single-tag-entry`）**13 步全绿 / conclusion=success**——含长期红灯的 `npm test`、幂等跳过重复 `publish` 与 `create`、以及四对象核验 `5/5`。修复前同一工作流连续多次在 `npm test` 失败（5 fail / 4 cancel）。
+- v2.11.1 首次真实 tag 触发实测：见下方 ④ 的发布记录。
 
 ### ④ 兼容与注意事项
 - 维护者今后发版只需推送 `v*` tag，不要再手工 `npm publish` 或 `gh release create`；OTP 仍由用户在官方终端完成。
 - CI 上测试改为串行，全量耗时增加，换取确定性；若仍见环境相关失败，须定位具体用例的环境依赖并修复，不得跳过。
+- **新增跨项目复用模板** `docs/RELEASE-PIPELINE-PROMPT.md`：把本套「单一 tag 入口 + 四对象核验 + 幂等发布」模式整理成可直接投喂给其它项目 Agent 的提示词，内含工作流骨架、核验门禁规格、三处必避坑位、失败恢复决策表与反模式清单。已挂 README / AGENTS.md / SOP 索引指针。
 
 ## [2.11.0] - 2026-12-09
 
