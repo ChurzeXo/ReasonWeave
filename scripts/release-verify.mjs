@@ -62,9 +62,13 @@ export function verifyRelease(version, deps = {}) {
   const tagSha = deref ? deref.split('\t')[0].slice(0, 7) : '';
   const expectedSha = head.ok ? head.out.trim() : '';
   const fullDeref = deref ? deref.split('\t')[0] : '';
-  const tagOk = tagRefs.ok && !!fullDeref && !!expectedSha && fullDeref === expectedSha;
-  checks.push(makeCheck('Git tag 指向', tagRefs, tagOk,
-    tagOk ? `${tag} → ${tagSha} = origin/main` : `${tag} 未推送或解引用 (${tagSha || '无'}) 与 origin/main (${headSha || '未知'}) 不一致`));
+  // 判据是「tag 锚定的提交已合入 main」，而非「等于当前 main HEAD」：发版后 main 可能继续前进。
+  const ancestor = fullDeref
+    ? exec('git', ['merge-base', '--is-ancestor', fullDeref, 'origin/main'])
+    : { ok: false, err: 'tag 未推送' };
+  const tagOk = tagRefs.ok && !!fullDeref && ancestor.ok;
+  checks.push(makeCheck('Git tag 指向', tagOk ? tagRefs : ancestor, tagOk,
+    tagOk ? `${tag} → ${tagSha} 已合入 origin/main（HEAD ${headSha}）` : `${tag} 未推送或其锚定提交未合入 origin/main`));
 
   // 3. npm 精确版本：npm 包不可覆盖，精确版本存在才是真实发布。
   const npmExact = exec('npm', ['view', `${PKG_NAME}@${version}`, 'version', '--registry=' + REGISTRY]);

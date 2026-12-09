@@ -18,6 +18,7 @@ function stubExec(overrides = {}) {
     if (command === 'git' && args[0] === 'ls-remote') {
       return { ok: true, out: `${SHA}\trefs/tags/v2.11.0\n${SHA}\trefs/tags/v2.11.0^{}\n` };
     }
+    if (command === 'git' && args[0] === 'merge-base') return { ok: true, out: '' };
     if (command === 'npm' && String(args[1] || '').includes('@')) return { ok: true, out: '2.11.0\n' };
     if (command === 'npm') return { ok: true, out: '{"latest":"2.11.0"}\n' };
     if (command === 'gh') return { ok: true, out: '{"tagName":"v2.11.0","isDraft":false,"isPrerelease":false,"url":"https://github.com/ChurzeXo/ReasonWeave/releases/tag/v2.11.0"}\n' };
@@ -32,7 +33,7 @@ test('release verify: 五项齐备判定通过', () => {
   assert.deepEqual(report.checks.map((c) => c.name), [
     'main 合流证据', 'Git tag 指向', 'npm 精确版本', 'npm latest 标签', 'GitHub Release',
   ]);
-  assert.match(report.checks[1].detail, /v2\.11\.0 → 1fd9972 = origin\/main/);
+  assert.match(report.checks[1].detail, /v2\.11\.0 → 1fd9972 已合入 origin\/main/);
   assert.match(report.checks[4].detail, /releases\/tag\/v2\.11\.0/);
 });
 
@@ -78,6 +79,7 @@ test('release verify: tag 未推或指向错误提交即失败', () => {
         ok: true,
         out: `${wrongSha}\trefs/tags/v2.11.0\n${wrongSha}\trefs/tags/v2.11.0^{}\n`,
       },
+      [`git merge-base --is-ancestor ${wrongSha}`]: { ok: false, out: '', err: 'not an ancestor' },
     }),
   });
   assert.equal(drifted.checks[1].ok, false);
