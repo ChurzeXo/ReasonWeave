@@ -1,0 +1,118 @@
+name: Publish Package to npm
+
+# 单一发版入口：推送 v* tag 即完成 test → pack → npm publish → GitHub Release → 五项核验。
+# 为什么不用 release:published 触发发包：Release 是发布的下游产物，用它触发等于
+# 「先建 Release 再发包」，一旦包已存在就长期红灯。
+# workflow_dispatch 仅用于「tag 已推但工作流未跑成功」的补发场景（对应 tag 必须已推送，
+# 且 main 的 package.json 版本仍是目标版本）。
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '待补发的版本号（如 2.11.1），对应 tag 必须已推送'
+        required: true
+        type: string
+
+permissions:
+  contents: write   # 建 Release 必需
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    # ★ 单点配置：落地时只改这四个变量，脚本与步骤全部引用它们，杜绝散落硬编码。
+    env:
+      PKG_NAME: your-package-name        # ← 改成你的 npm 包名
+      REPO: owner/repo                   # ← 改成你的 GitHub 仓库（owner/repo）
+      RELEASE_TITLE: YourProject         # ← Release 标题前缀（如「ReasonWeave v2.11.1」）
+      NODE_VERSION: '20.x'               # ← 与本地开发主版本对齐
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0    # 核验脚本需要完整历史做祖先判定
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          registry-url: https://registry.npmjs.org
+
+      # ★ 显式拉取 main：tag push 触发时 checkout 处于 detached HEAD，origin/main
+      #   不一定在场；核验第 2 项依赖它，漏掉会报 unknown revision。
+      - name: Fetch main (for ancestor verification)
+        run: git fetch --no-tags origin '+refs/heads/*:refs/remotes/origin/*'
+
+      - name: Resolve version
+        id: ver
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            VERSION="${{ inputs.version }}"
+          else
+            VERSION="${GITHUB_REF_NAME#v}"   # tag 触发时取 ref 名，去掉 v 前缀
+          fi
+          VERSION="${VERSION#v}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "目标版本: $VERSION"
+
+      - name: Version consistency + semver validation
+        run: |
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          TARGET="${{ steps.ver.outputs.version }}"
+          if [ "$PKG_VERSION" != "$TARGET" ]; then
+            echo "::error::版本不一致: tag/输入=$TARGET, package.json=$PKG_VERSION"
+            exit 1
+          fi
+          node -e '
+            const v = process.argv[1];
+            if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(v)) {
+              console.error(`::error::非法的 semver 版本号: ${v}`);
+              process.exit(1);
+            }
+          ' "$TARGET"
+
+      - name: Run tests
+        run: npm test
+
+      - name: Verify package contents
+        run: npm pack --dry-run
+
+      - name: Publish to npm (idempotent)
+        run: |
+          VERSION="${{ steps.ver.outputs.version }}"
+          if npm view "$PKG_NAME@$VERSION" version --registry=https://registry.npmjs.org/ >/dev/null 2>&1; then
+            echo "::notice::npm $PKG_NAME@$VERSION 已存在，跳过重复发布"
+          else
+            npm publish --access public
+          fi
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      - name: Create GitHub Release (idempotent)
+        run: |
+          VERSION="${{ steps.ver.outputs.version }}"
+          if gh release view "v$VERSION" --repo "$REPO" >/dev/null 2>&1; then
+            echo "::notice::Release v$VERSION 已存在，跳过创建"
+          else
+            # 说明从 CHANGELOG 对应版本段提取，保证与仓库唯一事实源一致。
+            node scripts/extract-release-notes.mjs "$VERSION" > /tmp/release-notes.md
+            gh release create "v$VERSION" \
+              --repo "$REPO" \
+              --title "$RELEASE_TITLE v$VERSION" \
+              --notes-file /tmp/release-notes.md
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify release objects
+        # --wait 不可省：npm 发布后 registry 异步生效（实测 2.5 分钟才可见），
+        # 裸查询必然 404 → 假红灯。只对 npm 两项重试，git/gh 仍单次判定。
+        run: node scripts/verify-release.mjs "${{ steps.ver.outputs.version }}" --wait
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}    # 漏这个 → 核验步骤必失败
+          PKG_NAME: ${{ env.PKG_NAME }}
+          REPO: ${{ env.REPO }}
