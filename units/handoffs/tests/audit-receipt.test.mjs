@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
-import { execSync, spawn } from 'node:child_process';
+import { execSync, execFileSync, spawn } from 'node:child_process';
 
 const HANDOFF_BIN = path.resolve('units/handoffs/handoff.mjs');
 const CURRENT_BATON_VERSION = fs.readFileSync(path.resolve('units/handoffs/VERSION.md'), 'utf8').trim().split('\n')[0].match(/v?(\d+\.\d+\.\d+)/)[1];
@@ -50,6 +50,18 @@ function extractTicketId(str) {
   if (m3) return m3[1];
   return null;
 }
+// 不经 /bin/sh 直接传参：shell 是否 exec 优化决定子进程 ppid，CI runner 与本地不同会让
+// ppid-<pid> 会话 ID 在 new 与 prompt 之间漂移，触发误拦截。引号参数在此显式拆解。
+function splitCliArgs(str) {
+  const out = [];
+  const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
+  let m;
+  while ((m = re.exec(str)) !== null) {
+    out.push(m[1] !== undefined ? m[1] : (m[2] !== undefined ? m[2] : m[3]));
+  }
+  return out;
+}
+
 function runBaton(tmpDir, args, extraEnv = {}) {
   const asMatch = args.match(/--as\s+([a-zA-Z0-9_-]+)/);
   const defaultLane = asMatch ? asMatch[1] : 'audit';
@@ -87,7 +99,7 @@ function runBaton(tmpDir, args, extraEnv = {}) {
     delete envObj.BATON_ID_FORMAT;
   }
   try {
-    const out = execSync(`node ${HANDOFF_BIN} ${args}`, {
+    const out = execFileSync('node', [HANDOFF_BIN, ...splitCliArgs(args)], {
       cwd: tmpDir,
       encoding: 'utf-8',
       env: envObj
@@ -365,7 +377,6 @@ status: draft
 
     // 6. 验证 prompt 包含物理双盲提示
     const promptRes = runBaton(tmpDir, `prompt ${id}`);
-    console.error('[DEBUG6] id=', id, 'fm=', JSON.stringify(fs.readFileSync(ticketPath, 'utf8').slice(0, 500)), 'promptRC=', promptRes.status, 'stdout=', JSON.stringify(promptRes.stdout.slice(0, 200)), 'stderr=', JSON.stringify(promptRes.stderr.slice(0, 200)));
     assert.match(promptRes.stdout, /(?:物理双盲审计模式已开启|Double-Blind Audit Active)/,
       `prompt RC=${promptRes.status}; stdout=${JSON.stringify(promptRes.stdout.slice(0, 600))}; stderr=${JSON.stringify(promptRes.stderr.slice(0, 600))}`);
   });
