@@ -33,7 +33,7 @@ export function registerSessionBriefBridge(server, bridgeOptions = {}) {
     },
     async (args) => {
       const cwd = path.resolve(resolveBridgeCwd(args, bridgeOptions));
-      const result = buildSessionBrief({
+      const result = await buildSessionBrief({
         cwd,
         lane: String(args.lane || '').toLowerCase(),
         sessionId: args.session_id || null,

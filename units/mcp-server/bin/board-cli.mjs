@@ -57,7 +57,7 @@ if (!lane) {
 }
 
 const cwd = path.resolve(arg('cwd', process.cwd()));
-const result = buildSessionBrief({
+const result = await buildSessionBrief({
   cwd,
   lane: lane.toLowerCase(),
   sessionId: arg('session-id', null),

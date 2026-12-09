@@ -1,23 +1,27 @@
 // session-projection.mjs — 跨窗口只读投影的共享核心 (ADR-0022 P2/P3)
-// 只汇总既有 SSOT（backlog CLI / handoff 工单 / Git），不复制状态、不改文件。
-// MCP 桥与 CLI 入口共用本模块，避免两套实现漂移。
-import fs from 'node:fs';
+// 只汇总既有 SSOT（backlog / handoff 工单 / Git），不复制状态、不改文件。
+// MCP 桥与 CLI 入口共用本模块，全异步并行采集，避免阻塞事件循环。
+import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { collectBacklogReady } from '../../../backlog/backlog-cli.mjs';
 
-const CORE_DIR = path.dirname(fileURLToPath(import.meta.url));
-export const BACKLOG_CLI = path.resolve(CORE_DIR, '../../../backlog/backlog-cli.mjs');
+const execFileAsync = promisify(execFile);
+
 // delivered remains active until the originator verifies and closes the ticket.
 const OPEN_STATUSES = new Set(['draft', 'forwarded', 'received', 'delivered', 'open']);
 const DEFAULT_BACKLOG_LIMIT = 10;
 const DEFAULT_STALE_DAYS = 14;
+const BREAKPOINT_HEADING = /^##\s+(?:断点摘要|断点|Resume\s+Summary)\s*$/i;
+const LOCKED_CONSTRAINTS_HEADING = /^##\s+(?:已锁定约束|Locked\s+Constraints)\s*$/i;
+const PROGRESS_HEADING = /^##\s+Progress Log \(append-only\)\s*$/i;
 
-function run(cmd, args, opts = {}) {
+async function runAsync(cmd, args, opts = {}) {
   try {
-    const stdout = execFileSync(cmd, args, {
+    const { stdout } = await execFileAsync(cmd, args, {
       encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
+      maxBuffer: 4 * 1024 * 1024,
       ...opts,
     });
     return { ok: true, stdout };
@@ -26,13 +30,13 @@ function run(cmd, args, opts = {}) {
   }
 }
 
-function resolveHubDir(cwd) {
-  const candidates = [
-    path.join(cwd, '.handoffs', 'handoffs'),
-    path.join(cwd, 'handoffs', 'handoffs'),
-  ];
-  for (const dir of candidates) {
-    if (fs.existsSync(dir)) return dir;
+async function resolveHubDir(cwd) {
+  for (const rel of [['.handoffs', 'handoffs'], ['handoffs', 'handoffs']]) {
+    const dir = path.join(cwd, ...rel);
+    try {
+      const st = await fsp.stat(dir);
+      if (st.isDirectory()) return dir;
+    } catch {}
   }
   return null;
 }
@@ -45,45 +49,25 @@ function stripQuotes(val) {
   return s;
 }
 
-// 只读抽取 `## 断点摘要`（兼容 `## 断点` / `## Resume Summary`）下的最多 3 行非空正文。
-// 不解析 frontmatter 之外的状态，不写任何文件 —— 断点正文的 SSOT 仍是 continuation 工单。
-const BREAKPOINT_HEADING = /^##\s+(?:断点摘要|断点|Resume\s+Summary)\s*$/i;
-
-export function extractBreakpointSummary(raw) {
+function extractSectionLines(raw, headingRe, maxLines = 3, stripCheckbox = false) {
   const lines = raw.replace(/\r\n/g, '\n').split('\n');
-  const start = lines.findIndex((line) => BREAKPOINT_HEADING.test(line.trim()));
-  if (start === -1) return '';
-  const picked = [];
-  for (let i = start + 1; i < lines.length && picked.length < 3; i += 1) {
-    const text = lines[i].trim();
-    if (/^#{1,6}\s/.test(text)) break;
-    if (!text || /^<!--/.test(text) || /^---\s*$/.test(text)) continue;
-    picked.push(text.replace(/^[-*]\s+/, ''));
-  }
-  return picked.join(' / ');
-}
-
-// 只读抽取 `## 已锁定约束`（兼容 `## Locked Constraints`）下的最多 3 行非空正文。
-// 跨窗口第一屏可见人类已拍板的范围/防踩坑边界，不另建平行数据库。
-const LOCKED_CONSTRAINTS_HEADING = /^##\s+(?:已锁定约束|Locked\s+Constraints)\s*$/i;
-
-function extractLockedConstraints(raw) {
-  const lines = raw.replace(/\r\n/g, '\n').split('\n');
-  const start = lines.findIndex((line) => LOCKED_CONSTRAINTS_HEADING.test(line.trim()));
+  const start = lines.findIndex((line) => headingRe.test(line.trim()));
   if (start === -1) return [];
   const picked = [];
-  for (let i = start + 1; i < lines.length && picked.length < 3; i += 1) {
+  for (let i = start + 1; i < lines.length && picked.length < maxLines; i += 1) {
     const text = lines[i].trim();
     if (/^#{1,6}\s/.test(text)) break;
     if (!text || /^<!--/.test(text) || /^---\s*$/.test(text)) continue;
-    picked.push(text.replace(/^[-*]\s+(?:\[[ xX]\]\s+)?/, ''));
+    picked.push(text.replace(stripCheckbox ? /^[-*]\s+(?:\[[ xX]\]\s+)?/ : /^[-*]\s+/, ''));
   }
   return picked;
 }
 
-const PROGRESS_HEADING = /^##\s+Progress Log \(append-only\)\s*$/i;
+// 只读抽取 `## 断点摘要`（兼容 `## 断点` / `## Resume Summary`）下的最多 3 行非空正文。
+function extractBreakpointSummary(raw) {
+  return extractSectionLines(raw, BREAKPOINT_HEADING, 3, false).join(' / ');
+}
 
-/** Read only the most recent structured progress entry from the ticket SSOT. */
 function extractLatestProgress(raw) {
   const lines = raw.replace(/\r\n/g, '\n').split('\n');
   const heading = lines.findIndex((line) => PROGRESS_HEADING.test(line.trim()));
@@ -101,11 +85,12 @@ function extractLatestProgress(raw) {
     const field = line.trim().match(/^-\s+(State|Summary|Next|Evidence|Rejected option):\s*(.*)$/i);
     if (!field) continue;
     const key = field[1].toLowerCase();
-    if (key === 'state') current.state = field[2].toLowerCase();
-    else if (key === 'summary') current.summary = field[2];
-    else if (key === 'next') current.next = field[2] === '(none)' ? '' : field[2];
-    else if (key === 'evidence') current.evidence_paths = field[2] === '(none)' ? [] : field[2].split(',').map((item) => item.trim()).filter(Boolean);
-    else if (key === 'rejected option') current.rejected = field[2] === '(none)' ? '' : field[2];
+    const val = field[2];
+    if (key === 'state') current.state = val.toLowerCase();
+    else if (key === 'summary') current.summary = val;
+    else if (key === 'next') current.next = val === '(none)' ? '' : val;
+    else if (key === 'evidence') current.evidence_paths = val === '(none)' ? [] : val.split(',').map((s) => s.trim()).filter(Boolean);
+    else if (key === 'rejected option') current.rejected = val === '(none)' ? '' : val;
   }
   if (current) entries.push(current);
   const latest = entries.at(-1);
@@ -116,32 +101,32 @@ function extractLatestProgress(raw) {
 function parseTimestampMs(raw) {
   const s = stripQuotes(raw);
   if (!s) return NaN;
-  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s}T00:00:00.000Z` : s;
-  return Date.parse(normalized);
+  return Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s}T00:00:00.000Z` : s);
 }
 
-function readTicket(dir, file) {
+async function readTicketAsync(dir, file) {
   const fullPath = path.join(dir, file);
-  const raw = fs.readFileSync(fullPath, 'utf8').replace(/\r\n/g, '\n');
-  const stat = fs.statSync(fullPath);
+  const [rawText, stat] = await Promise.all([
+    fsp.readFile(fullPath, 'utf8'),
+    fsp.stat(fullPath),
+  ]);
+  const raw = rawText.replace(/\r\n/g, '\n');
   const fmMatch = raw.match(/^---\n([\s\S]*?)\n---/);
   const fm = {};
   if (fmMatch) {
     for (const line of fmMatch[1].split('\n')) {
       const idx = line.indexOf(':');
-      if (idx === -1) continue;
-      fm[line.slice(0, idx).trim()] = line.slice(idx + 1).replace(/\s+#.*$/, '').trim();
+      if (idx !== -1) fm[line.slice(0, idx).trim()] = line.slice(idx + 1).replace(/\s+#.*$/, '').trim();
     }
   }
   const type = stripQuotes(fm.type || fm.task_type || '');
   const isContinuation = /^continuation$/i.test(type);
   const progress = extractLatestProgress(raw);
-  const tsCandidates = [
+  const activityMs = [
     parseTimestampMs(progress?.recorded_at),
     parseTimestampMs(fm.updated),
     parseTimestampMs(fm.created),
-  ];
-  const activityMs = tsCandidates.find((ts) => Number.isFinite(ts)) ?? stat.mtimeMs;
+  ].find((ts) => Number.isFinite(ts)) ?? stat.mtimeMs;
   return {
     id: stripQuotes(fm.handoff_id) || file.replace(/\.md$/, ''),
     type,
@@ -150,15 +135,14 @@ function readTicket(dir, file) {
     branch: stripQuotes(fm.branch || ''),
     anchor_commit: stripQuotes(fm.anchor_commit || ''),
     breakpoint_summary: isContinuation ? extractBreakpointSummary(raw) : '',
-    locked_constraints: isContinuation ? extractLockedConstraints(raw) : [],
+    locked_constraints: isContinuation ? extractSectionLines(raw, LOCKED_CONSTRAINTS_HEADING, 3, true) : [],
     progress,
     file,
     _activityMs: activityMs,
   };
 }
 
-function stripInternalTicketFields(ticket) {
-  const { _activityMs, ...pub } = ticket;
+function stripInternalTicketFields({ _activityMs, ...pub }) {
   return pub;
 }
 
@@ -170,55 +154,31 @@ function priorityWeight(priority) {
   return 3;
 }
 
-function collectBacklog(cwd, { full, backlogLimit }, warnings) {
-  const res = run(process.execPath, [BACKLOG_CLI, 'ready', '--dir', cwd, '--json']);
-  if (!res.ok) {
-    warnings.push(`backlog 源不可用: ${res.error}`);
-    return { ok: false, status: 'BLOCKED', ready_count: 0, blocked_count: 0, truncated: false, ready: [], blocked: [] };
-  }
+function compactBacklogItems(items, limit, includeDep) {
+  return [...items]
+    .sort((a, b) => priorityWeight(a.priority) - priorityWeight(b.priority))
+    .slice(0, limit)
+    .map((e) => (includeDep
+      ? { id: e.id, title: e.title, priority: e.priority, type: e.type, status: e.status, dep_on: e.dep_on }
+      : { id: e.id, title: e.title, priority: e.priority, type: e.type, status: e.status }));
+}
+
+async function collectBacklogAsync(cwd, { full, backlogLimit }, warnings) {
   try {
-    const parsed = JSON.parse(res.stdout);
+    const parsed = await collectBacklogReady(cwd);
     const rawReady = Array.isArray(parsed.ready) ? parsed.ready : [];
     const rawBlocked = Array.isArray(parsed.blocked) ? parsed.blocked : [];
-    if (full) {
-      return {
-        ok: true,
-        status: 'OK',
-        ready_count: parsed.ready_count,
-        blocked_count: parsed.blocked_count,
-        truncated: false,
-        ready: rawReady,
-        blocked: rawBlocked,
-      };
-    }
-    const sortedReady = [...rawReady].sort((a, b) => priorityWeight(a.priority) - priorityWeight(b.priority));
-    const sortedBlocked = [...rawBlocked].sort((a, b) => priorityWeight(a.priority) - priorityWeight(b.priority));
-    const ready = sortedReady.slice(0, backlogLimit).map((e) => ({
-      id: e.id,
-      title: e.title,
-      priority: e.priority,
-      type: e.type,
-      status: e.status,
-    }));
-    const blocked = sortedBlocked.slice(0, backlogLimit).map((e) => ({
-      id: e.id,
-      title: e.title,
-      priority: e.priority,
-      type: e.type,
-      status: e.status,
-      dep_on: e.dep_on,
-    }));
     return {
       ok: true,
       status: 'OK',
       ready_count: parsed.ready_count,
       blocked_count: parsed.blocked_count,
-      truncated: rawReady.length > backlogLimit || rawBlocked.length > backlogLimit,
-      ready,
-      blocked,
+      truncated: !full && (rawReady.length > backlogLimit || rawBlocked.length > backlogLimit),
+      ready: full ? rawReady : compactBacklogItems(rawReady, backlogLimit, false),
+      blocked: full ? rawBlocked : compactBacklogItems(rawBlocked, backlogLimit, true),
     };
   } catch (err) {
-    warnings.push(`backlog 源输出不可解析: ${err.message}`);
+    warnings.push(`backlog 源不可用: ${err.message}`);
     return { ok: false, status: 'BLOCKED', ready_count: 0, blocked_count: 0, truncated: false, ready: [], blocked: [] };
   }
 }
@@ -232,78 +192,73 @@ function ticketSortRank(ticket, currentBranch) {
   return 3;
 }
 
-function collectHandoffs(cwd, lane, allLanes, { currentBranch, full, staleDays }, warnings) {
-  const dir = resolveHubDir(cwd);
+async function readOpenTicketsAsync(cwd, warnings) {
+  const dir = await resolveHubDir(cwd);
   if (!dir) {
     warnings.push('handoffs 源不可用: 未找到 .handoffs/handoffs 或 handoffs/handoffs');
-    return {
-      ok: false, status: 'BLOCKED', count: 0, total_count: 0,
-      stale_count: 0, other_branch_count: 0, tickets: [], _allScoped: [],
-    };
+    return { ok: false, tickets: [] };
   }
   try {
-    const all = fs.readdirSync(dir)
-      .filter((f) => f.endsWith('.md'))
-      .map((f) => readTicket(dir, f))
-      .filter((t) => OPEN_STATUSES.has(String(t.status).toLowerCase()));
-    const scoped = allLanes ? all : all.filter((t) => String(t.to_lane).toLowerCase() === String(lane).toLowerCase());
-    const sorted = [...scoped].sort((a, b) => {
-      const rankDiff = ticketSortRank(a, currentBranch) - ticketSortRank(b, currentBranch);
-      if (rankDiff !== 0) return rankDiff;
-      const timeDiff = (b._activityMs || 0) - (a._activityMs || 0);
-      if (timeDiff !== 0) return timeDiff;
-      return String(a.id).localeCompare(String(b.id));
-    });
-
-    if (full) {
-      return {
-        ok: true,
-        status: 'OK',
-        count: sorted.length,
-        total_count: sorted.length,
-        stale_count: 0,
-        other_branch_count: 0,
-        tickets: sorted.map(stripInternalTicketFields),
-        _allScoped: sorted,
-      };
-    }
-
-    const cutoffMs = Date.now() - staleDays * 24 * 60 * 60 * 1000;
-    const visible = [];
-    let staleCount = 0;
-    let otherBranchCount = 0;
-    for (const t of sorted) {
-      const isCont = /^continuation$/i.test(t.type);
-      const isCurrentBranchCont = isCont && Boolean(currentBranch) && t.branch === currentBranch;
-      const isOtherBranchCont = isCont && Boolean(t.branch) && Boolean(currentBranch) && t.branch !== currentBranch;
-      const isDelivered = String(t.status).toLowerCase() === 'delivered';
-      if (isCurrentBranchCont || isDelivered) {
-        visible.push(stripInternalTicketFields(t));
-      } else if (isOtherBranchCont) {
-        otherBranchCount += 1;
-      } else if ((t._activityMs || 0) < cutoffMs) {
-        staleCount += 1;
-      } else {
-        visible.push(stripInternalTicketFields(t));
-      }
-    }
-    return {
-      ok: true,
-      status: 'OK',
-      count: visible.length,
-      total_count: sorted.length,
-      stale_count: staleCount,
-      other_branch_count: otherBranchCount,
-      tickets: visible,
-      _allScoped: sorted,
-    };
+    const files = (await fsp.readdir(dir)).filter((f) => f.endsWith('.md'));
+    const all = await Promise.all(files.map((f) => readTicketAsync(dir, f)));
+    return { ok: true, tickets: all.filter((t) => OPEN_STATUSES.has(String(t.status).toLowerCase())) };
   } catch (err) {
     warnings.push(`handoffs 源读取失败: ${err.message}`);
+    return { ok: false, tickets: [] };
+  }
+}
+
+function shapeHandoffs(rawTicketsResult, lane, allLanes, { currentBranch, full, staleDays }) {
+  if (!rawTicketsResult.ok) {
     return {
       ok: false, status: 'BLOCKED', count: 0, total_count: 0,
       stale_count: 0, other_branch_count: 0, tickets: [], _allScoped: [],
     };
   }
+  const scoped = allLanes
+    ? rawTicketsResult.tickets
+    : rawTicketsResult.tickets.filter((t) => String(t.to_lane).toLowerCase() === String(lane).toLowerCase());
+  const sorted = [...scoped].sort((a, b) => {
+    const rankDiff = ticketSortRank(a, currentBranch) - ticketSortRank(b, currentBranch);
+    if (rankDiff !== 0) return rankDiff;
+    const timeDiff = (b._activityMs || 0) - (a._activityMs || 0);
+    if (timeDiff !== 0) return timeDiff;
+    return String(a.id).localeCompare(String(b.id));
+  });
+
+  if (full) {
+    return {
+      ok: true, status: 'OK', count: sorted.length, total_count: sorted.length,
+      stale_count: 0, other_branch_count: 0,
+      tickets: sorted.map(stripInternalTicketFields),
+      _allScoped: sorted,
+    };
+  }
+
+  const cutoffMs = Date.now() - staleDays * 24 * 60 * 60 * 1000;
+  const visible = [];
+  let staleCount = 0;
+  let otherBranchCount = 0;
+  for (const t of sorted) {
+    const isCont = /^continuation$/i.test(t.type);
+    const isCurrentBranchCont = isCont && Boolean(currentBranch) && t.branch === currentBranch;
+    const isOtherBranchCont = isCont && Boolean(t.branch) && Boolean(currentBranch) && t.branch !== currentBranch;
+    const isDelivered = String(t.status).toLowerCase() === 'delivered';
+    if (isCurrentBranchCont || isDelivered) {
+      visible.push(stripInternalTicketFields(t));
+    } else if (isOtherBranchCont) {
+      otherBranchCount += 1;
+    } else if ((t._activityMs || 0) < cutoffMs) {
+      staleCount += 1;
+    } else {
+      visible.push(stripInternalTicketFields(t));
+    }
+  }
+  return {
+    ok: true, status: 'OK', count: visible.length, total_count: sorted.length,
+    stale_count: staleCount, other_branch_count: otherBranchCount,
+    tickets: visible, _allScoped: sorted,
+  };
 }
 
 function pickNewestTicket(list) {
@@ -314,7 +269,7 @@ function pickNewestTicket(list) {
   })[0];
 }
 
-function selectContinuationAnchor(tickets, currentBranch, warnings) {
+export function selectContinuationAnchor(tickets, currentBranch, warnings) {
   const withAnchor = tickets.filter((t) => /^continuation$/i.test(t.type) && t.anchor_commit);
   if (withAnchor.length === 0) {
     return { anchor: '', anchorTicketId: null, warnedNoAnchor: false };
@@ -354,19 +309,28 @@ function selectContinuationAnchor(tickets, currentBranch, warnings) {
   return { anchor: '', anchorTicketId: null, warnedNoAnchor: false };
 }
 
-function collectGit(cwd, tickets, limit, warnings) {
-  const branchRes = run('git', ['-C', cwd, 'rev-parse', '--abbrev-ref', 'HEAD']);
-  const headRes = run('git', ['-C', cwd, 'rev-parse', 'HEAD']);
-  const dirtyRes = run('git', ['-C', cwd, 'status', '--porcelain']);
-  const worktreesRes = run('git', ['-C', cwd, 'worktree', 'list', '--porcelain']);
-  if (!branchRes.ok || !headRes.ok || !dirtyRes.ok || !worktreesRes.ok) {
-    warnings.push(`git 源不可用: ${(branchRes.error || headRes.error || dirtyRes.error || worktreesRes.error || '')}`);
-    return { ok: false, status: 'BLOCKED', branch: '', head: '', dirty: null, commits: [], worktrees: [] };
+function parsePorcelainV2Status(stdout) {
+  let head = '';
+  let branch = '';
+  let changedFileCount = 0;
+  for (const line of stdout.split(/\r?\n/)) {
+    if (!line) continue;
+    if (line.startsWith('# branch.oid ')) {
+      head = line.slice('# branch.oid '.length).trim();
+    } else if (line.startsWith('# branch.head ')) {
+      const rawBranch = line.slice('# branch.head '.length).trim();
+      branch = rawBranch === '(detached)' ? 'HEAD' : rawBranch;
+    } else if (!line.startsWith('#')) {
+      changedFileCount += 1;
+    }
   }
+  return { head, branch, changedFileCount };
+}
 
+function parseWorktrees(stdout) {
   const worktrees = [];
   let worktree = null;
-  for (const line of worktreesRes.stdout.split(/\r?\n/)) {
+  for (const line of stdout.split(/\r?\n/)) {
     if (!line.trim()) {
       if (worktree) worktrees.push(worktree);
       worktree = null;
@@ -383,60 +347,77 @@ function collectGit(cwd, tickets, limit, warnings) {
     }
   }
   if (worktree) worktrees.push(worktree);
+  return worktrees;
+}
 
-  const currentBranch = branchRes.stdout.trim();
+async function finalizeGitAsync(cwd, statusRes, worktreesRes, previewLogRes, tickets, warnings) {
+  if (!statusRes.ok || !worktreesRes.ok) {
+    warnings.push(`git 源不可用: ${statusRes.error || worktreesRes.error || ''}`);
+    return { ok: false, status: 'BLOCKED', branch: '', head: '', dirty: null, commits: [], worktrees: [] };
+  }
+
+  const { head, branch: currentBranch, changedFileCount } = parsePorcelainV2Status(statusRes.stdout);
+  const worktrees = parseWorktrees(worktreesRes.stdout);
+  if (!head || head === '(initial)' || !currentBranch) {
+    warnings.push('git 源不可用: 仓库尚未有有效 HEAD 提交');
+    return { ok: false, status: 'BLOCKED', branch: currentBranch, head: '', dirty: null, commits: [], worktrees };
+  }
+
   const { anchor, anchorTicketId, warnedNoAnchor } = selectContinuationAnchor(tickets, currentBranch, warnings);
   let logRes;
   let increment_complete = true;
   if (anchor) {
-    const reachable = run('git', ['-C', cwd, 'merge-base', '--is-ancestor', anchor, 'HEAD']);
+    const [reachable, anchorLog] = await Promise.all([
+      runAsync('git', ['-C', cwd, 'merge-base', '--is-ancestor', anchor, 'HEAD']),
+      runAsync('git', ['-C', cwd, 'log', '--pretty=format:%H%x09%s', `${anchor}..HEAD`]),
+    ]);
     if (!reachable.ok) {
       warnings.push(`anchor commit 不可达或不在当前历史: ${anchor}`);
       return {
-        ok: false, status: 'BLOCKED', branch: currentBranch, head: headRes.stdout.trim(), worktrees,
+        ok: false, status: 'BLOCKED', branch: currentBranch, head, worktrees,
         anchor_commit: anchor, anchor_ticket_id: anchorTicketId, anchor_valid: false,
         increment_complete: false, dirty: null, commits: [],
       };
     }
-    logRes = run('git', ['-C', cwd, 'log', '--pretty=format:%H%x09%s', `${anchor}..HEAD`]);
+    logRes = anchorLog;
   } else {
     increment_complete = false;
     if (!warnedNoAnchor) {
       warnings.push('未找到 continuation 的 anchor_commit：最近提交仅为有限预览，不声称覆盖完整增量');
     }
-    logRes = run('git', ['-C', cwd, 'log', '-n', String(limit), '--pretty=format:%H%x09%s']);
+    logRes = previewLogRes;
   }
+
   if (!logRes.ok) {
     warnings.push(`git log 读取失败: ${logRes.error}`);
-    return { ok: false, status: 'BLOCKED', branch: currentBranch, head: headRes.stdout.trim(), commits: [], worktrees };
+    return { ok: false, status: 'BLOCKED', branch: currentBranch, head, commits: [], worktrees };
   }
 
   const commits = logRes.stdout.split('\n').filter(Boolean).map((line) => {
     const [hash, ...rest] = line.split('\t');
     return { hash, subject: rest.join('\t') };
   });
-  const changedFiles = dirtyRes.stdout.split('\n').filter(Boolean);
   return {
     ok: true,
     status: 'OK',
     branch: currentBranch,
-    head: headRes.stdout.trim(),
+    head,
     anchor_commit: anchor || null,
     anchor_ticket_id: anchorTicketId,
     anchor_valid: Boolean(anchor),
     increment_complete,
-    dirty: changedFiles.length > 0,
-    changed_file_count: changedFiles.length,
+    dirty: changedFileCount > 0,
+    changed_file_count: changedFileCount,
     commits,
     worktrees,
   };
 }
 
 /**
- * 单一事实源：生成跨窗口只读投影结果。MCP 桥与 CLI 入口共用。
- * @returns {{schema:string,cwd:string,lane:string,compact:boolean,verdict:string,partial:boolean,warnings:string[],sources:object}}
+ * 单一事实源：异步并行生成跨窗口只读投影结果。MCP 桥与 CLI 入口共用。
+ * @returns {Promise<{schema:string,cwd:string,lane:string,compact:boolean,verdict:string,partial:boolean,warnings:string[],sources:object}>}
  */
-export function buildSessionBrief({
+export async function buildSessionBrief({
   cwd,
   lane,
   sessionId = null,
@@ -452,17 +433,25 @@ export function buildSessionBrief({
   const safeStaleDays = Math.min(Math.max(Number(staleDays) || DEFAULT_STALE_DAYS, 1), 365);
   const isFull = Boolean(full);
 
-  const branchProbe = run('git', ['-C', cwd, 'rev-parse', '--abbrev-ref', 'HEAD']);
-  const currentBranch = branchProbe.ok ? branchProbe.stdout.trim() : '';
+  // Stage 1: 并行采集 Git 状态/分支/Worktree/预览日志、Backlog 与 Handoffs（零阻塞、零 Node 子进程冷启）
+  const [statusRes, worktreesRes, previewLogRes, backlog, rawTicketsResult] = await Promise.all([
+    runAsync('git', ['-C', cwd, 'status', '--porcelain=v2', '--branch']),
+    runAsync('git', ['-C', cwd, 'worktree', 'list', '--porcelain']),
+    runAsync('git', ['-C', cwd, 'log', '-n', String(safeLimit), '--pretty=format:%H%x09%s']),
+    collectBacklogAsync(cwd, { full: isFull, backlogLimit: safeBacklogLimit }, warnings),
+    readOpenTicketsAsync(cwd, warnings),
+  ]);
 
-  const backlog = collectBacklog(cwd, { full: isFull, backlogLimit: safeBacklogLimit }, warnings);
-  const handoffsRaw = collectHandoffs(
-    cwd, lane, Boolean(allLanes),
-    { currentBranch, full: isFull, staleDays: safeStaleDays },
-    warnings
+  const currentBranch = statusRes.ok ? parsePorcelainV2Status(statusRes.stdout).branch : '';
+  const { _allScoped, ...handoffs } = shapeHandoffs(
+    rawTicketsResult,
+    lane,
+    Boolean(allLanes),
+    { currentBranch, full: isFull, staleDays: safeStaleDays }
   );
-  const { _allScoped, ...handoffs } = handoffsRaw;
-  const git = collectGit(cwd, _allScoped, safeLimit, warnings);
+
+  // Stage 2: 无 anchor 时零额外 git 调用；有 anchor 时并行校验可达性与提取增量
+  const git = await finalizeGitAsync(cwd, statusRes, worktreesRes, previewLogRes, _allScoped, warnings);
   const partial = !backlog.ok || !handoffs.ok || !git.ok;
   return {
     schema: 'reasonweave_session_brief/v5',
