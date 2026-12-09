@@ -116,6 +116,7 @@ describe('Audit NO-GO & Rejection Autonomous Wakeup Comprehensive Suite', () => 
 
       // forwardProc 应该在超时前正常 Exit 0 唤醒
       const exitCode = await waitClose(forwardProc);
+      console.error('[NOGO1] exit=', exitCode, 'output=', JSON.stringify(forwardOutput.slice(0, 700)));
       assert.equal(exitCode, 0, 'baton forward --wait should wake up with code 0 on rejection');
       assert.match(forwardOutput, /工单被驳回退回|对端已驳回工单/);
     } finally {
