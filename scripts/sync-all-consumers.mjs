@@ -171,8 +171,8 @@ telemetry:
     log.push(`❌ 接入桩刷新失败: ${err.message.split('\n')[0]}`);
   }
 
-  // C. 硬校验：link --check 实测桩指纹。注意该命令在无桩时也会 exit 0 并「跳过判定」，
-  //    故必须同时核对输出确实含「桩指纹一致」，否则仍属假绿。
+  // C. 硬校验：link --check 实测桩指纹。v2.11.0 起无桩已 exit 1，但单看 RC 仍不足以
+  //    证明桩一致，故继续核对输出确实含「桩指纹一致」，双保险防假绿。
   let linkOk = false;
   try {
     const linkOut = execFileSync('node', [BATON_CLI, 'link', '--check'], {
