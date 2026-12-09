@@ -119,3 +119,5 @@ jobs:
 
       - name: Verify four release objects
         run: node bin/lab.mjs release verify "${{ steps.ver.outputs.version }}"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
