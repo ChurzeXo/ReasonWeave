@@ -10,6 +10,12 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const HANDOFF_BIN = path.resolve(__dirname, '../handoff.mjs');
 
+// 进程可能在 close 监听器注册前已退出；已退出时立即返回，避免永久挂起被判 cancelledByParent。
+function waitClose(proc) {
+  if (proc.exitCode !== null || proc.signalCode !== null) return Promise.resolve(proc.exitCode);
+  return new Promise((resolve) => proc.on('close', resolve));
+}
+
 function createTestSandbox() {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'baton-host-resumption-'));
   execSync('git init -b main', { cwd: tmpDir, stdio: 'ignore' });
@@ -310,7 +316,7 @@ describe('Host Background Task & Autonomous Resumption Suite (v2.42.0)', () => {
           }
         });
         proc.stderr.on('data', d => out += d.toString());
-        await new Promise(r => proc.on('close', r));
+        await waitClose(proc);
         return out;
       };
 
