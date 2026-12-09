@@ -8,6 +8,7 @@
 - **项目级**：每个消费项目单独配置 WorkBuddy Hook，引用全局适配器。默认不写用户级 `~/.workbuddy/settings.json`，也不把 Hook 自动铺到所有仓库。
 - **运行状态**：写入配置不等于 Hook 已启用。WorkBuddy 需按当前版本要求重新加载设置，并用允许/阻断用例实测。
 - **范围边界**：仅覆盖已识别的原生文件写入/编辑及能识别文件操作和目标路径的 MCP 工具；任意 Shell、未知 MCP 写入工具仍是旁路。
+- **Skills（可选）**：可用 `lab skills install --project --client workbuddy` 挂载到 `<项目>/.workbuddy/skills/`（`--global --client workbuddy` 为 `~/.workbuddy/skills/`）；这是 Skill 目录挂载，调用以 WorkBuddy 原生 Skill 加载/选择器为准，不提供字面 `/rw-*` 斜杠命令。
 
 项目级 Hook 的参考配置为 `.codebuddy/settings.json`，模板由 `$(lab path worktree)/hooks/examples/workbuddy.settings.json` 提供。配置命令应使用全局适配器路径，不要把引擎脚本复制进消费项目。
 
