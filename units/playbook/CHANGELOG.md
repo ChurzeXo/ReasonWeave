@@ -1,5 +1,10 @@
 # Changelog — units/playbook
 
+## [2.10.0] - 2026-12-09
+
+### Added
+- 新增 Playbook §26（`docs/26-agents-md-authoring-and-evolution.md`：`AGENTS.md` 编写与演进规范）与 §27（`docs/27-agent-docs-audit-and-ablation.md`：Agent 文档审计与消融手册）。
+
 ## [2.9.1] - 2026-12-08
 
 ### Added

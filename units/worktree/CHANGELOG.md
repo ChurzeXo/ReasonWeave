@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [2.10.0] - 2026-12-09
+
+### Fixed & Changed
+- **Scope Hook 载荷解析加固**：加固 `hooks/scope-hook.mjs` 对多宿主工具调用载荷的边界解析并补充回归单测（`tests/scope-hooks.test.mjs`）；精简 `units/worktree/AGENTS.md`。
+
 ## [2.9.2] - 2026-12-08
 
 ### Changed

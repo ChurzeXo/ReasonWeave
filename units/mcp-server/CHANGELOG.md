@@ -2,6 +2,12 @@
 
 All notable changes to this unit will be documented in this file.
 
+## [2.10.0] - 2026-12-09
+
+### Changed & Fixed
+- **并行异步投影加速**：`src/core/session-projection.mjs` 并行异步化重构（投影耗时 557ms → 37.8ms），新增 7 项状态机属性测试（`tests/rw-invariants.property.test.mjs`）。
+- **Linked Worktree `.handoffs` 主仓回退**：修复 `resolveHubDir` 在 linked worktree 中未回退至主工作树 `.handoffs/handoffs` 导致 `reasonweave_session_brief` / `lab board` 误判 `BLOCKED` 的问题，新增 3 条回归单测（`tests/session-projection-worktree.test.mjs`）。
+
 ## [2.8.2] - 2026-12-07
 
 ### Added
