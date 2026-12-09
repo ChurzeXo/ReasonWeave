@@ -365,6 +365,7 @@ status: draft
 
     // 6. 验证 prompt 包含物理双盲提示
     const promptRes = runBaton(tmpDir, `prompt ${id}`);
+    console.error('[DEBUG6] id=', id, 'fm=', JSON.stringify(fs.readFileSync(ticketPath, 'utf8').slice(0, 500)), 'promptRC=', promptRes.status, 'stdout=', JSON.stringify(promptRes.stdout.slice(0, 200)), 'stderr=', JSON.stringify(promptRes.stderr.slice(0, 200)));
     assert.match(promptRes.stdout, /(?:物理双盲审计模式已开启|Double-Blind Audit Active)/,
       `prompt RC=${promptRes.status}; stdout=${JSON.stringify(promptRes.stdout.slice(0, 600))}; stderr=${JSON.stringify(promptRes.stderr.slice(0, 600))}`);
   });
