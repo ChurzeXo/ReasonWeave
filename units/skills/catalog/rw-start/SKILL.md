@@ -25,6 +25,17 @@ When the connected MCP host explicitly advertises and has loaded/approved `rw-st
    - **Execute:** define the requested result and completion criteria before implementation.
 5. State the inferred mode and one-sentence window boundary. If intent is genuinely ambiguous and would change scope or authorization, ask one focused question while continuing independent read-only investigation.
 
+## Restate Gate (Before Writing Code)
+
+Before entering **Execute** — or **Continue** when scope, constraints, or prior evidence remain ambiguous — do **not** edit files or run write operations until alignment is confirmed:
+
+1. Restate in plain language (never parroting the prompt or copying README jargon):
+   - **表层交付目标 (Deliverable):** what verifiable output this window will produce;
+   - **底层真问题 (Root Pain):** the underlying engineering problem actually being solved;
+   - **默认假设与边界 (Assumptions & Guardrails):** implicit defaults and invariants that must not break.
+2. Wait for explicit user confirmation before modifying code.
+3. **Sole bypass:** skip waiting only when the user's opening prompt already provides complete, unambiguous, machine-verifiable acceptance criteria (or explicitly authorizes immediate execution after prior alignment).
+
 ## Turn discussion into records
 
 When discussion reaches a decision or an actionable outcome:
@@ -61,7 +72,12 @@ After each meaningful step, compare evidence with every acceptance criterion. Co
 窗口裁决：继续本窗（下一步：<动作>） | ✅ 已达标 → 已自动执行 rw-close 存档关窗 | 🛑 明确受阻 → 建议执行 rw-close 存档并换窗（缺：<外部条件/审批人>）
 ```
 
-每轮只选择一个窗口裁决，并用真实证据更新每条验收判据。只有全部验收判据都有新鲜证据、所需测试与门禁通过，且没有未解决的范围或提交问题时，Agent 才判定为「已达标」；此时无需等待用户确认，立即主动加载并执行 `rw-close`。这是技能内的工作流，无需写入 AI 客户端命令配置；通过宿主支持的 Skill 机制加载 `rw-close`（Codex 使用 `$rw-close` 或 `/skills`），不要假设所有客户端都支持 `/rw-close`。如果明确受阻，列出缺失条件并建议关窗换窗，等待用户确认后再执行 `rw-close`。
+每轮只选择一个窗口裁决，并用真实证据更新每条验收判据。只有**同时满足**以下全部条件时，Agent 才判定为「已达标」并无需等待用户确认，立即主动加载并执行 `rw-close`：
+1. 全部验收判据均具备**本轮新鲜实证（Exit 0）**（局部测试通过仅是进展，绝不等于整目标完成）；
+2. **无未决假设**或待用户拍板的开放问题；
+3. 所需测试与门禁全绿，且没有未解决的范围或提交问题。
+
+若任一条件未满足，严禁自动触发 `rw-close`。这是技能内的工作流，无需写入 AI 客户端命令配置；通过宿主支持的 Skill 机制加载 `rw-close`（Codex 使用 `$rw-close` 或 `/skills`），不要假设所有客户端都支持 `/rw-close`。如果明确受阻，列出缺失条件并建议关窗换窗，等待用户确认后再执行 `rw-close`。
 
 ## Finish and hand off
 
@@ -79,3 +95,5 @@ After each meaningful step, compare evidence with every acceptance criterion. Co
 | “Create ADR, Backlog, and goal with the same text.” | Give each record one purpose and link them. |
 | “The checklist is checked, so it is done.” | Verify the underlying evidence and project acceptance rules. |
 | “The next window can infer the constraints.” | Persist constraints, evidence, rejected options, and the next action in the project source. |
+| “The request looks clear enough — start coding immediately.” | Run the Restate Gate first unless the prompt already gives complete, machine-verifiable acceptance criteria. |
+| “The local unit test passed, so auto-trigger `rw-close`.” | Auto-close only when every acceptance criterion has fresh Exit 0 evidence and zero unresolved assumptions remain. |

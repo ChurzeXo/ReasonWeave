@@ -15,6 +15,10 @@ const PATH_KEYS = new Set([
   'oldpath', 'newpath', 'sourcepath', 'file', 'targetfile', 'sourcefile', 'oldfile', 'newfile',
   'inputfile', 'outputfile', 'destinationfile', 'destfile',
 ]);
+const TEXT_PAYLOAD_KEYS_BY_TOOL = Object.freeze({
+  edit_file: new Set(['target', 'replacement', 'edits']),
+  replace_in_file: new Set(['target', 'replacement', 'edits']),
+});
 
 function parseOptions(args) {
   const options = { host: '', requireScope: false, protectMain: false, allowMain: '' };
@@ -81,14 +85,15 @@ function normalizeKey(key) {
   return key.toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
-function collectPaths(value, depth = 0, paths = []) {
+function collectPaths(value, depth = 0, paths = [], ignoredKeys = null) {
   if (!value || typeof value !== 'object' || depth > 5) return paths;
   for (const [key, child] of Object.entries(value)) {
     const normalizedKey = normalizeKey(key);
+    if (ignoredKeys?.has(normalizedKey)) continue;
     if (PATH_KEYS.has(normalizedKey) && typeof child === 'string' && child.trim()) {
       paths.push(child.trim());
     } else if (child && typeof child === 'object' && normalizedKey !== 'content') {
-      collectPaths(child, depth + 1, paths);
+      collectPaths(child, depth + 1, paths, ignoredKeys);
     }
   }
   return paths;
@@ -116,7 +121,7 @@ function classifyWrite(host, event) {
     const patch = tool.args.command;
     if (typeof patch === 'string') files = extractPatchPaths(patch);
   } else {
-    files = collectPaths(tool.args);
+    files = collectPaths(tool.args, 0, [], TEXT_PAYLOAD_KEYS_BY_TOOL[normalizedName] || null);
   }
   if (!files.length) return { error: `Scope guard cannot identify a target path for ${tool.name}; write blocked.` };
   if (files.some((file) => file.includes(','))) {

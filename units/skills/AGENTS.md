@@ -10,7 +10,7 @@
 2. **心理阻断表硬约束（Anti-Rationalization Invariant）**：
    每个微观技能必须包含针对大模型常见偷懒借口（“这次改动很小”、“我先看看代码”、“测试肯定能过”等）的明确铁律（Iron Law）与对账表。
 3. **CLI 契约对齐（CLI Contract Invariant · ADR-0013）**：
-   `skills.mjs` 必须支持 `--version` / `-v` 与 `--help` / `-h` 并 Exit 0 退出，版本号严格解析自本 Unit 的 `VERSION.md`。
+   `skills.mjs` 必须支持 `--version` / `-v` 与 `--help` / `-h` 并 Exit 0 退出，版本号统一经 `bin/version.mjs` 对齐根目录 `package.json`（Lockstep SSOT）。
 4. **单测沙箱隔离（Hermetic Testing Sandbox · ADR-0013）**：
    单测严禁直接在宿主环境修改 `~/.agents/skills/`；涉及文件操作必须在 `os.tmpdir()` 创建独立沙箱并在 `finally` 阶段可靠清场。
 5. **纯 Node 原生与跨平台路径兼容**：

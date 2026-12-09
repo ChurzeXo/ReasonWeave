@@ -67,7 +67,7 @@ describe('units/skills: 技能契约与不变量门禁 (ADR-0015)', () => {
       < sop.indexOf('单独提交更新的 continuation 文件'));
   });
 
-  it('rw-start 技能包含每轮目标进度与窗口裁决契约', () => {
+  it('rw-start 技能包含每轮目标进度、Restate Gate 与收紧自动关窗契约', () => {
     const startPath = path.join(CATALOG_DIR, 'rw-start', 'SKILL.md');
     assert.ok(fs.existsSync(startPath), '缺失 rw-start/SKILL.md');
     const content = fs.readFileSync(startPath, 'utf8');
@@ -91,8 +91,48 @@ describe('units/skills: 技能契约与不变量门禁 (ADR-0015)', () => {
       'sources.git.worktrees',
       'git worktree list --porcelain',
       'If exactly one worktree matches, use that `cwd`',
+      'Restate Gate',
+      '表层交付目标',
+      '底层真问题',
+      '默认假设与边界',
+      'Sole bypass',
+      '本轮新鲜实证（Exit 0）',
+      '无未决假设',
+      '严禁自动触发 `rw-close`',
     ]) {
-      assert.ok(content.includes(token), `rw-start/SKILL.md 缺少每轮目标进度契约片段: ${token}`);
+      assert.ok(content.includes(token), `rw-start/SKILL.md 缺少关键契约片段: ${token}`);
+    }
+    assert.ok(
+      content.indexOf('## Restate Gate') < content.indexOf('## Execute the goal'),
+      'Restate Gate 必须位于 Execute the goal 之前'
+    );
+  });
+
+  it('rw-audit 与 rw-audit-matrix 包含独立新窗口派单、实证双向举证、对抗性证伪与 Blocker/Advisory 分层契约', () => {
+    const audit = fs.readFileSync(path.join(CATALOG_DIR, 'rw-audit', 'SKILL.md'), 'utf8');
+    const matrix = fs.readFileSync(path.join(CATALOG_DIR, 'rw-audit-matrix', 'SKILL.md'), 'utf8');
+    for (const token of [
+      'SEPARATE NEW AUDIT WINDOW',
+      'NEVER AUDIT IN THE ORIGIN WINDOW',
+      'prove empirically',
+      'unverified gaps',
+      'Adversarial falsification',
+      'implicit invariants',
+      'Advisory',
+    ]) {
+      assert.ok(audit.includes(token), `rw-audit/SKILL.md 缺少关键契约片段: ${token}`);
+    }
+    for (const token of [
+      'SEPARATE NEW AUDIT WINDOWS',
+      'NEVER AUDIT INLINE',
+      'Blocker dimensions',
+      'Advisory',
+      'prove empirically',
+      'unverified gaps',
+      'implicit invariants & adversarial counterexample falsification',
+      'one Baton audit ticket per selected dimension',
+    ]) {
+      assert.ok(matrix.includes(token), `rw-audit-matrix/SKILL.md 缺少关键契约片段: ${token}`);
     }
   });
 

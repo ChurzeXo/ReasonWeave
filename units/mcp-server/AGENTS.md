@@ -6,7 +6,7 @@
 1. **纯 Node 原生模块依赖**：
    - 保持极轻量与零寄生，禁止引入庞大的外部第三方重度依赖，确保在无网络或隔离环境中即装即跑；
 2. **单一事实源原则 (SSOT)**：
-   - 版本号必须动态读取自当前目录的 `VERSION.md`；
+   - 版本号统一经 `bin/version.mjs` 动态对齐根目录 `package.json`（Lockstep SSOT），与本目录 `VERSION.md` 同步；
    - 任务和工单的真实状态必须委托给 `units/handoffs`，严禁在 MCP Server 内部私自维护双轨状态；
    - 会话身份契约（`SESSION_PROP` / `assertSessionId` / `HOST_SESSION_ENV_KEYS`）以 `src/core/bridge-utils.mjs` 为唯一实现，schema 声明、运行时校验与宿主映射必须同源同改，严禁在 `task-bridge` / `gate-bridge` 内复制第二份会话变量链或校验逻辑。
 3. **协议鲁棒性与防御性处理**：

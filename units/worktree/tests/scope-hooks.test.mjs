@@ -156,6 +156,61 @@ describe('worktree scope pre-write host adapters', () => {
     }
   });
 
+  it('ignores Target/Edits text payloads in Antigravity edit_file while enforcing Path scope', () => {
+    const { repo, worktree } = initRepo();
+    try {
+      const allowedSingle = runHook('antigravity', {
+        hookEventName: 'PreToolUse',
+        toolCall: {
+          name: 'edit_file',
+          args: { Path: 'src/module.js', Target: 'const a = [1, 2, 3];', Replacement: 'const a = [4, 5];' },
+        },
+        cwd: worktree,
+        workspacePaths: [worktree],
+      });
+      assert.equal(isDenied('antigravity', allowedSingle), false, allowedSingle.stdout || allowedSingle.stderr);
+
+      const allowedBatch = runHook('antigravity', {
+        hookEventName: 'PreToolUse',
+        toolCall: {
+          name: 'edit_file',
+          args: {
+            Path: 'src/module.js',
+            Edits: [{ Target: 'foo(a, b)', Replacement: 'bar(a, b)' }],
+          },
+        },
+        cwd: worktree,
+        workspacePaths: [worktree],
+      });
+      assert.equal(isDenied('antigravity', allowedBatch), false, allowedBatch.stdout || allowedBatch.stderr);
+
+      const blockedOutside = runHook('antigravity', {
+        hookEventName: 'PreToolUse',
+        toolCall: {
+          name: 'edit_file',
+          args: { Path: 'private/secret.txt', Target: 'old, text', Replacement: 'new, text' },
+        },
+        cwd: worktree,
+        workspacePaths: [worktree],
+      });
+      assert.equal(isDenied('antigravity', blockedOutside), true, blockedOutside.stdout);
+      assert.match(JSON.parse(blockedOutside.stdout).reason, /outside_include/);
+
+      const blockedMissingPath = runHook('antigravity', {
+        hookEventName: 'PreToolUse',
+        toolCall: {
+          name: 'edit_file',
+          args: { Target: 'src/module.js', Replacement: 'new' },
+        },
+        cwd: worktree,
+        workspacePaths: [worktree],
+      });
+      assert.equal(isDenied('antigravity', blockedMissingPath), true, blockedMissingPath.stdout);
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
   it('checks file-writing MCP tools when their tool name and arguments expose a target path', () => {
     const { repo, worktree } = initRepo();
     try {
@@ -179,10 +234,10 @@ describe('worktree scope pre-write host adapters', () => {
     try {
       const docs = runHook('antigravity', payloadFor('antigravity', repo, 'docs/guide.md'));
       assert.equal(docs.status, 0, docs.stderr);
-      assert.equal(isDenied('antigravity', docs), false);
+      assert.equal(isDenied('antigravity', docs), false, docs.stdout);
 
       const source = runHook('antigravity', payloadFor('antigravity', repo, 'src/app.js'));
-      assert.equal(isDenied('antigravity', source), true);
+      assert.equal(isDenied('antigravity', source), true, source.stdout);
       assert.match(JSON.parse(source.stdout).reason, /protected_main/);
     } finally {
       fs.rmSync(repo, { recursive: true, force: true });

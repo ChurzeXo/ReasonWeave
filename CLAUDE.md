@@ -1,52 +1,13 @@
----
+# ReasonWeave — Claude Code 协同规则（指针版）
 
-## 全局 AI 行为规约：全栈“反未接线与反假接线”（Anti-Orphan & Anti-Fake-Wiring）确定性交付宪章
+> **单一事实源**：本仓库完整工程规约、Git 分支/Worktree 纪律、Windows 适配、Release 流程与反未接线宪章全部集中于 [AGENTS.md](AGENTS.md) 与 [constitution.md](constitution.md)；本文件仅保留指针与关键红线，严禁复制整段细则或硬编码本机路径。
 
-> **权威出处**：遵循 [ADR-0009](file:///Users/churze/Documents/lab/group/architecture/adr/0009-anti-orphan-deterministic-wiring-governance-and-federated-guardrails.md)、`$(lab path playbook)/docs/19-anti-orphan-vertical-slicing.md` 与 `$(lab path orphan)/README.md`（§5–§8）。
-> **核心铁律**：拒绝依赖 AI 自觉（Prompt 祈祷），建立机器可验证的物理级确定性门禁；严禁底层能力已实现但上层未接线或假接线。
-
-### 1. 垂直切片铁律（Vertical Slicing Rule）
-- **禁止水平分层交付**：严禁只编写底层 Executor 函数、API 接口、数据模型或独立 UI 组件而不接入主调用链。
-- **端到端原子提交**：任何新增的原语（Primitive）、工具能力、路由或页面，必须在同一次变更中完成全链路闭环：`底层实现 -> 注册表/Schema/路由声明 -> 上层调度器/Planner/主导航入口`。
-
-### 2. 完成定义（DoD）与三层正交判据
-- 仅通过底层函数的单元测试（Unit Test）**绝对不视为任务完成**，必须同步提供**接线验证（Wiring Verification）**。
-- 业务仓按三层正交解耦落地：L1（静态双向拓扑零差集，禁追逐无穷表达式/反射黑名单，反射归 OpenGrep SAST）→ L2（唯一 `.venv` 运行时非空产出 + 失败传播 + `--verify-mutations`，接入 CI 与 `preflight.conf` `RECONCILE_CMD`）→ L3（真机/外设产出非对称 Ed25519 + 新鲜度硬门限）。
-
-### 3. 交割与自主呈批开单契约（Handoff & Audit Protocol）
-- 在多窗口或跨 Agent 异步交割任务时，审计方（`to_lane: audit`）代码审查的第一道防线为“孤儿与接线检查（Orphan Check）”：凡新增的导出函数、Struct、View 或 Page 未在主入口调用树中被引用，一律直接打回（Reject），禁止合并。
-- 发现本任务新引入断链当场修完复测；发现越界/历史/跨端断链禁静默跳过或越界硬改，须附 `文件:行号` + L1/L2 复现证据，主动询问人类是否执行 `baton new` 开单整改。
-
-### 4. 物理门禁（Physical Gate，与 `AGENTS.md` 同名章节等价）
-- 本仓 Fast Gate 挂载于 `.git/hooks/pre-commit`（软链至 `$HOME/dev-templates/hooks/pre-commit-node`，SSOT 为 `units/orphan/templates/wiring/pre-commit-node.sh.template`），提交时自动执行 `node --check` + `lab-orphan check-diff --staged`。
-- 被拦截时按输出的「缺失清单 + 修复动作」自愈，**禁止用 `--no-verify` 绕过**；紧急豁免仅限 `SKIP_WIRING_GATE=1`，且需在回执/PR 补交 Wiring Proof。
-
-### 5. 多 Unit Git 分支管理与隔离纪律（Multi-Unit Git Branching & Isolation Protocol）
-- **主干保护（Trunk SSOT · ADR-0027）**：`main` 为权威 SSOT 与发布主干，发包与正式 Tag 仅基于 `main` 构建；远端 `main` 所有变更必须经 PR/MR，禁止直推与强推。微小任务可保留本地快速提交路径，但须通过 PR/MR 合流。
-- **Agent 自主分支与 PR 决策矩阵**：
-  1. **微小单 Unit 改动 / 文档勘误** $\to$ 可复用现有主工作区，但提交前切到任务分支；本地门禁通过后经 PR/MR 合流；
-  2. **中型特性 / CLI 变更 / 复杂逻辑** $\to$ 必须开特性分支 `feat/<unit>/<desc>`，提 PR 审查合入；
-  3. **跨 $\ge 2$ 个 Unit / 破坏性架构改动** $\to$ 强制特性分支 `arch/<scope>/<desc>`，按 Unit 拆分原子 commit，并发起双盲审计工单（`to_lane: audit`）/ 架构 PR；
-  4. **并发任务 / 耗时验证** $\to$ 强制 `baton-worktree allocate <id>` 物理隔离目录与分支。
-- **分支命名规范**：基于 `main` 开特性分支，格式统一为 `<type>/<unit>/<desc>`（如 `feat/handoffs/session-ticket-affinity`、`fix/orphan/ast-parser-cache`，临时工单为 `ticket/<ticket-id>`）；严禁无 Unit 归属的游离分支。
-- **并发 Worktree 物理隔离**：多任务、跨 Unit 对比或长链路单测开发，强制使用 `baton-worktree allocate <id>` 隔离工作区，严禁同一工作区切分支交叉污染 `node_modules` 与运行态缓存。
-- **Unit 原子提交规范**：遵循 Conventional Commits：`<type>(<unit>): <desc>`，严禁单次 commit 杂糅多个 Unit，各 Unit 改动须同步维护对应 `CHANGELOG.md`（版本号按全仓 Lockstep 统一对齐 `package.json` 与各 Unit `VERSION.md`）。
-- **PR 提交与合流前置门禁**：PR 必须声明所属 Unit、变更影响面（`code-review-graph impact`）、全绿单测证据（`npm test`）与 Anti-Orphan 接线核验。
-
-### 6. Release 发布与版本纪律（权威细则见 `AGENTS.md §Release`）
-- **Lockstep 单一事实源**：发版统一 bump 根目录 `package.json` `"version"`，同步对齐全部 11 个 `units/*/VERSION.md`（经 `tests/cli-contract.test.mjs` 强制校验），仅在有实质改动的 Unit 更新 `CHANGELOG.md`；联动对齐 `README.md`、`INSTALL.md`、`使用说明.md`、`docs/CONSUMER-PROMPTS.md`。
-- **Agent 自主 Git 交付与发布（ADR-0025 Accepted）**：用户明确授权交付终点后，按 PR 与发布门禁连续推进；合并、发布须在授权范围内，OTP/安全密钥由用户输入。步骤和状态核验见 [SOP-05](docs/sop/05-release-pr-merge-github-release-sop.md) 与 [Playbook](units/playbook/docs/25-agent-autonomous-git-operations.md)。
-- **接入桩按需刷新**：仅当改动 `STUB_BODY` 导致 `stub:sha256` 变化时才执行 `baton install` 刷新载体并提示消费方升级桩。
-- **发布硬门禁与 Release Notes 规范**：干净 `main` 通过 `npm test` / `npm pack --dry-run` / `baton link --check` / `lab doctor` 后创建 tag 并精确推送；npm 发布后须显式基于同一 tag 创建 GitHub Release，再核验 npm 精确版本、dist-tag、Release 与消费方。步骤见 [SOP-05](docs/sop/05-release-pr-merge-github-release-sop.md)。Release Notes 须包含「摘要与迁移影响（桩/MCP 重载）」、「按 Unit 归类的实际变更」、「E1 实测证据」与「注意事项」。
-
-### 7. Windows 平台适配红线（权威细则见 `AGENTS.md §Windows 平台适配与跨平台开发规范`）
-- **Shim 与免权限兼容**：同时兼容 `npm install -g` / `npm link` 的相对变量 shim（`%dp0%` / `%~dp0` / `$basedir`）与 `baton link` 的 `.cmd` / `.ps1`；`resolvesToEngine` 须展开相对变量并经 `fs.realpathSync` 穿透 junction，`baton doctor` 严禁仅凭 `existsSync` 报假绿灯；禁止依赖管理员符号链接或 POSIX `chmod`。
-- **路径 / 换行 / NTFS 文件锁**：`PATH` 与路径比对须大小写不敏感与分隔符归一化；解析器兼顾 `CRLF` / `LF`；文件读写走指数退避重试防 `EBUSY`/`EPERM`；相关改动须补齐 Windows 模拟单测。
-
-## Agent Guidelines Extension
-
-- **多工作区四锁治理（ADR-0027）**：并行/长任务必须独立 Worktree；新建工作区时登记负责人、Scope、基准和期限。提交前运行 worktree Scope 与主干写保护检查；Codex 写入前 Hook 需审阅并信任后才算启用；GitHub `main` 保护必须读取远端 Ruleset 验证，文档声明不算证据。四锁流程与消费方接入边界见 `units/playbook/docs/24-workspace-management-four-locks.md`。
-- **目标驱动长任务（ADR-0023 Proposed 试点）**：仅在本试点窗口按需采用，ADR 接受前不作为所有消费项目的强制规约。多步目标先写清结果、验收条件与项目边界，并复用项目现有 Issue / Baton 作为 SSOT；不另建并行 Goal 状态库。Baton 进度只追加 `in_progress|blocked`，不得替代交付与验收状态；连续三轮未减少核心阻断时重评路径或明确阻断。新窗口先核验仓库和证据再续办。
+## 关键红线速查
+1. **反未接线与物理门禁（ADR-0009 · 与 `AGENTS.md` 等价）**：新增原语/子命令/导出必须在同一次提交完成「实现 → 注册 → 主入口可见」垂直切片；本仓 Fast Gate 挂载于 `core.hooksPath=.githooks`（`10-review-gate` + `15-worktree-scope` + `30-orphan-guard`），**禁止 `--no-verify`**，审计首查孤儿接线。
+2. **多 Unit 分支、Worktree 与原子提交（T12 / ADR-0020 / ADR-0027）**：`main` 禁止直推强推；特性分支按 `<type>/<unit>/<desc>` 命名；并发/长任务强制独立 Worktree 并登记 Scope；严禁跨 Unit 杂糅提交，各 Unit 同步维护 `CHANGELOG.md`。
+3. **Lockstep 版本与 Release（ADR-0025）**：根目录 `package.json` 为唯一版本源，11 个 `units/*/VERSION.md` 同步对齐；发版严格遵循 [SOP-05](docs/sop/05-release-pr-merge-github-release-sop.md)（`npm test` / `npm pack --dry-run` / `baton link --check` 全绿后打 tag、发 npm、建 GitHub Release 并分别核验）。
+4. **Windows 跨平台红线**：兼容相对变量 shim（`%dp0%`/`$basedir`）与 `realpathSync` junction 穿透，路径大小写与 `CRLF/LF` 归一化，核心 I/O 退避重试防 `EBUSY/EPERM`（细则见 `AGENTS.md` 与 `INSTALL.md §2.4`）。
+5. **跨窗口续办与接入桩（ADR-0022）**：冷启动先调 `reasonweave_session_brief`，`main` 上续办特性自动切到唯一匹配 worktree；下方 Baton 接入桩由 `baton install` 生成并按 `stub:sha256` 校验，严禁手工编辑。
 
 <!-- handoff-stub:v2.1 begin -->
 <!-- generated — do not edit -->

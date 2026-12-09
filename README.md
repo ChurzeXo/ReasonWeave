@@ -13,7 +13,7 @@
 - 🧰 **WorkBuddy 新设备安装与升级提示词**：👉 [docs/WORKBUDDY-INSTALL-UPGRADE-PROMPTS.md](docs/WORKBUDDY-INSTALL-UPGRADE-PROMPTS.md)（分别配置设备级 ReasonWeave 与项目级 Scope Hook）
 - 📖 **详细使用指南**：[使用说明.md](使用说明.md)（ZSpec 思想背景与各模块接入实操）
 - 📜 **最高工程宪法**：[constitution.md](constitution.md)（AEF 2.0 宪法：单一事实源、三态裁决、反未接线、防伪凭据）
-- 🤖 **Agent 维护守则**：[AGENTS.md](AGENTS.md)
+- 🤖 **Agent 维护守则**：[AGENTS.md](AGENTS.md)（消费方创建与演进规范见 [Playbook §26](units/playbook/docs/26-agents-md-authoring-and-evolution.md)，已有项目审计与消融手册见 [Playbook §27](units/playbook/docs/27-agent-docs-audit-and-ablation.md)）
 - 📐 **架构与依赖图**：[group/architecture/dependency-graph.md](group/architecture/dependency-graph.md)
 - 📦 **NPM 打包契约**：[group/contracts/npm-packaging.md](group/contracts/npm-packaging.md)
 
@@ -239,7 +239,7 @@ rw-mcp start [--cwd <项目路径>]     # 启动 stdio MCP 2.0 服务端（等�
 | **skills** | [`units/skills/`](units/skills/) | 微观工程原子技能库与分发引擎（v2.9.2，ADR-0015 / ADR-0023 / ADR-0024），含 `rw-start` 每轮目标回报、唯一匹配 worktree 自动定位与达标后执行 `rw-close`，以及 `rw-audit` / `rw-audit-matrix` 入口、`task-brief` 与 `review-package` 零污染切片流水线 |
 | **mcp-server** | [`units/mcp-server/`](units/mcp-server/) | MCP 2.0 智能体工程协议服务器（v2.9.2，ADR-0021 Dual-Bridge 架构：Task Bridge / Skills over MCP / Elicitation 交互门禁 / Evidence 切片 / Backlog 拍板 / ToolAnnotations；session brief 只读列出 Git worktree 的 path、branch、head） |
 | **specs** | [`specs/`](specs/) | Spec Kit 活文档模板全集（`specs/templates/` 01-research 到 05-evidence），赋能 RePPIT 5 步规约驱动开发闭环 (ADR-0012) |
-| **playbook** | [`units/playbook/`](units/playbook/) | Agent Engineering Framework (AEF) 完整方法论手册与模板库（v2.9.2，含第 20–24 章战法手册） |
+| **playbook** | [`units/playbook/`](units/playbook/) | Agent Engineering Framework (AEF) 完整方法论手册与模板库（v2.9.2，含第 20–27 章战法手册：安全/分支/多工作区四锁/自主 Git/`AGENTS.md` 编写与消融审计） |
 
 > **代码图谱辅助支持**：代码探索索引见 [`docs/codegraph-readiness-check.md`](docs/codegraph-readiness-check.md)；变更审查与爆炸半径分析见 [`docs/code-review-graph-guide.md`](docs/code-review-graph-guide.md)。
 > **向后兼容保证**：根目录下保留了指向各 Unit 的软链接（`adr`、`preflight`、`handoffs`、`orphan`、`spec-guard`、`skills` 等），无论通过 `$(lab path <unit>)` 还是旧绝对路径均可无缝兼容。
