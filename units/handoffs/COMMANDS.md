@@ -211,7 +211,9 @@ baton install [--project] [--global]
 Self-healing command to ensure `baton`, `agent-baton`, and `handoff` shims exist in your user PATH (`~/.local/bin/`).
 ```bash
 baton link [--remove]
+baton link --check [--engine-only]
 ```
+`--check` is the strict acceptance probe: `exit 0` only when a stub is present and its fingerprint matches, otherwise `exit 1`. `--engine-only` explicitly opts out of the stub check (version + shim only) for CLI-only consumers. `baton doctor` shares the probe but stays diagnostic (no stub → still `exit 0`, clearly marked as "stub check not executed").
 
 ### `baton throttle`
 Run background execution tasks with a three-tier noise-filtering pipeline to protect agent and human attention.

@@ -823,7 +823,9 @@ status: draft
     assert.equal(verRes.status, 0);
     assert.ok(verRes.stdout.includes(`v${expectedVer}`), `CLI --version 必须包含 VERSION.md 版本 v${expectedVer}`);
 
-    const checkRes = runBaton(tmpDir, 'link --check');
+    // v2.11.0：createTestRepo() 无接入桩，严格 link --check 会 exit 1；
+    // 本用例只验证事实源对账输出，故用 --engine-only 显式声明无需桩。
+    const checkRes = runBaton(tmpDir, 'link --check --engine-only');
     assert.equal(checkRes.status, 0);
     assert.ok(checkRes.stdout.includes(`VERSION.md (v${expectedVer}) == 引擎版本 (v${expectedVer})`), 'link --check 必须输出事实源对账通过信息');
   });

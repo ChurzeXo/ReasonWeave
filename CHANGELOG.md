@@ -1,5 +1,29 @@
 # ReasonWeave Release Notes
 
+## [2.11.0] - 2026-12-09
+
+### ① 版本摘要与升级影响
+
+根治 `baton link --check` 的「无桩假绿灯」：此前未检出接入桩时打印「跳过桩指纹判定」却 `exit 0`，消费方据此误判接线通过。本版改为默认严格——无桩 `exit 1` 并给出 `baton install` 自愈指引；新增 `--engine-only` 供确实不需要接入桩的 CLI-only 仓显式跳过桩判定。未变动 `STUB_BODY` / `stub:sha256:a34afaba`，消费方无需重跑 `baton install`。`baton doctor` 仍为体检语义（无桩 RC=0），但明确标注「桩指纹判定未执行」，不再与 `link --check` 等价。
+
+### ② 按 Unit 分类变更（Added / Changed / Fixed）
+
+- **handoffs**：`cmdLink --check` 无桩分支改为 `exit 1` + 两步自愈提示；新增 `--engine-only` 逃生舱；`doctor` 走 `diagnostic` 模式保留 RC=0 但如实标注；`link --help` 暴露新 flag；新增 `tests/link-check-strict.test.mjs`（5 用例），修正 `audit-receipt.test.mjs` 20b 在无桩仓的旧断言。
+- **全局文档与版本快照**：INSTALL / README / 使用说明 / CONSUMER-PROMPTS / COMMANDS / handoffs README 同步三态判定契约；`scripts/sync-all-consumers.mjs` 更新假绿注释并保留「桩指纹一致」双保险；Lockstep 全仓升至 v2.11.0（`package.json` + 11 个 `VERSION.md`）。
+
+### ③ 客观验证证据 (E1)
+
+- `npm test`：Exit 0，全部测试组 0 失败（含新增 5 项严格判定用例、20b 事实源对账与 doctor 无桩体检回归）。
+- `npm pack --dry-run --json`：`reasonweave-2.11.0.tgz`，314 个文件，1,008,664 bytes packed / 2,906,826 bytes unpacked。
+- `node units/handoffs/handoff.mjs link --check`：Exit 0，7 个载体 `stub:sha256:a34afaba` 与引擎 v2.11.0 一致；无桩临时仓三态实测：严格模式 RC=1 + 自愈提示、`--engine-only` RC=0、`doctor` RC=0 且标注未执行。
+- `node bin/lab.mjs doctor`：Exit 0，11 个 Unit Lockstep v2.11.0 对齐。
+
+### ④ 兼容与注意事项
+
+- **行为变更（破坏性）**：`baton link --check` 在无桩仓从 RC=0 变为 RC=1；把无桩当「跳过」用的脚本需显式改 `--engine-only`。
+- 消费方无需重刷接入桩（`stub:sha256:a34afaba` 未变）；验收判据仍是输出「桩指纹一致」，而非仅看 RC=0。
+- `baton doctor` 不能替代 `baton link --check` 做验收。
+
 ## [2.10.0] - 2026-12-09
 
 ### ① 版本摘要与升级影响
