@@ -72,6 +72,13 @@ function createTestSandbox() {
   return { tmpDir, runBaton, spawnBaton, cleanup };
 }
 
+// 子进程可能在测试等待期间提前退出；close 事件一旦错过就永远不会再触发，
+// 导致 await 永久挂起并被 test runner 判为 cancelledByParent。已退出时立即返回。
+function waitClose(proc) {
+  if (proc.exitCode !== null || proc.signalCode !== null) return Promise.resolve(proc.exitCode);
+  return new Promise((resolve) => proc.on('close', resolve));
+}
+
 function extractTicketId(str) {
   if (!str) return null;
   const m0 = str.match(/(?:Created Intra-Repo Baton|已创建仓内交接)\s+([A-Za-z0-9_-]+)/);
@@ -108,7 +115,7 @@ describe('Audit NO-GO & Rejection Autonomous Wakeup Comprehensive Suite', () => 
       assert.equal(rejRes.code, 0, 'baton reject should succeed');
 
       // forwardProc 应该在超时前正常 Exit 0 唤醒
-      const exitCode = await new Promise(r => forwardProc.on('close', r));
+      const exitCode = await waitClose(forwardProc);
       assert.equal(exitCode, 0, 'baton forward --wait should wake up with code 0 on rejection');
       assert.match(forwardOutput, /工单被驳回退回|对端已驳回工单/);
     } finally {
@@ -149,7 +156,7 @@ describe('Audit NO-GO & Rejection Autonomous Wakeup Comprehensive Suite', () => 
       assert.equal(receiptRes.code, 0, `baton receipt without nonce should be allowed for NO-GO: ${receiptRes.stderr}`);
 
       // 验证 forward 探针能被正确唤醒（过去会一直挂起直至超时！）
-      const exitCode = await new Promise(r => forwardProc.on('close', r));
+      const exitCode = await waitClose(forwardProc);
       assert.equal(exitCode, 0, 'baton forward --wait must wake up when negative receipt is settled');
       assert.match(forwardOutput, /回执未通过唤醒|检测到交接/);
     } finally {
@@ -176,7 +183,7 @@ describe('Audit NO-GO & Rejection Autonomous Wakeup Comprehensive Suite', () => 
       // 触发 reject
       await sandbox.runBaton(['reject', ticketId, '-n', '驳回测试', '--as', 'audit']);
 
-      const exitCode = await new Promise(r => forwardProc.on('close', r));
+      const exitCode = await waitClose(forwardProc);
       assert.equal(exitCode, 0, 'forward with --settle 200ms should parse flags correctly and exit 0');
       assert.doesNotMatch(forwardOutput, /找不到交接.*200ms/, 'duration flag must not be mistaken as ticket id');
     } finally {

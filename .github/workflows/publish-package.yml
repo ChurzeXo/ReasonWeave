@@ -1,9 +1,21 @@
 name: Publish Package to npm
 
+# 单一发版入口：推送 v* tag 即完成 test → pack → npm publish → GitHub Release → 四对象核验。
+# 创建 Release 不再触发本工作流，避免「反向触发 + 包已存在」的长期红灯。
+# workflow_dispatch 仅用于 tag 已推但工作流未跑成功的补发场景。
 on:
-  release:
-    types: [published]
+  push:
+    tags:
+      - 'v*'
   workflow_dispatch:
+    inputs:
+      version:
+        description: '待补发的版本号（如 2.11.0），对应 tag 必须已推送'
+        required: true
+        type: string
+
+permissions:
+  contents: write
 
 jobs:
   publish:
@@ -11,6 +23,8 @@ jobs:
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -22,6 +36,27 @@ jobs:
         run: |
           git config --global user.email "actions@github.com"
           git config --global user.name "GitHub Actions"
+
+      - name: Resolve version
+        id: ver
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            VERSION="${{ inputs.version }}"
+          else
+            VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          VERSION="${VERSION#v}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "目标版本: $VERSION"
+
+      - name: Version consistency (tag vs package.json)
+        run: |
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          TARGET="${{ steps.ver.outputs.version }}"
+          if [ "$PKG_VERSION" != "$TARGET" ]; then
+            echo "版本不一致: tag/输入=$TARGET, package.json=$PKG_VERSION"
+            exit 1
+          fi
 
       - name: Link CLIs
         run: npm link
@@ -38,7 +73,51 @@ jobs:
       - name: Verify Lockstep version consistency
         run: node bin/lab.mjs doctor
 
-      - name: Publish to npm
-        run: npm publish --access public
+      - name: Publish to npm (idempotent)
+        run: |
+          VERSION="${{ steps.ver.outputs.version }}"
+          if npm view "reasonweave@$VERSION" version --registry=https://registry.npmjs.org/ >/dev/null 2>&1; then
+            echo "::notice::npm reasonweave@$VERSION 已存在，跳过重复发布"
+          else
+            npm publish --access public
+          fi
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      - name: Create GitHub Release (idempotent)
+        run: |
+          VERSION="${{ steps.ver.outputs.version }}"
+          if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::notice::Release v$VERSION 已存在，跳过创建"
+          else
+            node -e '
+              const fs = require("fs");
+              const version = process.argv[1];
+              const changelog = fs.readFileSync("CHANGELOG.md", "utf8");
+              const start = changelog.indexOf(`## [${version}]`);
+              if (start < 0) {
+                console.error(`CHANGELOG 缺少 [${version}] 段`);
+                process.exit(1);
+              }
+              const next = changelog.indexOf("## [", start + 5);
+              const body = changelog.slice(start, next < 0 ? undefined : next)
+                .replace(/^## \[[^\]]+\][^\n]*\n/, "")
+                .trim();
+              if (!body) {
+                console.error(`CHANGELOG [${version}] 段为空`);
+                process.exit(1);
+              }
+              process.stdout.write(body + "\n");
+            ' "$VERSION" > /tmp/release-notes.md
+            gh release create "v$VERSION" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "ReasonWeave v$VERSION" \
+              --notes-file /tmp/release-notes.md
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify four release objects
+        run: node bin/lab.mjs release verify "${{ steps.ver.outputs.version }}"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

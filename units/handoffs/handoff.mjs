@@ -21,7 +21,7 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { execFileSync, execSync, spawn } from 'node:child_process';
+import { execFileSync, execSync, spawn, spawnSync } from 'node:child_process';
 import { readToolkitVersion } from '../../bin/version.mjs';
 import { isDirInPath, isUnderDir, whichBin, resolvesToEngine, inspectShimStatus } from './shim-resolver.mjs';
 
@@ -5821,34 +5821,25 @@ function detectRepo(cwd) {
 }
 
 /** 跨平台系统剪贴板写入（Fail-open：异常或 CI 静默跳过，杜绝阻断主工作流）。 */
+function tryClipboardCommand(command, args, raw) {
+  try {
+    // spawnSync 的 ENOENT 同步返回 status=null，不会产生未捕获的 'error' 事件打崩 CLI。
+    const res = spawnSync(command, args, { input: raw, stdio: ['pipe', 'ignore', 'ignore'], timeout: 1000 });
+    return res.status === 0;
+  } catch {
+    return false;
+  }
+}
+
 function copyToClipboard(text) {
   if (!text || process.env.CI || process.env.BATON_NO_CLIPBOARD) return false;
-  try {
-    const raw = String(text).trim();
-    if (process.platform === 'darwin') {
-      const p = spawn('pbcopy', [], { stdio: ['pipe', 'ignore', 'ignore'] });
-      p.stdin.write(raw);
-      p.stdin.end();
-      return true;
-    } else if (process.platform === 'win32') {
-      const p = spawn('clip.exe', [], { stdio: ['pipe', 'ignore', 'ignore'] });
-      p.stdin.write(raw);
-      p.stdin.end();
-      return true;
-    } else if (process.platform === 'linux') {
-      try {
-        const p = spawn('xclip', ['-selection', 'clipboard'], { stdio: ['pipe', 'ignore', 'ignore'] });
-        p.stdin.write(raw);
-        p.stdin.end();
-        return true;
-      } catch {
-        const p = spawn('wl-copy', [], { stdio: ['pipe', 'ignore', 'ignore'] });
-        p.stdin.write(raw);
-        p.stdin.end();
-        return true;
-      }
-    }
-  } catch {}
+  const raw = String(text).trim();
+  if (process.platform === 'darwin') return tryClipboardCommand('pbcopy', [], raw);
+  if (process.platform === 'win32') return tryClipboardCommand('clip.exe', [], raw);
+  if (process.platform === 'linux') {
+    return tryClipboardCommand('xclip', ['-selection', 'clipboard'], raw) ||
+      tryClipboardCommand('wl-copy', [], raw);
+  }
   return false;
 }
 

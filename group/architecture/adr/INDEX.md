@@ -35,6 +35,7 @@
 | 0026 | 通用多 Worktree 防混装、ADR 并发防撞与运行态污染守卫基础设施 | Accepted | 2026-12-06 | worktree / adr / preflight / global | `0026-multi-worktree-guardrails-and-collision-prevention.md` |
 | 0027 | 四锁工作区治理分层与消费方接入契约 | Accepted | 2026-12-07 | global / worktree / playbook | `0027-adr-0027.md` |
 | 0028 | npm 包体积预算与内容白名单治理 | Accepted | 2026-12-07 | global | `0028-npm.md` |
+| 0029 | 单一 tag 发版入口与四对象核验门禁 | Accepted | 2026-12-09 | global / bin / scripts | `0029-single-tag-release-entry-and-four-object-verification.md` |
 
 ## 状态说明
 - **Proposed** — 已起草，等待评审。不入 Agent 上下文。

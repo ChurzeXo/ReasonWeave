@@ -63,8 +63,12 @@
    ```
 
 4. 核对远端 tag 解引用后的 commit 与预期 `main` 发布提交一致。tag 一旦用于发布就不可移动；发现指向错误时停止并按事故处理，不要 force-update。
+5. **tag push 是正式发布的唯一入口（ADR-0029）**：推送 `vX.Y.Z` 即触发 `.github/workflows/publish-package.yml`，自动完成第 5、6 节动作并以第 7 节核验收尾。推送前必须确认 `package.json` 版本与 tag 一致；推送后不要再手工重复 publish 或建 Release。
 
 ## 5. npm 发布与 registry 核验
+
+> 正式入口：tag push 触发的工作流自动完成本节与第 6 节。仅当 OTP 阻断或工作流失败需补发时，才在官方终端手工执行本节命令，或用 `workflow_dispatch(version)` 补发（对应 tag 必须已推送）。
+> 发布动作幂等：npm 精确版本已存在即跳过 `publish`，重跑工作流不得因「已发布」失败，也不得重复发版。
 
 1. 在仓库根目录确认 `pwd` 与 `package.json`，确认 `npm config get registry` 指向预期 registry；ReasonWeave 公共包使用 `https://registry.npmjs.org/`。
 2. 用刚刚验证过的 `main`/tag 发布：
@@ -87,7 +91,7 @@
 
 ## 6. 创建 GitHub Release
 
-Git tag 不会自动生成 GitHub Release。npm 发布成功也不会更新 GitHub Releases 页面。npm 验证完成后，基于**已经推送的同一个 tag**创建 Release：
+Git tag 不会自动生成 GitHub Release。npm 发布成功也不会更新 GitHub Releases 页面。正式流程由工作流在 npm 发布后基于**同一个 tag**自动创建 Release（说明取自根 `CHANGELOG.md` 对应版本段，已存在则跳过）；仅在工作流失败或手工补发时执行下列命令：
 
 ```bash
 gh release create "vX.Y.Z" \
@@ -109,7 +113,7 @@ gh release create "vX.Y.Z" \
 
 ## 7. 发布后收尾与异常恢复
 
-1. 核对四项状态并写入交付记录：PR 已合并及 commit、远端 tag 与 commit、npm 精确版本与 dist-tag、GitHub Release 与 tag。
+1. 运行 `lab release verify X.Y.Z`（CI 用 `--json`）作为强制收尾门禁：逐项查询 PR 合流（origin/main 为 merge commit）、tag 解引用指向、npm 精确版本、dist-tag、正式非草稿 Release。任一项缺失即 exit 1，**不得口头宣称发布完成**；核验通过后写入交付记录。
 2. 按用户授权运行 `lab sync-consumers` 和 `lab doctor`；记录实际消费方更新情况与退出码。
 3. **只从最后一个已验证阶段续办**：OTP 阻断后不重打 tag；npm 成功后不重复 publish；Release 创建失败后复用已有 tag 和包继续创建 Release。
 4. 终端成功行、网页缓存、`latest` 标签和 GitHub Release 页面可能处于不同传播状态。分别记录观测值，不把一种状态说成另一种状态，也不把尚未观测到的 CDN 延迟当作确定根因。
@@ -120,6 +124,7 @@ gh release create "vX.Y.Z" \
 - 正式 tag 指向已合入 `main` 的预期 commit；
 - npm 精确版本、dist-tag 状态均有真实查询结果；
 - 若任务包含 GitHub Release，Release 已基于同一个 tag 创建并核验；
+- `lab release verify X.Y.Z` 已执行且 exit 0（五项全通过），`--json` 报告已留存；
 - 发布门禁、包内容和本地消费方收尾结果均如实记录；
 - 旧分支/Worktree 的改动已迁移或明确保留，清理动作没有丢失唯一副本。
 
