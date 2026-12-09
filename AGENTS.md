@@ -32,6 +32,7 @@
 - **完整流程与失败续办**：严格按 [SOP-05](docs/sop/05-release-pr-merge-github-release-sop.md) 与 [Playbook §25](units/playbook/docs/25-agent-autonomous-git-operations.md) 执行。
 - **授权与核验**：仅在干净 `main` 发版；用户委托交付终点后连续推进，OTP/安全密钥由用户在官方终端完成；分别独立核验 PR 合流、`main` commit、Git tag、`npm view reasonweave@X.Y.Z` / `dist-tags`、GitHub Release 与 `lab sync-consumers`，禁以一推多。
 - **发版门禁与桩判定**：发版前必过 `npm test`、`npm pack --dry-run`、`baton link --check`；仅改 `STUB_BODY` 时才跑 `baton install` 刷新载体；Release Notes 须含「摘要与桩/MCP 影响、按 Unit 变更、E1 实测证据、注意事项」四段。
+- **单一入口与强制核验（ADR-0029 Accepted）**：推送 `vX.Y.Z` tag 是正式发版唯一入口，工作流一次完成 test → 发包 → 建 Release → 核验；创建 Release 不再触发工作流。发布动作幂等，重跑不重复发包/建 Release。收尾必须执行 `lab release verify X.Y.Z`（CI 用 `--json`），五项缺一即非零退出，不得以「命令未抛异常」宣称发布完成。
 
 ## 反未接线与反假接线宪章（ADR-0009 · 与 `CLAUDE.md` 等价）
 > 权威出处：[ADR-0009](group/architecture/adr/0009-anti-orphan-deterministic-wiring-governance-and-federated-guardrails.md) · `units/playbook/docs/19-anti-orphan-vertical-slicing.md` · `units/orphan/README.md`（§5–§8）。
