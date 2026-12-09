@@ -1,5 +1,12 @@
 # units/skills 变更日志 (CHANGELOG)
 
+## [Unreleased]
+
+### Added
+- `lab skills install --client workbuddy`：与 `codex`、`claude-code` 并列，挂载到 `.workbuddy/skills`（`--project` 相对 cwd，`--global` 相对用户 home）；保留同名拒绝覆盖、同源软链幂等识别与 `--copy` 物理复制。
+- 同步 `--help` 与未知 client 报错文案；新增沙箱测试覆盖 WorkBuddy 项目/用户级挂载、SKILL.md 可读、拒绝覆盖与物理复制。
+- 补充 WorkBuddy 安装文档：明确这是 Skill 目录挂载，调用以 WorkBuddy 原生 Skill 加载/选择器为准，不提供字面 `/rw-*` 斜杠命令。
+
 ## [2.8.2] - 2026-12-07
 
 ### Changed

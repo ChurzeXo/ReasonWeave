@@ -12,6 +12,14 @@ const __dirname = path.dirname(__filename);
 const VERSION = readToolkitVersion(__dirname);
 const CATALOG_DIR = path.join(__dirname, 'catalog');
 
+// 各宿主发现 Skill 的目录根（--project 相对 cwd，--global 相对用户 home）。
+const CLIENT_SKILL_ROOTS = Object.freeze({
+  codex: '.agents',
+  'claude-code': '.claude',
+  workbuddy: '.workbuddy',
+});
+const SUPPORTED_CLIENTS = Object.keys(CLIENT_SKILL_ROOTS);
+
 function printHelp() {
   console.log(`
 ReasonWeave Skills CLI · v${VERSION} (units/skills)
@@ -29,7 +37,7 @@ ReasonWeave Skills CLI · v${VERSION} (units/skills)
 安装选项:
   --project                         安装到所选客户端的项目级 Skills 目录 [默认]
   --global                          安装到所选客户端的用户级 Skills 目录
-  --client <codex|claude-code>      选择宿主发现目录 (默认: codex)
+  --client <codex|claude-code|workbuddy>  选择宿主发现目录 (默认: codex)
   --copy                            使用物理复制代替符号链接 (默认: 软链)
 `);
 }
@@ -85,7 +93,12 @@ function checkSkills() {
 
 function installSkills(options = {}) {
   const client = options.client || 'codex';
-  const skillRoot = client === 'claude-code' ? '.claude' : '.agents';
+  const skillRoot = Object.hasOwn(CLIENT_SKILL_ROOTS, client)
+    ? CLIENT_SKILL_ROOTS[client]
+    : undefined;
+  if (!skillRoot) {
+    throw new Error(`不支持的客户端: ${client || '(空)'}。可选: ${SUPPORTED_CLIENTS.join(', ')}`);
+  }
   const baseDir = options.global ? os.homedir() : process.cwd();
   const targetDir = path.join(baseDir, skillRoot, 'skills');
 
@@ -195,8 +208,8 @@ function run(args = process.argv.slice(2)) {
     const isGlobal = parsed.flags.has('--global');
     const isCopy = parsed.flags.has('--copy');
     const client = parsed.values['--client'] || 'codex';
-    if (!['codex', 'claude-code'].includes(client)) {
-      console.error(`不支持的客户端: ${client || '(空)'}。可选: codex, claude-code`);
+    if (!SUPPORTED_CLIENTS.includes(client)) {
+      console.error(`不支持的客户端: ${client || '(空)'}。可选: ${SUPPORTED_CLIENTS.join(', ')}`);
       process.exit(2);
     }
     try {
