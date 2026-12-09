@@ -1,5 +1,33 @@
 # ReasonWeave Release Notes
 
+## [2.10.0] - 2026-12-09
+
+### ① 版本摘要与升级影响
+
+本版本合入 PR #7（WorkBuddy 技能安装支持）与 PR #8（`rw-*` 工作流加固、并行投影加速、linked worktree 投影回退与全仓 Agent 文档精简瘦身）。未变动 `STUB_BODY` / `stub:sha256:a34afaba`，消费方无需重跑 `baton install`；已挂载 `reasonweave` MCP 服务器的宿主建议升级后重启或刷新 MCP 客户端，以生效 `session-projection.mjs` 的并行加速与 linked worktree `.handoffs` 主工作树回退修复。
+
+### ② 按 Unit 分类变更（Added / Changed / Fixed）
+
+- **skills**：`lab skills install --client workbuddy` 支持挂载至 `.workbuddy/skills`（`--project` / `--global` / `--copy`）；`rw-start` 新增 Restate Gate，`rw-audit` / `rw-audit-matrix` 明确独立新窗与实证分层；新增 `agent-docs-budget.test.mjs` 锁定根 `AGENTS.md`（≤10KB/120L）与 `CLAUDE.md`（≤3KB/60L）体积预算门禁。
+- **mcp-server**：`session-projection.mjs` 并行异步化重构（投影耗时 557ms → 37.8ms），补 7 项状态机属性测试（`rw-invariants.property.test.mjs`）；修复 linked worktree 下 `resolveHubDir` 未回退主工作树 `.handoffs/handoffs` 导致误判 `BLOCKED` 的问题并补 3 条单测。
+- **backlog**：优化 `backlog-cli.mjs` 摘要检索性能，精简 `units/backlog/AGENTS.md`。
+- **worktree**：加固 `hooks/scope-hook.mjs` 多宿主载荷解析并补回归单测，精简 `units/worktree/AGENTS.md`。
+- **playbook**：新增第 26 章（`AGENTS.md` 编写与演进规范）与第 27 章（Agent 文档审计与消融手册）。
+- **全局文档与其余 Unit**：完成 Backlog #23，根 `AGENTS.md` 减重至 6,854B/41L（-70%）、`CLAUDE.md` 减重至 1,900B/10L（-79%），精简 8 份 Unit `AGENTS.md`；同步 WorkBuddy 技能目录挂载文档与 Lockstep `2.10.0` 版本快照。
+
+### ③ 客观验证证据 (E1)
+
+- 最终全仓 `npm test`（worktree 临时 PATH shim）：Exit 0；11 组 Node 测试共 441 项通过、0 失败，S1–S3 求解器自检、CLI 契约与 Doc-Code 版本对账全绿。
+- `npm pack --dry-run --json`：`reasonweave-2.10.0.tgz`，314 个文件，1,007,778 bytes packed / 2,904,590 bytes unpacked；不含 `.handoffs/`、`.worktrees/`、`.codex/`（forbiddenCount=0）。
+- `node bin/lab.mjs doctor`：Exit 0，Node v26.8.1、OpenGrep 1.30.2、Python 3.14.3 及 11 个 Unit Lockstep `v2.10.0` 对齐；`node units/handoffs/handoff.mjs link --check`：Exit 0，版本与 `stub:sha256:a34afaba` 一致。
+- 双分支前置 3 张正交双盲审计（`rw-runtime-R1` / `rw-docs-R1` / `workbuddy-R1`）全部 Verified GO 并经人类授权闭环；PR #7（`8a0e3a1`）与 PR #8（`fb0036b`）已合入 `origin/main`。
+
+### ④ 兼容与注意事项
+
+- 消费方无需重刷接入桩（`stub:sha256:a34afaba` 未变）。
+- 使用 `reasonweave` MCP 服务器的宿主（Codex / Antigravity / Claude Code / WorkBuddy）在升级到 `2.10.0` 后，建议重启或刷新 MCP 服务以启用 linked worktree `.handoffs` 主仓回退与并行投影。
+- WorkBuddy 的 `--client workbuddy` 为 Skill 目录挂载，调用以 WorkBuddy 原生 Skill 加载为准，不提供字面 `/rw-*` 斜杠命令。
+
 ## [2.9.2] - 2026-12-08
 
 ### ① 版本摘要与升级影响
