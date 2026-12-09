@@ -192,19 +192,21 @@ function ticketSortRank(ticket, currentBranch) {
   return 3;
 }
 
-async function readOpenTicketsAsync(cwd, warnings) {
+async function readOpenTicketsAsync(cwd, warnings, { silentMissing = false } = {}) {
   const dir = await resolveHubDir(cwd);
   if (!dir) {
-    warnings.push('handoffs 源不可用: 未找到 .handoffs/handoffs 或 handoffs/handoffs');
-    return { ok: false, tickets: [] };
+    if (!silentMissing) {
+      warnings.push('handoffs 源不可用: 未找到 .handoffs/handoffs 或 handoffs/handoffs');
+    }
+    return { ok: false, missing: true, tickets: [] };
   }
   try {
     const files = (await fsp.readdir(dir)).filter((f) => f.endsWith('.md'));
     const all = await Promise.all(files.map((f) => readTicketAsync(dir, f)));
-    return { ok: true, tickets: all.filter((t) => OPEN_STATUSES.has(String(t.status).toLowerCase())) };
+    return { ok: true, missing: false, tickets: all.filter((t) => OPEN_STATUSES.has(String(t.status).toLowerCase())) };
   } catch (err) {
     warnings.push(`handoffs 源读取失败: ${err.message}`);
-    return { ok: false, tickets: [] };
+    return { ok: false, missing: false, tickets: [] };
   }
 }
 
@@ -434,13 +436,25 @@ export async function buildSessionBrief({
   const isFull = Boolean(full);
 
   // Stage 1: 并行采集 Git 状态/分支/Worktree/预览日志、Backlog 与 Handoffs（零阻塞、零 Node 子进程冷启）
-  const [statusRes, worktreesRes, previewLogRes, backlog, rawTicketsResult] = await Promise.all([
+  const [statusRes, worktreesRes, previewLogRes, backlog, localTicketsResult] = await Promise.all([
     runAsync('git', ['-C', cwd, 'status', '--porcelain=v2', '--branch']),
     runAsync('git', ['-C', cwd, 'worktree', 'list', '--porcelain']),
     runAsync('git', ['-C', cwd, 'log', '-n', String(safeLimit), '--pretty=format:%H%x09%s']),
     collectBacklogAsync(cwd, { full: isFull, backlogLimit: safeBacklogLimit }, warnings),
-    readOpenTicketsAsync(cwd, warnings),
+    readOpenTicketsAsync(cwd, warnings, { silentMissing: true }),
   ]);
+
+  // 本地优先；若当前为 linked worktree 且本地无 .handoffs/handoffs，则复用 Stage 1 的 worktrees[0].path 回退查主工作树
+  let rawTicketsResult = localTicketsResult;
+  if (rawTicketsResult.missing) {
+    const worktrees = worktreesRes.ok ? parseWorktrees(worktreesRes.stdout) : [];
+    const mainWorktreePath = worktrees[0]?.path || '';
+    if (mainWorktreePath && path.resolve(mainWorktreePath) !== path.resolve(cwd)) {
+      rawTicketsResult = await readOpenTicketsAsync(mainWorktreePath, warnings);
+    } else {
+      warnings.push('handoffs 源不可用: 未找到 .handoffs/handoffs 或 handoffs/handoffs');
+    }
+  }
 
   const currentBranch = statusRes.ok ? parsePorcelainV2Status(statusRes.stdout).branch : '';
   const { _allScoped, ...handoffs } = shapeHandoffs(
