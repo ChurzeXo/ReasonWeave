@@ -6195,14 +6195,16 @@ function cmdInstall(args) {
  * home 下可写目录（跳过 .workbuddy/.nvm/.cargo 等受管运行时）；再不行则创建
  * ~/.local/bin 并提示加入 shell profile。绝不写 /Applications、/System、/Library、
  * /usr/local/bin（需 sudo 的系统/应用领地）。 */
-function cmdLink(args) {
+function cmdLink(args, opts = {}) {
   if (args.includes('--help') || args.includes('-h')) {
-    console.log('用法: baton link [--check|--remove]');
+    console.log('用法: baton link [--check [--engine-only]|--remove]');
     process.exit(0);
   }
   const engine = fs.realpathSync(process.argv[1]);
   const remove = args.includes('--remove');
   const checkOnly = args.includes('--check');
+  const engineOnly = args.includes('--engine-only');
+  const diagnostic = opts.diagnostic === true;
   const home = process.env.HOME || process.env.USERPROFILE || os.homedir();
   const canonicalDir = process.platform === 'win32'
     ? path.join(home, 'AppData', 'Roaming', 'npm')
@@ -6281,9 +6283,18 @@ function cmdLink(args) {
     } else if (!ok) {
       console.error(`❌ 判定结果: 检测到接入桩与当前引擎不一致，请运行 baton link 或 baton install 自动同步。`);
       process.exit(1);
-    } else {
-      console.log(`ℹ️ 当前目录未发现接入桩，跳过桩指纹判定。`);
+    } else if (engineOnly) {
+      console.log(`ℹ️ 当前目录未发现接入桩；--engine-only 仅完成版本对账与 shim 验真，桩指纹判定未执行。`);
       process.exit(0);
+    } else if (diagnostic) {
+      console.log(`ℹ️ 当前目录未发现接入桩，桩指纹判定未执行（体检模式不作为失败）；验收请用 baton link --check。`);
+      process.exit(0);
+    } else {
+      // v2.11.0：无桩不再静默 exit 0——那是「命令没抛异常」而非「接线通过」的假绿灯。
+      console.error(`❌ 判定结果: 当前目录未发现接入桩，接线检查不通过。`);
+      console.error(`👉 可运行: baton install（在消费方项目根目录刷新接入桩后重跑 baton link --check）`);
+      console.error(`   若本仓确实不需要接入桩（仅用 CLI 工具），可显式运行 baton link --check --engine-only。`);
+      process.exit(1);
     }
   }
 
@@ -8310,7 +8321,7 @@ switch (cmd) {
   case 'import': cmdImport(rest); break;
   case 'install': cmdInstall(rest); break;
   case 'link': cmdLink(rest); break;
-  case 'doctor': cmdLink(['--check', ...rest]); break;
+  case 'doctor': cmdLink(['--check', ...rest], { diagnostic: true }); break;
   case 'brief': cmdBrief(rest); break;
   case 'sync': cmdSync(); break;
   case 'wait': await cmdWait(rest); break;

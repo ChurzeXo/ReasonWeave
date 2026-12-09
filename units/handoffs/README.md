@@ -441,7 +441,7 @@ Agent 发现待处理任务的规范行为：
 - **交付提醒**：执行方运行 `baton receipt` 登记回执（非 `--deliver`）时，输出明确提示「注意：还需 `baton deliver <ID>` 才会唤醒发起方」。
 
 ### 4. 接入桩版本一致性与体检（D4）
-- **一致性诊断**：运行 `baton link --check`（或 `baton doctor`）自动比对当前工作区接入桩版本与中央引擎版本。一致时输出 `✅ [桩版本一致] 桩版本 == 引擎版本` 并 `exit 0`；存在版本漂移时报错并 `exit 1`。
+- **一致性诊断（严格验收）**：`baton link --check` 比对当前工作区接入桩指纹与中央引擎。桩一致 → `🎉 桩指纹一致` 且 `exit 0`；桩漂移或无桩 → `exit 1` 并给出自愈指引（无桩提示 `baton install`）。`baton doctor` 为体检模式：无桩不失败但如实标注「桩指纹判定未执行」，**不得当验收证据**。仅使用 CLI 工具、不需要接入桩的仓可显式用 `baton link --check --engine-only` 跳过桩判定。
 - **自愈重生成**：运行 `baton link` 时若检测到当前工作区桩版本漂移，自动调用 `baton install --project` 刷新同步。
 
 ## 注意
