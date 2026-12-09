@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readToolkitVersion } from '../../bin/version.mjs';
 import { hasHelpFlag, hasVersionFlag, parseCliArgs } from '../../bin/cli-args.mjs';
 
-const UNIT_ROOT = path.dirname(fileURLToPath(import.meta.url));
+const THIS_FILE = fileURLToPath(import.meta.url);
+const UNIT_ROOT = path.dirname(THIS_FILE);
 const BACKLOG_VERSION = readToolkitVersion(UNIT_ROOT);
 
 const VALID_TYPES = new Set(['keep', 'decide', 'future']);
@@ -46,9 +48,8 @@ function slugify(title) {
   return ascii || 'item';
 }
 
-function parseEntry(filePath) {
-  const raw = fs.readFileSync(filePath, 'utf8').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-  const fileName = path.basename(filePath);
+function parseEntryRaw(fileName, rawText) {
+  const raw = rawText.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
   const entry = {
     file: fileName,
     path: `docs/backlogs/${fileName}`,
@@ -94,6 +95,10 @@ function parseEntry(filePath) {
   return entry;
 }
 
+function parseEntry(filePath) {
+  return parseEntryRaw(path.basename(filePath), fs.readFileSync(filePath, 'utf8'));
+}
+
 const CLOSED_STATUSES = new Set([
   'closed', 'done', 'resolved', 'completed', 'wontfix', 'archived',
   'cancelled', 'canceled', '已关闭', '已完成', '已废弃', '已取消', '已归档',
@@ -117,28 +122,91 @@ function parseDepIds(depOn) {
   return ids;
 }
 
-function readEntries(repoDir, { numericOnly = false } = {}) {
-  const backlogsDir = path.join(repoDir, 'docs', 'backlogs');
-  if (!fs.existsSync(backlogsDir)) {
-    return { backlogsDir, exists: false, entries: [] };
-  }
-  const files = fs.readdirSync(backlogsDir)
-    .filter(f => {
-      if (!f.endsWith('.md')) return false;
-      const upper = f.toUpperCase();
-      if (upper === 'IRONRULES.MD' || upper === 'README.MD' || upper === 'TEMPLATE.MD') return false;
-      if (numericOnly && !/^\d+/.test(f)) return false;
-      return true;
-    })
-    .sort();
-  const entries = files.map(f => parseEntry(path.join(backlogsDir, f)));
+function isBacklogEntryFile(fileName, numericOnly) {
+  if (!fileName.endsWith('.md')) return false;
+  const upper = fileName.toUpperCase();
+  if (upper === 'IRONRULES.MD' || upper === 'README.MD' || upper === 'TEMPLATE.MD') return false;
+  if (numericOnly && !/^\d+/.test(fileName)) return false;
+  return true;
+}
+
+function sortEntries(entries) {
   entries.sort((a, b) => {
     const na = Number(a.id);
     const nb = Number(b.id);
     if (Number.isFinite(na) && Number.isFinite(nb)) return na - nb;
     return String(a.id).localeCompare(String(b.id));
   });
+  return entries;
+}
+
+function readEntries(repoDir, { numericOnly = false } = {}) {
+  const backlogsDir = path.join(repoDir, 'docs', 'backlogs');
+  if (!fs.existsSync(backlogsDir)) {
+    return { backlogsDir, exists: false, entries: [] };
+  }
+  const files = fs.readdirSync(backlogsDir)
+    .filter(f => isBacklogEntryFile(f, numericOnly))
+    .sort();
+  const entries = sortEntries(files.map(f => parseEntry(path.join(backlogsDir, f))));
   return { backlogsDir, exists: true, entries };
+}
+
+function resolveReadyFromEntries(exists, entries) {
+  const byId = new Map(entries.map(e => [String(e.id), e]));
+  const ready = [];
+  const blocked = [];
+
+  for (const e of entries) {
+    if (isClosedStatus(e.status)) continue;
+    const deps = parseDepIds(e.dep_on);
+    const unresolved = [];
+    for (const depId of deps) {
+      const target = byId.get(String(depId));
+      if (target) {
+        if (!isClosedStatus(target.status)) {
+          unresolved.push({ id: depId, status: target.status, title: target.title });
+        }
+      } else if (/^\d+$/.test(depId)) {
+        unresolved.push({ id: depId, status: 'missing', title: '' });
+      }
+    }
+    if (unresolved.length === 0) {
+      ready.push(e);
+    } else {
+      blocked.push({ ...e, blocked_by: unresolved });
+    }
+  }
+
+  return {
+    version: BACKLOG_VERSION,
+    exists,
+    ready_count: ready.length,
+    blocked_count: blocked.length,
+    ready,
+    blocked,
+  };
+}
+
+/**
+ * 异步非阻塞计算 backlog ready/blocked（与 `lab backlog ready --json` 同源，供 session-projection 零子进程复用）
+ */
+export async function collectBacklogReady(repoDir) {
+  const backlogsDir = path.join(repoDir, 'docs', 'backlogs');
+  let names;
+  try {
+    names = await fsp.readdir(backlogsDir);
+  } catch (err) {
+    if (err && err.code === 'ENOENT') {
+      return resolveReadyFromEntries(false, []);
+    }
+    throw err;
+  }
+  const files = names.filter(f => isBacklogEntryFile(f, true)).sort();
+  const entries = sortEntries(await Promise.all(
+    files.map(async (f) => parseEntryRaw(f, await fsp.readFile(path.join(backlogsDir, f), 'utf8')))
+  ));
+  return resolveReadyFromEntries(true, entries);
 }
 
 function nextNumericId(entries, backlogsDir) {
@@ -159,7 +227,7 @@ function nextNumericId(entries, backlogsDir) {
   return maxId + 1;
 }
 
-function main() {
+async function main() {
   const args = process.argv.slice(2);
   const cmd = args[0] || 'help';
 
@@ -219,54 +287,22 @@ function main() {
   }
 
   if (cmd === 'ready') {
-    const { exists, entries } = readEntries(repoDir, { numericOnly: true });
-    const byId = new Map(entries.map(e => [String(e.id), e]));
-    const ready = [];
-    const blocked = [];
-
-    for (const e of entries) {
-      if (isClosedStatus(e.status)) continue;
-      const deps = parseDepIds(e.dep_on);
-      const unresolved = [];
-      for (const depId of deps) {
-        const target = byId.get(String(depId));
-        if (target) {
-          if (!isClosedStatus(target.status)) {
-            unresolved.push({ id: depId, status: target.status, title: target.title });
-          }
-        } else if (/^\d+$/.test(depId)) {
-          unresolved.push({ id: depId, status: 'missing', title: '' });
-        }
-      }
-      if (unresolved.length === 0) {
-        ready.push(e);
-      } else {
-        blocked.push({ ...e, blocked_by: unresolved });
-      }
-    }
-
+    const result = await collectBacklogReady(repoDir);
     if (isJson) {
-      console.log(JSON.stringify({
-        version: BACKLOG_VERSION,
-        exists,
-        ready_count: ready.length,
-        blocked_count: blocked.length,
-        ready,
-        blocked,
-      }, null, 2));
+      console.log(JSON.stringify(result, null, 2));
       return;
     }
 
-    if (!exists || entries.length === 0) {
+    if (!result.exists || (result.ready_count === 0 && result.blocked_count === 0)) {
       console.log('📭 docs/backlogs/ 暂无待办条目。');
       return;
     }
-    if (ready.length === 0) {
-      console.log(`⏳ 当前无就绪可开工条目（${blocked.length} 项被前置依赖阻塞或已全部关闭）。`);
+    if (result.ready_count === 0) {
+      console.log(`⏳ 当前无就绪可开工条目（${result.blocked_count} 项被前置依赖阻塞或已全部关闭）。`);
       return;
     }
-    console.log(`\n🟢 就绪可开工 Backlog (${ready.length} 项，另有 ${blocked.length} 项阻塞):`);
-    for (const e of ready) {
+    console.log(`\n🟢 就绪可开工 Backlog (${result.ready_count} 项，另有 ${result.blocked_count} 项阻塞):`);
+    for (const e of result.ready) {
       console.log(`  [${e.id}] (${e.type}/${e.priority}) ${e.title} — owner: ${e.owner} (${e.file})`);
     }
     console.log();
@@ -413,4 +449,15 @@ ${bodyLines.join('\n')}
   process.exit(1);
 }
 
-main();
+function isDirectCliRun() {
+  if (!process.argv[1]) return false;
+  try {
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(THIS_FILE);
+  } catch {
+    return path.resolve(process.argv[1]) === path.resolve(THIS_FILE);
+  }
+}
+
+if (isDirectCliRun()) {
+  main();
+}
