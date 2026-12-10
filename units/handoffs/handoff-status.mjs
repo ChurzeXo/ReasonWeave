@@ -868,6 +868,10 @@ if (FOR) {
         return eff.is_rejected && eff.rejected_by !== FOR && targetFrom === FOR && !isTerminalStatus(r.status) && (r.status === 'forwarded' || r.status === 'draft');
       })
     : [];
+  // Rework tickets remain part of the pending set by contract, but the human view
+  // renders them as a nested pending subtype so one ticket is never listed twice.
+  const rejectedToMeIds = new Set(rejectedToMe.map(r => r.id));
+  const rejectedToMePending = rejectedToMe.filter(r => todo.some(pending => pending.id === r.id));
   const sessionTagZh = ONLY_CURRENT ? ` · 本会话过滤 (${currentSessionId.slice(0, 8)})` : '';
   const sessionTagEn = ONLY_CURRENT ? ` · Session Filter (${currentSessionId.slice(0, 8)})` : '';
   const lines = [];
@@ -879,16 +883,17 @@ if (FOR) {
       if (todo.length) {
         lines.push(`- 待 ${FOR} 处理（${todo.length}）:`);
         for (const r of todo) {
+          if (rejectedToMeIds.has(r.id)) continue;
           lines.push(formatRowLine(r, true));
           const step = nextStepFor(r);
           if (step) lines.push(`      → 下一步：${step}`);
         }
-      }
-      if (rejectedToMe.length) {
-        lines.push(`- 收到驳回待整改（由 ${rejectedToMe[0].rejected_by || '对方'} 驳回 · ${rejectedToMe.length}）:`);
-        for (const r of rejectedToMe) {
-          lines.push(formatRowLine(r, true));
-          lines.push(`      → 下一步：查看回执「驳回记录」完成整改后 baton forward ${r.id} 或补充条件重新转递`);
+        if (rejectedToMePending.length) {
+          lines.push(`  - 收到驳回待整改（由 ${rejectedToMePending[0].rejected_by || '对方'} 驳回 · ${rejectedToMePending.length}）:`);
+          for (const r of rejectedToMePending) {
+            lines.push(formatRowLine(r, true));
+            lines.push(`      → 下一步：查看回执「驳回记录」完成整改后 baton forward ${r.id} 或补充条件重新转递`);
+          }
         }
       }
       if (rejectedByMe.length) {
@@ -944,16 +949,17 @@ if (FOR) {
       if (todo.length) {
         lines.push(`- Pending for ${FOR} (${todo.length}):`);
         for (const r of todo) {
+          if (rejectedToMeIds.has(r.id)) continue;
           lines.push(formatRowLine(r, false));
           const step = nextStepFor(r);
           if (step) lines.push(`      → Next step: ${step}`);
         }
-      }
-      if (rejectedToMe.length) {
-        lines.push(`- Rejections received awaiting revision (${rejectedToMe.length}):`);
-        for (const r of rejectedToMe) {
-          lines.push(formatRowLine(r, false));
-          lines.push(`      → Next step: Revise per rejection record in receipt → baton forward ${r.id}`);
+        if (rejectedToMePending.length) {
+          lines.push(`  - Rejections received awaiting revision (${rejectedToMePending.length}):`);
+          for (const r of rejectedToMePending) {
+            lines.push(formatRowLine(r, false));
+            lines.push(`      → Next step: Revise per rejection record in receipt → baton forward ${r.id}`);
+          }
         }
       }
       if (rejectedByMe.length) {

@@ -1091,6 +1091,8 @@ status: draft
     const stImpl = runBaton(tmpDir, 'status --for impl');
     assert.equal(stImpl.status, 0);
     assert.ok(stImpl.stdout.includes('收到驳回待整改') || stImpl.stdout.includes('Rejections received awaiting revision'), '发起方视角必须归入收到驳回待整改');
+    const ticketRows = stImpl.stdout.split(/\r?\n/).filter(line => /^\s+- /.test(line) && line.includes(idA_R2));
+    assert.equal(ticketRows.length, 1, '驳回返工单仍计入待办，但同一个工单 ID 只能展示一次');
   });
 
   it('27. [v2.32.0] 环境变量强绑定门禁（Fail-Closed：HANDOFF_LANE=arch 时严禁使用 --as audit 随意漂移）', () => {

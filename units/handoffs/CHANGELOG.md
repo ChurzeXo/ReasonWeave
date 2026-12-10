@@ -4,6 +4,11 @@
 > **当前契约与唯一真相源仍是 [`README.md`](README.md)**；行为规范只以 README 为准，本文件仅供追溯。
 > 条目逐字保留原始变更记录（含被后续版本推翻的历史留痕），不做回改。
 
+## [Unreleased]
+
+### Fixed
+- `baton status --for <lane>` 将收到驳回且仍待整改的工单作为待办子类展示，避免同一工单在普通待办和驳回列表重复出现，同时保留待办总数。
+
 ## [2.9.0] - 2026-12-09 · `link --check` 无桩假绿灯根治（未动 `STUB_BODY`）
 - `baton link --check` 未检出接入桩时由「跳过判定 + exit 0」改为 `exit 1` + `baton install` 自愈指引；新增 `--engine-only` 供 CLI-only 仓显式跳过桩判定；`baton doctor` 保留体检 RC=0 但如实标注「桩指纹判定未执行」，不再与严格验收等价。
 - `link --help` 暴露 `--engine-only`；新增 `tests/link-check-strict.test.mjs`（5 用例覆盖严格/逃生舱/体检/装桩恢复/帮助可达），`audit-receipt.test.mjs` 20b 改用 `--engine-only` 适配无桩临时仓。
