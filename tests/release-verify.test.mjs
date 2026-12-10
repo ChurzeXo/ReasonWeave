@@ -88,13 +88,20 @@ test('release verify: tag 未推或指向错误提交即失败', () => {
   assert.equal(drifted.checks[1].ok, false);
 });
 
-test('release verify: origin/main 非 merge commit 时合流证据不成立', () => {
+test('release verify: squash 合流后通过 tag 提交祖先关系判定', () => {
   const report = verifyRelease('2.11.0', {
     exec: stubExec({ 'git log -1 --format=%s': { ok: true, out: 'chore: direct commit\n' } }),
   });
-  assert.equal(report.ok, false);
-  assert.equal(report.checks[0].ok, false);
-  assert.match(report.checks[0].detail, /不是 merge commit/);
+  assert.equal(report.ok, true);
+  assert.equal(report.checks[0].ok, true);
+});
+
+test('release verify: npm dist-tags JSON 数组格式可读取 latest', () => {
+  const report = verifyRelease('2.11.0', {
+    exec: stubExec({ 'npm view reasonweave dist-tags': { ok: true, out: '[{"latest":"2.11.0"}]\n' } }),
+  });
+  assert.equal(report.checks[3].ok, true);
+  assert.equal(report.checks[3].detail, 'latest = 2.11.0');
 });
 
 test('release verify: 报告为纯数据，--json 消费无需二次执行', () => {

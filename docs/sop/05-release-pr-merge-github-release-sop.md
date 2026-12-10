@@ -113,7 +113,7 @@ gh release create "vX.Y.Z" \
 
 ## 7. 发布后收尾与异常恢复
 
-1. 运行 `lab release verify X.Y.Z`（CI 用 `--json`）作为强制收尾门禁：逐项查询 PR 合流（origin/main 为 merge commit）、tag 解引用指向、npm 精确版本、dist-tag、正式非草稿 Release。任一项缺失即 exit 1，**不得口头宣称发布完成**；核验通过后写入交付记录。
+1. 运行 `lab release verify X.Y.Z`（CI 用 `--json`）作为强制收尾门禁：逐项查询发布提交已进入 `origin/main` 历史（`git merge-base --is-ancestor`，合并策略无关；PR 审查由 branch protection 保证）、tag 解引用指向、npm 精确版本、dist-tag、正式非草稿 Release。任一项缺失即 exit 1，**不得口头宣称发布完成**；核验通过后写入交付记录。
 2. 按用户授权运行 `lab sync-consumers` 和 `lab doctor`；记录实际消费方更新情况与退出码。
 3. **只从最后一个已验证阶段续办**：OTP 阻断后不重打 tag；npm 成功后不重复 publish；Release 创建失败后复用已有 tag 和包继续创建 Release。
 4. 终端成功行、网页缓存、`latest` 标签和 GitHub Release 页面可能处于不同传播状态。分别记录观测值，不把一种状态说成另一种状态，也不把尚未观测到的 CDN 延迟当作确定根因。
