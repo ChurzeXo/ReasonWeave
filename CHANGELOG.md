@@ -1,5 +1,26 @@
 # ReasonWeave Release Notes
 
+## [2.11.3] - 2026-12-10
+
+### ① 版本摘要与升级影响
+修复 `baton status --for <lane>` 将收到驳回、仍待整改工单重复列入普通待办和驳回列表的问题。工单仍计入待办总数，并在待办区作为驳回返工子类显示。未改动 `STUB_BODY` / `stub:sha256:a34afaba`，消费方无需运行 `baton install` 重刷接入桩。
+
+### ② 按 Unit 分类变更（Added / Changed / Fixed）
+- **handoffs（Fixed）**：驳回待整改工单只展示一行，保留待办总数与现有驳回理由/返工提示；新增状态列表回归断言。更新 Unit CHANGELOG。
+- **全局版本快照**：Lockstep 从 2.11.2 升至 2.11.3；根 `package.json`、全部 11 个 `units/*/VERSION.md` 与 README / INSTALL / 使用说明 / CONSUMER-PROMPTS 同步。
+
+### ③ 客观验证证据 (E1)
+- `npm test`：Exit 0，461 项通过、0 失败、0 取消；在隔离临时 checkout 执行，清理 Codex 会话变量并使用临时 CLI shim。
+- `node units/handoffs/handoff.mjs link --check`：Exit 0，7 个载体的 `stub:sha256:a34afaba` 指纹一致。
+- `node bin/lab.mjs doctor`：Exit 0，11 个 Unit Lockstep v2.11.3 对齐。
+- `npm pack --dry-run --json`：`reasonweave@2.11.3`，325 文件，1,041,453 bytes packed / 2,988,701 bytes unpacked；`.handoffs/`、`.worktrees/`、`.codex/` forbiddenCount=0。
+- PR #17 已合入；merge commit `2b4f671fa3b34739c575b250eb1f0d387b651728`。
+- `code-review-graph impact`：risk=low，0 impacted nodes、0 additional files within two hops；结果截断 694 edges / 39 changed nodes，详见 PR #17 影响面摘要。
+
+### ④ 兼容与注意事项
+- 状态列表层级有变化，待办数量和驳回/重新转递状态机不变；接入桩未变，消费方升级 npm 包后无需重刷载体。
+- 本版只包含已验证的重复状态行修复；WorkBuddy 安全删除策略下的锁目录恢复问题仍需在 WorkBuddy 环境单独复现后处理。
+
 ## [2.11.2] - 2026-12-10
 
 ### ① 版本摘要与升级影响
