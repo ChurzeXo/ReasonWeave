@@ -1,9 +1,29 @@
 # ReasonWeave Release Notes
 
-## [Unreleased]
+## [2.11.2] - 2026-12-10
 
-- **文档（release）**：`docs/RELEASE-PIPELINE-PROMPT.md` 硬化为跨项目模板并附成品参考包 `docs/release-pipeline/`（工作流 + 2 脚本 + 2 单测 + 落库片段，24/24 通过）；新增 `docs/release-pipeline/LANDING-PROMPT.md`——「已有成品包 → 落地配置」的可投喂提示词，补齐「从零搭建 / 一次性落地 / 运行期硬规则」三类指令的路由，避免消费方误投喂 §0 而重写成品包。根 README / SOP 索引 / AGENTS.md 同步挂指针。
-- 纯文档改动，未改 `STUB_BODY` 与版本号，消费方无需重刷接入桩，不发版。
+### ① 版本摘要与升级影响
+补发 `v2.11.1` tag 之后合流、但尚未随 npm 包分发的改动：`lab release verify --wait`（吸收 npm registry 异步传播延迟）与整套跨项目发布模板 / 成品参考包 / 落地提示词。**对消费方无影响**：未改 `STUB_BODY` / `stub:sha256:a34afaba`，无需重刷接入桩；`baton install --project` / `link --check` / `doctor` 契约未变。
+
+### ② 按 Unit 分类变更（Added / Changed / Fixed）
+- **bin / scripts（Fixed）**：`lab release verify <ver> --wait [次数]`——仅对 npm 两项（精确版本、`latest`）按 15s 间隔重试（默认 20 次 ≈ 5 分钟），git / gh 两项永不重试；默认不重试以免掩盖真实缺陷。版本未生效时 `npm view <pkg> dist-tags` 仍成功返回旧 `latest`，故重试条件是「`latest != 目标版本`」而非「命令失败」。该修复自 PR #14 合流起一直未随包分发，本版首次进入 npm。
+- **CI / 全局**：`.github/workflows/publish-package.yml` 核验步骤带 `--wait`，消除 publish 后立即核验必然出现的 `E404` 假红灯。
+- **测试**：`tests/release-verify.test.mjs` 由 10 项增至 15 项，新增重试用例（含「默认不重试」「dist-tag 命令成功但值未更新仍需重试」）与 CLI `--help` / `--version` 契约；`node --test tests/release-verify.test.mjs` → 15/15。
+- **文档（release）**：`docs/RELEASE-PIPELINE-PROMPT.md` 硬化为跨项目模板（修正 `${PKG_NAME}` 从未定义、合流判据改 `git merge-base --is-ancestor` 祖先关系、显式 `git fetch origin main`）；新增成品参考包 `docs/release-pipeline/` 共 8 个文件（工作流 + 2 脚本 + 2 单测 + 包 README + `landing-snippets.md` + `LANDING-PROMPT.md`，24/24 单测通过，可复制到任意 GitHub npm 仓库）；补齐「从零搭建 / 一次性落地 / 运行期硬规则」三类指令路由，并修复落地后目标仓 README 的死链。根 README / AGENTS.md / SOP 索引 / CHANGELOG 同步挂指针。
+- **全局（版本快照）**：Lockstep 升版 `package.json` 与 11 个 `units/*/VERSION.md` 至 2.11.2；`INSTALL.md` / `README.md` / `使用说明.md` / `docs/CONSUMER-PROMPTS.md` 版本快照对齐。
+
+### ③ 客观验证证据 (E1)
+- `npm pack --dry-run --json`：`reasonweave@2.11.2`，325 文件，1,041,166 bytes packed / 2,987,965 bytes unpacked；含 8 个 `docs/release-pipeline/` 文件与 `INSTALL.md` / `使用说明.md`。
+- `node units/handoffs/handoff.mjs link --check`：Exit 0，7 个载体桩指纹一致（`stub:sha256:a34afaba`，引擎 v2.11.2）。
+- `node bin/lab.mjs doctor`：Exit 0，11 Unit Lockstep v2.11.2 对齐。
+- 成品包单测 `node --test docs/release-pipeline/tests/*.test.mjs`：24/24；`node --test tests/release-verify.test.mjs`：15/15。
+- `npm test`：本机全量串行执行在第 3 组后中断（已完成 3 组 / 65 用例 / `fail 0`，退出码未采集，**不计为通过**）；补跑根测试组 `node --test --test-concurrency=1 tests/*.test.mjs` → 69/69、`fail 0`（含 CLI `--version` 与 `package.json` 对齐）。同代码基线于 12-09 曾完整回归 11 组 / 461 用例 / `fail 0`。正式发布以 tag 触发的 CI 工作流重跑全量测试为最终门禁。
+- 发版后由 `v*` tag 触发工作流完成全链路并以 `lab release verify 2.11.2 --wait` 五项核验收尾；该收尾结果在发版时点尚未产生，不计入本段。
+
+### ④ 兼容与注意事项
+- **勘误**：npm `reasonweave@2.11.1` **不含** `--wait` 修复与 `docs/release-pipeline/` 文档——`v2.11.1` tag 早于 PR #14 / PR #15 合流。通过 git 源码模式（`npm link` 指向仓库）使用 `main` 的设备已具备这些能力；npm 全局安装的设备需升级至 2.11.2 才获得。
+- 桩未变，消费方无需 `baton install` 重刷载体；`lab sync-consumers` 若执行仅作对齐体检，不应改写业务仓文档。
+- 维护者发版仍是推 `vX.Y.Z` tag 唯一入口，严禁手工 `npm publish` / `gh release create`；OTP / 2FA 由用户在官方终端完成。
 
 ## [2.11.1] - 2026-12-09
 
