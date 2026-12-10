@@ -1,5 +1,10 @@
 # ReasonWeave Release Notes
 
+## [Unreleased]
+
+### Fixed
+- `lab release verify` 以 tag 提交是否为 `origin/main` 祖先判定合流，兼容 squash / rebase，并能读取 npm `dist-tags --json` 的对象或数组输出。
+
 ## [2.11.3] - 2026-12-10
 
 ### ① 版本摘要与升级影响

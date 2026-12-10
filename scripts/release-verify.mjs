@@ -72,15 +72,13 @@ export function verifyRelease(version, deps = {}) {
   const tag = `v${version}`;
   const checks = [];
 
-  // 1. main 合流证据：origin/main 的 HEAD 必须是 Merge pull request 提交。
+  // 1. main 合流证据：tag 锚定的发布提交必须已进入 origin/main 历史。
+  // PR 审查由 main branch protection 保证；不能用 HEAD subject 判断合流，
+  // 因为 squash / rebase 合并不会留下 `Merge pull request` 提交。
   const head = exec('git', ['rev-parse', 'origin/main']);
-  const subject = exec('git', ['log', '-1', '--format=%s', 'origin/main']);
   const headSha = head.ok ? head.out.trim().slice(0, 7) : '';
-  const isMerge = subject.ok && /^Merge pull request #\d+/.test(subject.out.trim());
-  checks.push(makeCheck('main 合流证据', isMerge ? subject : subject.ok ? { ok: false, err: `origin/main HEAD 不是 merge commit: ${subject.out.trim()}` } : subject,
-    isMerge, `${headSha} ${subject.out.trim()}`));
 
-  // 2. tag 指向：远端 tag 解引用后必须等于 origin/main（tag 已推送且锚定发布提交）。
+  // 2. tag 指向：远端 tag 解引用后必须锚定已合入 origin/main 的发布提交。
   const tagRefs = exec('git', ['ls-remote', 'origin', `refs/tags/${tag}`, `refs/tags/${tag}^{}`]);
   const lines = tagRefs.ok ? tagRefs.out.split('\n').filter(Boolean) : [];
   const deref = lines.find((l) => l.includes(`refs/tags/${tag}^{}`));
@@ -91,6 +89,8 @@ export function verifyRelease(version, deps = {}) {
   const ancestor = fullDeref
     ? exec('git', ['merge-base', '--is-ancestor', fullDeref, 'origin/main'])
     : { ok: false, err: 'tag 未推送' };
+  checks.push(makeCheck('main 合流证据', ancestor, ancestor.ok,
+    ancestor.ok ? `${tag} 锚定提交已合入 origin/main（HEAD ${headSha}）` : `${tag} 锚定提交未合入 origin/main`));
   const tagOk = tagRefs.ok && !!fullDeref && ancestor.ok;
   checks.push(makeCheck('Git tag 指向', tagOk ? tagRefs : ancestor, tagOk,
     tagOk ? `${tag} → ${tagSha} 已合入 origin/main（HEAD ${headSha}）` : `${tag} 未推送或其锚定提交未合入 origin/main`));
@@ -110,7 +110,11 @@ export function verifyRelease(version, deps = {}) {
   let distTags = exec('npm', distArgs);
   let latest = '';
   for (let i = 1; i <= attempts; i += 1) {
-    try { latest = JSON.parse(distTags.out).latest || ''; } catch { latest = ''; }
+    try {
+      const parsed = JSON.parse(distTags.out);
+      const normalized = Array.isArray(parsed) ? parsed[0] : parsed;
+      latest = normalized?.latest || '';
+    } catch { latest = ''; }
     if (latest === version || i >= attempts) break;
     sleep(delayMs);
     distTags = exec('npm', distArgs);
