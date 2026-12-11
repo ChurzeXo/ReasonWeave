@@ -1,6 +1,6 @@
 # Handoff Hub 契约变更历史
 
-## [Unreleased]
+## [2.11.7] - 2026-12-11
 
 ### Fixed
 - `baton install` 与 `baton check` 在 Windows 未设置 `HOME` 时改用 `USERPROFILE` / `os.homedir()`，避免安装崩溃并确保检查全局载体。
