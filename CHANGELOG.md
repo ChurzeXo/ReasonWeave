@@ -2,6 +2,27 @@
 
 ## [Unreleased]
 
+## [2.11.5] - 2026-12-11
+
+### ① 版本摘要与升级影响
+修复 Baton 自动发现仓库内 `.handoff-hub.json` 时忽略显式 `mode`、将 `mode: cross` 错路由为仓内模式的问题，并让仓内工单文件名诊断准确反映实际 ASCII ID 规则。未改接入桩正文或指纹；源码链接消费方合入后即可使用，npm 安装用户需升级至本版。
+
+### ② 按 Unit 分类变更（Added / Changed / Fixed）
+- **handoffs（Fixed）**：根解析尊重 `BATON_ROOT` / `HANDOFF_ROOT` 和 cwd 自动发现的 Hub 配置 `mode`，缺省仍为 `intra-repo`；修正仓内非法文件名错误提示；新增两项端到端回归测试。
+- **全局版本快照**：Lockstep 从 2.11.4 升至 2.11.5，根 `package.json`、全部 11 个 `units/*/VERSION.md`、README / INSTALL / 使用说明 / CONSUMER-PROMPTS 对齐。
+
+### ③ 客观验证证据（E1）
+- PR #22 合入：merge commit `7881e0da543613ad1fa93cbf932c5912889ea5e9`。
+- 两项回归测试先在旧逻辑下失败，再在修正后通过；`npm test`：全量通过（handoffs 139/139，根级 70/70，所有其他 Unit 套件通过）。
+- `npm pack --dry-run --json`：`reasonweave@2.11.5`，326 文件，1,046,858 bytes packed / 3,002,069 bytes unpacked；`.handoffs/`、`.worktrees/`、`.codex/` forbiddenCount=0。
+- `node units/handoffs/handoff.mjs link --check`：Exit 0，7 个载体 `stub:sha256:a34afaba` 与引擎一致；本机 Baton shim 提示需同步到当前引擎。
+- `node bin/lab.mjs doctor`：11 个 Unit Lockstep v2.11.5 对齐；OpenGrep 探针异常时提示 Python / Ruff 降级状态。
+
+### ④ 兼容与注意事项
+- 未改变 `STUB_BODY` / `stub:sha256:a34afaba`，消费方无需重刷接入桩。
+- 显式设置 `mode: cross` 的 Hub 将按跨仓逻辑处理；未设置 mode 的既有 Hub 行为保持不变。
+
+
 ## [2.11.4] - 2026-12-11
 
 ### ① 版本摘要与升级影响

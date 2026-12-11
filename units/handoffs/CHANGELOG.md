@@ -1,6 +1,6 @@
 # Handoff Hub 契约变更历史
 
-## [Unreleased]
+## [2.11.5] - 2026-12-11
 
 ### Fixed
 - `baton check` 的仓内工单文件名错误提示改为准确说明 ASCII 字符限制与非工单文件排除规则。
