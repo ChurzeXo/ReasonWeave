@@ -72,7 +72,7 @@ function invokeWorkspaceDriver(action, ticketId, extraArgs = []) {
 }
 
 // ── 作用域根解析（仓内模式 ⊃ 同工作区，提案 PROPOSAL-2026-10-09-intra-repo-mode.md）──
-// 模式由「解析到的根」推断：命中 `.handoff-hub.json` ⇒ 仓内模式（intra-repo）；否则回退 lab Hub（cross）。
+// 命中 `.handoff-hub.json` 时优先尊重显式 `mode`，缺省按仓内模式处理；否则回退 lab Hub（cross）。
 // 关键不变量：当前全网没有任何 `.handoff-hub.json` 存在 ⇒ resolveRoot 恒回退 lab Hub，跨仓行为逐字不变。
 function loadHubConfig(root) {
   const p = path.join(root, '.handoff-hub.json');
@@ -120,16 +120,16 @@ function resolveRoot(args) {
   const envRoot = process.env.BATON_ROOT || process.env.HANDOFF_ROOT;
   if (envRoot) {
     const cfg = loadHubConfig(envRoot);
-    if (cfg) return { root: envRoot, mode: 'intra-repo', config: cfg };
+    if (cfg) return { root: envRoot, mode: cfg.mode || 'intra-repo', config: cfg };
   }
-  // 3. 从 cwd 逐级上溯，找含 .handoff-hub.json 的目录 ⇒ 仓内模式
+  // 3. 从 cwd 逐级上溯，找含 .handoff-hub.json 的目录；采用配置 mode，缺省为仓内模式
   //    子 Hub 默认在 `<repo>/.handoffs/`（含 .handoff-hub.json），故同时查 `dir/.handoff-hub.json` 与 `dir/.handoffs/.handoff-hub.json`。
   let dir = process.cwd();
   for (;;) {
     const nested = path.join(dir, '.handoffs', '.handoff-hub.json');
-    if (fs.existsSync(nested)) return { root: path.join(dir, '.handoffs'), mode: 'intra-repo', config: loadHubConfig(path.join(dir, '.handoffs')) };
+    if (fs.existsSync(nested)) { const root = path.join(dir, '.handoffs'); const cfg = loadHubConfig(root); return { root, mode: cfg.mode || 'intra-repo', config: cfg }; }
     const direct = path.join(dir, '.handoff-hub.json');
-    if (fs.existsSync(direct)) return { root: dir, mode: 'intra-repo', config: loadHubConfig(dir) };
+    if (fs.existsSync(direct)) { const cfg = loadHubConfig(dir); return { root: dir, mode: cfg.mode || 'intra-repo', config: cfg }; }
     const parent = path.dirname(dir);
     if (parent === dir) break;
     dir = parent;
@@ -5408,7 +5408,7 @@ function cmdCheckIntra(args = []) {
   }
   for (const f of hAll.sort()) {
     const p = path.join(H_DIR, f);
-    if (!INTRA_ID_RE.test(f)) { problems.push(`[交接] 文件名不符合仓内命名规范（<LANE>-<YYYYMMDD>-<NN>-<TYPE>）: ${f}`); continue; }
+    if (!INTRA_ID_RE.test(f)) { problems.push(`[交接] 文件名必须为 ASCII 工单 ID（仅允许字母、数字、下划线和短横线；README.md 与 *-resp.md 不属于工单）: ${f}`); continue; }
     const raw = fs.readFileSync(p, 'utf8');
     const fm = readFM(raw);
     if (!fm) { problems.push(`[交接] 缺 frontmatter: ${f}`); continue; }
