@@ -1,5 +1,11 @@
 # Handoff Hub 契约变更历史
 
+## [Unreleased]
+
+### Fixed
+- `baton check` 的仓内工单文件名错误提示改为准确说明 ASCII 字符限制与非工单文件排除规则。
+- CLI 自动发现 `.handoff-hub.json` 时尊重其 `mode`，避免把显式跨仓 Hub 误判为仓内模式。
+
 > 记录交接契约（[`README.md`](README.md)）的版本演进与踩坑留痕。
 > **当前契约与唯一真相源仍是 [`README.md`](README.md)**；行为规范只以 README 为准，本文件仅供追溯。
 > 条目逐字保留原始变更记录（含被后续版本推翻的历史留痕），不做回改。
