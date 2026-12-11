@@ -1,5 +1,10 @@
 # units/skills 变更日志 (CHANGELOG)
 
+## [Unreleased] - 2026-12-11
+
+### Changed
+- `rw-start` 补充可证伪的高目标拆解、需求复述、最小鲁棒实现与实证核验指引。
+
 ## [2.10.0] - 2026-12-09
 
 ### Added

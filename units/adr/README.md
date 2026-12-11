@@ -18,7 +18,8 @@ ADR 记录"**为什么这么定**"，而不是"做了什么"。在多 Agent 项�
 1. **append-only，绝不改已 Accepted / Frozen 原文。** 决策变 → 写新 ADR，旧条目标 `Superseded by NNNN` 并互相链接。
 2. **INDEX 是唯一索引**，编号 / 标题 / 状态 / 日期齐全；只有 Accepted/Frozen 条目入 Agent 上下文。
 3. **编号 4 位递增，不复用已删编号。**
-4. **注入最近 3–5 条**（arxiv 2604.03826 实证：最佳窗口，全量 RAG 无显著优势）。会话启动注入 INDEX 全表；具体任务只带该范围 Decision 段；生成新 ADR 时带最近 3–5 条全文作范例。
+4. **按相关性注入，不按数量灌全文。** 会话启动可注入 INDEX；具体任务按需加载相关 Accepted/Frozen 决策。起草新 ADR 时以所选模板为主，只读取最相关的既有决策作为范例（通常 1–2 条）；最近 3–5 条可作为候选检索范围，不代表必须全文注入。若宿主默认注入 ADR 全文，应评估摘要、检索和注入范围，不删除源决策记录来降低上下文成本。
+5. **最少充分记录。** ADR 说明决策问题、实际考虑的可行选项、选择及其代价/后果；保留支撑判断所需的事实与证据，不复述实现流水账、不复制已有规范，也不为填满模板而编造内容。
 
 ## 2. 编号与命名
 
@@ -97,6 +98,5 @@ node "$((node <toolkit-dir>\bin\lab.mjs path adr))\scripts\adr-init.mjs" .\my-re
 ## 8. 参考
 
 - Nygard, *Documenting Architecture Decisions* (2011) — ADR 起源。
-- arxiv 2604.03826 — ADR 注入窗口实证（最近 3–5 条最佳）。
 - Microsoft Well-Architected — ADR 记录与 Confidence 字段。
 - 工具（可选）：architecture-decision-record 仓库、adr-agent (PyPI)、Microsoft Agent Governance Toolkit。

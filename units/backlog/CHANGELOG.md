@@ -1,5 +1,9 @@
 # Backlog System Changelog
 
+## [Unreleased] - 2026-12-11
+
+- 明确技术隐患四问不约束用户要求、待决策项和普通未来构想；统一交互 / headless 写入授权，并将事实性风险主张与未验证假设分开；默认只注入活跃 Backlog 摘要和当前条目。
+
 ## [2.10.0] - 2026-12-09
 
 - **摘要检索优化与文档精简**：优化 `backlog-cli.mjs` 摘要查找性能，精简 `units/backlog/AGENTS.md` 至指针预算。

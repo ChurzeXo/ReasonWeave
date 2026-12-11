@@ -1,5 +1,9 @@
 # ADR System Changelog
 
+## [Unreleased] - 2026-12-11
+
+- ADR 起草改为按相关性加载决策范例，并明确最少充分记录原则；模板不再要求为凑数编造两个备选方案。
+
 ## [2.6.3] - 2026-12-06
 
 - **CLI Fail-Closed 加固与 `--dry-run` 预览 (`scripts/adr-init.mjs` + `scripts/adr-registry.mjs`)**：
