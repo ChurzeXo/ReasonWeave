@@ -2,6 +2,29 @@
 
 ## [Unreleased]
 
+## [2.11.6] - 2026-12-11
+
+### ① 版本摘要与升级影响
+纯文档治理版本：对 `docs/backlogs/` 做状态与实现对齐审计，校正已落地条目的失真状态并凭实证销账，消除冷启动 `backlog ready` 选单被已完成任务误导的问题。未改任何生产代码、`STUB_BODY` 或接入桩指纹（`stub:sha256:a34afaba`）；消费方无需重刷接入桩。
+
+### ② 按 Unit 分类变更（Added / Changed / Fixed）
+- **backlog（Changed）**：#5（units/worktree 已落地）、#18（ADR-0020 + playbook/22 + 宪法 T12 已落地）由 `open` 校正为 `closed`；产出差异清单 `docs/backlogs/backlog-status-alignment-20261211.md`。连锁效应：`blocked` 2→0，#6/#8 从被已完成前置误阻塞中释放。
+- **backlog（Fixed）**：#20（Linux fs.watch CI 可靠性）凭 GitHub Actions run `48730729302`（v2.11.5 / `8419cde`，ubuntu-latest，`Run Test Suite` = success）凭证关闭——核心缺陷已由 `15f95c6` / `46f2222` 修复；无生产代码改动。
+- **backlog（Kept open）**：#11（orphan 索引缓存）重开条件实测未达（Fast Gate real 中位 0.80s < 2.5s、无 `--no-verify`）→ 按约定不启动，记录待 owner 拍板。
+- **全局版本快照**：Lockstep 2.11.5 → 2.11.6，根 `package.json`、11 个 `units/*/VERSION.md`、`README.md` / `INSTALL.md` / `使用说明.md` / `docs/CONSUMER-PROMPTS.md` 对齐。
+
+### ③ 客观验证证据（E1）
+- PR #24 合入：merge commit `0719d3690eac1858c22576541d306e0b76628ac4`，`main` 与 `origin/main` 对齐。
+- 本地 `npm test`：70 pass / 0 fail，Exit 0。
+- `lab backlog ready --json`：ready 7→6、blocked 2→0（实测）。
+- Fast Gate real x3：0.92s / 0.80s / 0.70s（中位 0.80s），pre-commit 三门禁全过。
+- `npm pack --dry-run --json`：`reasonweave@2.11.6`（升版前为 2.11.5），文件数与体积见发布门禁记录。
+- `node units/handoffs/handoff.mjs link --check`：7 个载体桩指纹一致 `stub:sha256:a34afaba`。
+
+### ④ 兼容与注意事项
+- 未改变任何运行时行为、CLI 契约或 `STUB_BODY`，消费方无需运行 `baton install`。
+- 本次为治理账本校准，不改变任何 backlog 条目的实际功能交付；被关闭条目若后续发现缺口可按 ADR-0022 保留文件 reopen。
+
 ## [2.11.5] - 2026-12-11
 
 ### ① 版本摘要与升级影响
