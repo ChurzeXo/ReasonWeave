@@ -3,12 +3,12 @@ id: 5
 title: 新建 units/worktree 物理隔离调度引擎与 Workspace Driver 抽象
 type: feature
 priority: high
-status: open
+status: closed
 owner: lab/worktree
 dep_on: none
 handoff_ref: ''
 created: 2026-11-09
-updated: 2026-11-09
+updated: 2026-12-11
 ---
 
 - **要做什么**：
