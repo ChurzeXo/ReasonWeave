@@ -36,6 +36,15 @@ Before entering **Execute** — or **Continue** when scope, constraints, or prio
 2. Wait for explicit user confirmation before modifying code.
 3. **Sole bypass:** skip waiting only when the user's opening prompt already provides complete, unambiguous, machine-verifiable acceptance criteria (or explicitly authorizes immediate execution after prior alignment).
 
+## High-Ambition Goals Without Scope Creep
+
+Use this when the request is about optimization, simplification, or broad quality improvement, or when the user is still finding words for the problem. Do not add this ceremony to routine, already-clear tasks.
+
+1. If useful, explain the relevant domain terms and offer a plain-language restatement using them. Ask one high-value question at a time only when the answer could change scope, trade-offs, or acceptance; do not turn clarification into an interview by default.
+2. Separate **required acceptance criteria** from an optional **stretch goal**. A stretch goal may be deliberately ambitious, but make it falsifiable: name the baseline, representative workload, metric, target, and measurement method when the request concerns performance. Keep behavior, compatibility, security, and user-stated scope as guardrails. If the target would expand scope, get alignment before including it.
+3. Optimize for the smallest robust change: minimize new mechanisms and concepts while preserving required behavior, readability, and maintainability. Do not treat line count or a dramatic percentage reduction as success by itself.
+4. Treat broad claims as hypotheses to investigate. Gather empirical evidence for measurable improvements; inspect and try to falsify invariants in the changed surface. State what remains unverified instead of claiming universal proof. Turn a fixed bug into a regression test when its invariant can be captured; use property-based tests only when the behavior supports a meaningful generated property.
+
 ## Turn discussion into records
 
 When discussion reaches a decision or an actionable outcome:
