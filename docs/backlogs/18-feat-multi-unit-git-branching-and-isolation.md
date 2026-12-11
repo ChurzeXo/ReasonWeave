@@ -3,12 +3,12 @@ id: 18
 title: 多 Unit Git 分支管理与隔离纪律 (Multi-Unit Git Branching & Isolation Protocol)
 type: future
 priority: medium
-status: open
+status: closed
 owner: 待拍板
 dep_on: none
 handoff_ref: ''
 created: 2026-11-30
-updated: 2026-11-30
+updated: 2026-12-11
 ---
 
 # 18. 多 Unit Git 分支管理与隔离纪律 (Multi-Unit Git Branching & Isolation Protocol)
