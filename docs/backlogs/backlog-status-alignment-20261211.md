@@ -25,5 +25,9 @@
 - #5 的重开条件（Rust/Tauri/Node 混合工程并发双工单实测）本窗未复现；unit 本体与 Workspace Driver 实现为关闭依据，若后续发现隔离/缓存复用缺口，按 ADR-0022 保留文件可 reopen。
 - #7/#19 因验收证据不足保持 open，建议各自 owner 补观测证据后再归档。
 
+## 候选2/3 裁决（同窗后续）
+- **#20（Linux fs.watch CI）**：核心缺陷已由 `15f95c6`/`46f2222`（2026-12-09）修复；Linux E1 = `publish-package.yml` run `48730729302` @ `v2.11.5`/`8419cde`（ubuntu-latest）job `publish`=success、step `Run Test Suite`=success → **凭证关闭**。本窗未改生产代码（曾试探补 close 竞态防护，确认是死代码后已撤销）。
+- **#11（orphan 索引缓存）**：重开条件实测未达——Fast Gate real 0.92/0.80/0.70s（中位 0.80s < 2.5s）、近 50 提交无 `--no-verify` 绕过 → 按约定**不启动实现**，保持 open 待 owner 拍板。
+
 ## 验证
-`node units/backlog/backlog-cli.mjs ready --json` + `npm test`（见窗口回报）。
+`node units/backlog/backlog-cli.mjs ready --json` + `npm test`（70 pass / 0 fail）+ Fast Gate real x3。
