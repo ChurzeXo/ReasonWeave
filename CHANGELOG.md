@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+## [2.11.7] - 2026-12-11
+
+### ① 版本摘要与升级影响
+修复 Windows 会话未设置 `HOME` 时 `baton install` 崩溃的问题，并让 `baton check` 使用 `USERPROFILE` 检查全局接入桩。消费者升级至 v2.11.7 即可获得修复；未修改接入桩正文或指纹。
+
+### ② 按 Unit 分类变更（Added / Changed / Fixed）
+- **handoffs（Fixed）**：安装与接入桩检查统一采用 `HOME → USERPROFILE → os.homedir()` 回退；新增无 `HOME` 环境下安装与漂移检测回归用例。
+- **全局版本快照**：Lockstep 从 2.11.6 升至 2.11.7，根 `package.json`、11 个 Unit `VERSION.md` 与 README / INSTALL / 使用说明 / 消费方提示词同步。
+
+### ③ 客观验证证据（E1）
+- PR #26 合入 main：merge commit `cf4b0d790fcec1dcf4bd37314edf4788b72a486f`，祖先判据已实测通过。
+- `npm test`：完整仓库套件 Exit 0；在隔离 worktree 使用临时 CLI shim，清除宿主 Codex session 变量。
+- 新增 HOME 回归测试：2/2；独立审查结论 Ready；SAST、Scope、Orphan pre-commit 门禁全过。
+- `npm pack --dry-run --json`：2.11.7 预览 327 个文件、1,049,334 packed bytes；origin/main 基线为 1,049,234 bytes，本次增加 100 bytes。
+
+### ④ 兼容与注意事项
+- 未改变 `STUB_BODY` 或 `stub:sha256` 指纹，升级无需刷新接入桩。
+- 包体预算记录：当前预览比 1 MiB 高 758 bytes，origin/main 基线已高 658 bytes；本次改动只增加 100 bytes，低于 5% 增长复核阈值。
+
 ## [2.11.6] - 2026-12-11
 
 ### ① 版本摘要与升级影响
