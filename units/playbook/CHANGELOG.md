@@ -1,5 +1,10 @@
 # Changelog — units/playbook
 
+## [Unreleased] - 2026-12-11
+
+### Changed
+- Playbook §27 改用预登记的 A/B/C 三条件、每条件三次重复、泄漏审计与盲评；补充 ADR / Backlog 持久记录与 Agent 指令文字的适用边界。ADR / Backlog 规范进一步落实最少充分记录、按需注入及技术风险四问适用范围。
+
 ## [2.10.0] - 2026-12-09
 
 ### Added
