@@ -2,8 +2,29 @@
 
 ## [Unreleased]
 
-### Fixed
-- `lab release verify` 以 tag 提交是否为 `origin/main` 祖先判定合流，兼容 squash / rebase，并能读取 npm `dist-tags --json` 的对象或数组输出。
+## [2.11.4] - 2026-12-11
+
+### ① 版本摘要与升级影响
+收录 PR #19 的 `lab release verify` 合流证据判定修复，以及 PR #20 对 ADR / Backlog 记录、Agent 文档消融和 `rw-start` 的规范改进。未修改 Baton 接入桩正文或指纹；消费方无需运行 `baton install`。
+
+### ② 按 Unit 分类变更（Added / Changed / Fixed）
+- **adr**：ADR 按相关性加载并遵循最少充分记录；模板不再要求编造两个备选方案。
+- **backlog**：技术风险四问只筛选 Agent 主动提出的技术隐患 / 债务；用户要求、待决策项与未来构想按一般捕获规则处理，明确活跃摘要与按需全文策略。
+- **playbook**：§27 改用预登记的 A/B/C 三条件重复消融、泄漏审查与盲评，并区分 Agent 指令文字与 ADR / Backlog 源记录。
+- **skills**：`rw-start` 补充可证伪的高目标、按需术语澄清、最小鲁棒方案和实证核验。
+- **bin / scripts**：`lab release verify` 用 tag 提交祖先判据确认合流，并兼容 npm `dist-tags --json` 对象或数组输出。
+
+### ③ 客观验证证据（E1）
+- `npm test`：Exit 0；handoffs 137/137，根级发布 / CLI 契约 70/70，所有其他 Unit 套件通过。
+- `npm pack --dry-run --json`：`reasonweave@2.11.4`，326 文件，1,046,707 bytes packed / 3,001,656 bytes unpacked；`.handoffs/`、`.worktrees/`、`.codex/` forbiddenCount=0。
+- `node units/handoffs/handoff.mjs link --check`：Exit 0，7 个接入载体 `stub:sha256:a34afaba` 与引擎一致。
+- `node bin/lab.mjs doctor`：Exit 0，11 个 Unit Lockstep v2.11.4 对齐；本机 OpenGrep 探针超时并诚实提示 Python / Ruff fallback。
+- `lab adr check --dir .`：Exit 0，检查 30 个 ADR 编号与索引；worktree Scope 检查通过、无越界。
+- `code-review-graph impact` 对 13 个文档变更返回 `unknown`，因为这些 Markdown 文件未建立图节点；该结果不作为“无影响”证明。
+
+### ④ 兼容与注意事项
+- 未修改 `STUB_BODY` / `stub:sha256:a34afaba`，消费方无需刷新接入桩；已接入 MCP 的宿主无须因本次文档与版本快照更新而重启。
+- ADR-0030 保持 Proposed；§27 的实证消融尚未执行，未据此删除任何指令文件或源记录。
 
 ## [2.11.3] - 2026-12-10
 
