@@ -5156,7 +5156,7 @@ function discoverStubCarriers(root, maxDepth = 4) {
 }
 
 function checkStubCarrier() {
-  const home = process.env.HOME || '';
+  const home = process.env.HOME || process.env.USERPROFILE || os.homedir();
   const cdir = process.cwd();
   // v2.1.5：从「只看 cwd 根」改为「有界递归发现」，确保 units/handoffs/ 等子目录
   // 内随包发布的载体也纳入校验（此前三份 1363bd6e 旧桩被完全漏检，造成全绿假象）。
@@ -6097,7 +6097,7 @@ function cmdInstall(args) {
     console.log('用法: baton install [--global|--project] [--no-readme] [--lang <en|zh>] [--codebuddy] [--cursor] [--copilot]');
     process.exit(0);
   }
-  const home = process.env.HOME;
+  const home = process.env.HOME || process.env.USERPROFILE || os.homedir();
   const targets = [];
   if (!args.includes('--global')) {
     // v2.1.5：与 checkStubCarrier 共用发现逻辑——子目录内随包发布的载体
