@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { execSync, execFileSync } from 'node:child_process';
 import { readToolkitVersion } from './version.mjs';
 import { hasHelpFlag, parseCliArgs } from './cli-args.mjs';
-import { whichBin, resolvesToEngine } from '../units/handoffs/shim-resolver.mjs';
+import { inspectRuntime } from './runtime.mjs';
 import { auditMcpConfigs } from './mcp-doctor.mjs';
 import { inspectRepo as inspectPreflightRepo } from '../units/preflight/preflight-cli.mjs';
 
@@ -285,27 +285,30 @@ function doctor(doctorArgs = []) {
     return;
   }
 
-  console.log(`\n🔍 正在检查环境依赖 (ReasonWeave v${LAB_VERSION}):\n`);
+  const runtime = inspectRuntime();
+  const details = [];
+  const log = isJson ? message => details.push(message) : console.log;
+  log(`\n🔍 正在检查环境依赖 (ReasonWeave v${LAB_VERSION}):\n`);
 
   // 1. Node.js (>=18)
   try {
     const nodeVer = process.version;
     const major = parseInt(nodeVer.replace(/^v/, '').split('.')[0], 10);
     if (major >= 18) {
-      console.log(`  ✅ \x1b[32m${'Node.js (>=18)'.padEnd(28)}\x1b[0m: ${nodeVer} (${process.execPath})`);
+      log(`  ✅ \x1b[32m${'Node.js (>=18)'.padEnd(28)}\x1b[0m: ${nodeVer} (${process.execPath})`);
     } else {
-      console.log(`  ❌ \x1b[31m${'Node.js (>=18)'.padEnd(28)}\x1b[0m: 当前版本 ${nodeVer} 低于要求的 18.0.0 (必需)`);
+      log(`  ❌ \x1b[31m${'Node.js (>=18)'.padEnd(28)}\x1b[0m: 当前版本 ${nodeVer} 低于要求的 18.0.0 (必需)`);
     }
   } catch (err) {
-    console.log(`  ❌ \x1b[31m${'Node.js (>=18)'.padEnd(28)}\x1b[0m: 检查失败 (${err.message})`);
+    log(`  ❌ \x1b[31m${'Node.js (>=18)'.padEnd(28)}\x1b[0m: 检查失败 (${err.message})`);
   }
 
   // 2. Git
   try {
     const gitOut = runCmd('git --version');
-    console.log(`  ✅ \x1b[32m${'Git'.padEnd(28)}\x1b[0m: ${gitOut}`);
+    log(`  ✅ \x1b[32m${'Git'.padEnd(28)}\x1b[0m: ${gitOut}`);
   } catch {
-    console.log(`  ❌ \x1b[31m${'Git'.padEnd(28)}\x1b[0m: 未安装或不在 PATH 中 (必需)`);
+    log(`  ❌ \x1b[31m${'Git'.padEnd(28)}\x1b[0m: 未安装或不在 PATH 中 (必需)`);
   }
 
   // 3. OpenGrep (review-gate L1)
@@ -384,17 +387,17 @@ function doctor(doctorArgs = []) {
       const note = inOriginalPath ? '' : ` (位于 ${ogBin}，非默认 PATH)`;
       const label = isSemgrepFallback ? 'Semgrep (review-gate 兼容)' : 'OpenGrep (review-gate L1)';
       if (isSuccess && verOut) {
-        console.log(`  ✅ \x1b[32m${label.padEnd(28)}\x1b[0m: ${verOut}${note}`);
+        log(`  ✅ \x1b[32m${label.padEnd(28)}\x1b[0m: ${verOut}${note}`);
       } else if (isTimeout) {
-        console.log(`  ⚠️  \x1b[33m${label.padEnd(28)}\x1b[0m: 可执行文件存在但探针超时${note}`);
+        log(`  ⚠️  \x1b[33m${label.padEnd(28)}\x1b[0m: 可执行文件存在但探针超时${note}`);
       } else {
-        console.log(`  ⚠️  \x1b[33m${label.padEnd(28)}\x1b[0m: 可执行文件存在但执行异常 (${errMsg || '未知错误'})${note}`);
+        log(`  ⚠️  \x1b[33m${label.padEnd(28)}\x1b[0m: 可执行文件存在但执行异常 (${errMsg || '未知错误'})${note}`);
       }
     } else {
-      console.log(`  ⚠️  \x1b[33m${'OpenGrep (review-gate L1)'.padEnd(28)}\x1b[0m: 未安装 (可选，仅 review-gate 扫描需要)`);
+      log(`  ⚠️  \x1b[33m${'OpenGrep (review-gate L1)'.padEnd(28)}\x1b[0m: 未安装 (可选，仅 review-gate 扫描需要)`);
     }
   } catch (err) {
-    console.log(`  ⚠️  \x1b[33m${'OpenGrep (review-gate L1)'.padEnd(28)}\x1b[0m: 检测异常 (${err.message})`);
+    log(`  ⚠️  \x1b[33m${'OpenGrep (review-gate L1)'.padEnd(28)}\x1b[0m: 检测异常 (${err.message})`);
   }
 
   // 4. Python 3 (review-gate L2 fallback & test tooling)
@@ -408,77 +411,56 @@ function doctor(doctorArgs = []) {
       } catch {}
     }
     if (pyOut) {
-      console.log(`  ✅ \x1b[32m${'Python 3 (L2 fallback)'.padEnd(28)}\x1b[0m: ${pyOut}`);
+      log(`  ✅ \x1b[32m${'Python 3 (L2 fallback)'.padEnd(28)}\x1b[0m: ${pyOut}`);
     } else {
-      console.log(`  ⚠️  \x1b[33m${'Python 3 (L2 fallback)'.padEnd(28)}\x1b[0m: 未检测到 python3/python (可选)`);
+      log(`  ⚠️  \x1b[33m${'Python 3 (L2 fallback)'.padEnd(28)}\x1b[0m: 未检测到 python3/python (可选)`);
     }
   } catch {
-    console.log(`  ⚠️  \x1b[33m${'Python 3 (L2 fallback)'.padEnd(28)}\x1b[0m: 未检测到 python3/python (可选)`);
+    log(`  ⚠️  \x1b[33m${'Python 3 (L2 fallback)'.padEnd(28)}\x1b[0m: 未检测到 python3/python (可选)`);
   }
 
   // Inspect the original PATH, never the augmented dependency search path.
-  console.log('\n  [CLI 可达性 · PATH]');
-  let failures = 0;
-  const batonEngine = path.join(UNITS_DIR, 'handoffs', 'handoff.mjs');
-  let batonReachable = false;
-  for (const name of ['lab', 'baton', 'handoff']) {
-    const engine = name === 'lab' ? fileURLToPath(import.meta.url) : batonEngine;
-    const hit = whichBin(name);
-    if (!hit) {
-      console.log(`  ⚠️ PATH 未找到 ${name}`);
-      continue;
-    }
-    if (!resolvesToEngine(hit, engine)) {
-      failures++;
-      console.log(`  ❌ [CLI] ${name} 命中 ${hit} → ${fs.realpathSync(hit)}，期望 ${engine}`);
-    } else {
-      if (name !== 'lab') batonReachable = true;
-      console.log(`  ✅ ${name}: ${hit} → ${engine}`);
+  log('\n  [CLI 可达性 · PATH]');
+  let failures = runtime.ok ? 0 : 1;
+  log(`  ${runtime.expected.mode} ${runtime.expected.root} v${runtime.expected.version} ${runtime.issues.join(', ')}`);
+  for (const { name, hit, severity, engine, candidates } of runtime.commands) {
+    log(`  [${severity}] ${name} 命中 ${hit?.file ?? '未找到'} → ${hit?.target ?? '未知'}，期望 ${engine}`);
+    for (const c of candidates.filter(c => c !== hit && !c.matches)) {
+      log(`    候选 ${c.file} → ${c.error || c.target}`);
     }
   }
-  if (!batonReachable) {
-    failures++;
-    console.log(`  ❌ [CLI] PATH 中没有可用的 baton 或 handoff 指向 ${batonEngine}`);
-  }
-  if (failures) {
-    console.log('  请将同一安装的 bin 目录置于 PATH 首位，移开遮蔽它的旧链接，再运行 lab doctor。');
-    console.log('  正式安装可运行 npm install -g reasonweave@' + LAB_VERSION + '。源码开发请仅在长期使用的主目录执行 npm link。');
-  }
+  if (!runtime.ok) log(runtime.fix);
 
-  console.log('\n  [Toolkit 内部 CLI 完备性]');
-  const internalCli = [
-    { name: 'baton (handoffs)', path: path.join(UNITS_DIR, 'handoffs', 'handoff.mjs'), verArg: '--version' },
-    { name: 'lab-orphan (orphan)', path: path.join(UNITS_DIR, 'orphan', 'bin', 'lab-orphan.mjs'), verArg: '--version' },
-    { name: 'spec-guard (spec-guard)', path: path.join(UNITS_DIR, 'spec-guard', 'bin', 'spec-guard.mjs'), verArg: '--version' },
-    { name: 'baton-worktree (worktree)', path: path.join(UNITS_DIR, 'worktree', 'worktree.mjs'), verArg: '--help' },
-    { name: 'lab-skills (skills)', path: path.join(UNITS_DIR, 'skills', 'skills.mjs'), verArg: '--version' },
-    { name: 'rw-mcp (mcp-server)', path: path.join(UNITS_DIR, 'mcp-server', 'mcp-server.mjs'), verArg: '--version' },
+  log('\n  [Toolkit 内部 CLI 完备性]');
+  const internalCli = [...new Map(runtime.commands.map(({ name, engine }) =>
+    [engine, { name, path: engine, verArg: '--version' }])).values(),
     { name: 'review-gate scan.sh', path: path.join(UNITS_DIR, 'review-gate', 'templates', 'scan.sh') },
   ];
   for (const item of internalCli) {
     if (!fs.existsSync(item.path)) {
       failures++;
-      console.log(`  ❌ \x1b[31m${item.name.padEnd(28)}\x1b[0m: 文件缺失 (${item.path})`);
+      log(`  ❌ \x1b[31m${item.name.padEnd(28)}\x1b[0m: 文件缺失 (${item.path})`);
       continue;
     }
     if (item.verArg) {
       try {
-        const out = execSync(`node "${item.path}" ${item.verArg}`, {
+        const out = execFileSync(process.execPath, [item.path, item.verArg], {
           stdio: ['pipe', 'pipe', 'ignore'],
           timeout: 5000,
         }).toString().trim().split('\n')[0];
-        console.log(`  ✅ \x1b[32m${item.name.padEnd(28)}\x1b[0m: ${out}`);
+        if (!out || !out.includes(LAB_VERSION)) throw new Error('version mismatch');
+        log(`  ✅ \x1b[32m${item.name.padEnd(28)}\x1b[0m: ${out}`);
       } catch {
         failures++;
-        console.log(`  ❌ \x1b[31m${item.name.padEnd(28)}\x1b[0m: 执行失败 (${item.path} ${item.verArg})`);
+        log(`  ❌ \x1b[31m${item.name.padEnd(28)}\x1b[0m: 执行失败 (${item.path} ${item.verArg})`);
       }
     } else {
-      console.log(`  ✅ \x1b[32m${item.name.padEnd(28)}\x1b[0m: 就绪 (${item.path})`);
+      log(`  ✅ \x1b[32m${item.name.padEnd(28)}\x1b[0m: 就绪 (${item.path})`);
     }
   }
 
   // 6. Lockstep 版本一致性检查 (各 Unit VERSION.md 必须与根 package.json / LAB_VERSION 对齐)
-  console.log('\n  [Lockstep 版本一致性]');
+  log('\n  [Lockstep 版本一致性]');
   const unitVersionFiles = [];
   try {
     for (const entry of fs.readdirSync(UNITS_DIR, { withFileTypes: true })) {
@@ -488,7 +470,7 @@ function doctor(doctorArgs = []) {
     }
   } catch (err) {
     failures++;
-    console.log(`  ❌ \x1b[31m${'units/ 扫描'.padEnd(28)}\x1b[0m: 无法读取 (${err.message})`);
+    log(`  ❌ \x1b[31m${'units/ 扫描'.padEnd(28)}\x1b[0m: 无法读取 (${err.message})`);
   }
   for (const { unit, vPath } of unitVersionFiles) {
     try {
@@ -496,17 +478,22 @@ function doctor(doctorArgs = []) {
       const m = firstLine.match(/v?(\d+\.\d+\.\d+)/);
       if (!m) {
         failures++;
-        console.log(`  ❌ \x1b[31m${unit.padEnd(28)}\x1b[0m: VERSION.md 首行缺少版本号 (${firstLine.trim()})`);
+        log(`  ❌ \x1b[31m${unit.padEnd(28)}\x1b[0m: VERSION.md 首行缺少版本号 (${firstLine.trim()})`);
       } else if (m[1] !== LAB_VERSION) {
         failures++;
-        console.log(`  ❌ \x1b[31m${unit.padEnd(28)}\x1b[0m: v${m[1]} ≠ LAB_VERSION v${LAB_VERSION}`);
+        log(`  ❌ \x1b[31m${unit.padEnd(28)}\x1b[0m: v${m[1]} ≠ LAB_VERSION v${LAB_VERSION}`);
       }
     } catch (err) {
       failures++;
-      console.log(`  ❌ \x1b[31m${unit.padEnd(28)}\x1b[0m: 读取失败 (${err.message})`);
+      log(`  ❌ \x1b[31m${unit.padEnd(28)}\x1b[0m: 读取失败 (${err.message})`);
     }
   }
 
+  if (isJson) {
+    console.log(JSON.stringify({ ...runtime, ok: failures === 0, details }));
+    process.exitCode = failures ? 1 : 0;
+    return;
+  }
   if (failures > 0) {
     console.log(`\n  ❌ doctor 自检发现 ${failures} 项失败 (CLI 可达性 / CLI 完备性 / 版本一致性)，退出码 1。\n`);
     process.exit(1);

@@ -9,6 +9,7 @@
  * 4. 批量运行 baton check 合规体验收并输出全景汇总报告
  */
 
+import { inspectRuntime } from '../bin/runtime.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -28,7 +29,7 @@ if (hasHelpFlag(rawArgs)) {
   console.log(`用法: lab sync-consumers [dir...]
 
 扫描指定目录或默认工程目录（~/Documents/Developer, ~/Documents, ~/Developer）下的消费方仓库，
-先核验 PATH 中的 CLI，冲突时中止且不改全局链接。再执行 baton install --project 刷新接入桩、baton link --check 与合规体检。
+先核验 PATH 中的 CLI，冲突时中止且不改全局链接。仅缺桩或漂移时执行 baton install --project 刷新接入桩、baton link --check 与合规体检。
 
 环境变量:
   LAB_CONSUMER_ROOTS   按平台路径分隔符分隔的额外消费方父目录列表（Windows 用分号）
@@ -45,8 +46,7 @@ if (!parsedArgs.ok) {
 const cliDirs = parsedArgs.positionals;
 const envRoots = parseConsumerRoots(process.env.LAB_CONSUMER_ROOTS);
 
-const searchRoots = [
-  ...cliDirs.map((d) => path.resolve(process.cwd(), d)),
+const searchRoots = cliDirs.length ? cliDirs.map(d => path.resolve(d)) : [
   ...envRoots,
   path.join(os.homedir(), 'Documents', 'Developer'),
   path.join(os.homedir(), 'Documents'),
@@ -58,7 +58,7 @@ console.log('🚀 [Lab Consumer Sync] 开始全自动扫描与同步下游消费
 // 0. 上游工具包自检（fail-closed）：版本不一致 / CLI 不完备时禁止把带病工具包刷到下游
 try {
   execFileSync(process.execPath, [path.join(PKG_ROOT, 'bin', 'lab.mjs'), 'doctor'], {
-    cwd: PKG_ROOT,
+    cwd: process.cwd(),
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -79,7 +79,7 @@ const processed = new Set([PKG_ROOT]);
 const consumers = [];
 
 for (const root of searchRoots) {
-  if (!fs.existsSync(root)) continue;
+  if (!fs.existsSync(root) && !cliDirs.length) continue;
   try {
     const entries = fs.readdirSync(root, { withFileTypes: true });
     for (const ent of entries) {
@@ -100,7 +100,8 @@ for (const root of searchRoots) {
       }
     }
   } catch (err) {
-    // ignore unreadable dirs
+    console.error(`❌ 无法扫描 ${root}: ${err.message}`);
+    process.exitCode = 1;
   }
 }
 
@@ -116,6 +117,18 @@ const results = [];
 for (const c of consumers) {
   console.log(`🔄 正在同步: \x1b[36m${c.name}\x1b[0m ...`);
   const log = [];
+  const runtime = inspectRuntime(c.dir);
+  if (!runtime.ok) {
+    log.push('❌ CLI 可达性失败，未写入消费仓。' + runtime.fix);
+    for (const cmd of runtime.commands.filter(c => c.severity === 'error')) {
+      log.push(`${cmd.name}: ${cmd.hit?.file ?? '缺失'} → ${cmd.hit?.target ?? '未知'}，期望 ${cmd.engine}`);
+    }
+    try {
+      execFileSync(process.execPath, [BATON_CLI, 'check'], { cwd: c.dir, encoding: 'utf8', stdio: 'pipe' });
+    } catch (err) { log.push(diagnostics(err)); }
+    results.push({ name: c.name, dir: c.dir, log, syncOk: false });
+    continue;
+  }
 
   // A. 特殊工程 spec-matrix.overlay.yml 自动就绪
   if (c.name.toLowerCase() === 'iggle') {
@@ -155,14 +168,26 @@ telemetry:
   // B. 刷新接入桩（不凭「命令未抛异常」宣称成功，成功与否由 C 段实测校验裁定）
   let installOk = false;
   try {
-    execFileSync(process.execPath, [BATON_CLI, 'install', '--project'], {
-      cwd: c.dir,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    installOk = true;
+    const before = execFileSync(process.execPath, [BATON_CLI, 'link', '--check'],
+      { cwd: c.dir, encoding: 'utf8', stdio: 'pipe' });
+    installOk = before.includes('判定结果: 桩指纹一致');
+    if (installOk) log.push('桩指纹一致，跳过 install');
   } catch (err) {
-    log.push(`❌ 接入桩刷新失败: ${err.message.split('\n')[0]}`);
+    if (!/桩内容漂移|当前目录未发现接入桩/.test(diagnostics(err))) {
+      log.push(diagnostics(err));
+      results.push({ name: c.name, dir: c.dir, log, syncOk: false });
+      continue;
+    }
+  }
+  if (!installOk) {
+    try {
+      execFileSync(process.execPath, [BATON_CLI, 'install', '--project'], {
+        cwd: c.dir, encoding: 'utf8', stdio: 'pipe',
+      });
+      installOk = true;
+    } catch (err) {
+      log.push(`❌ 接入桩刷新失败: ${diagnostics(err)}`);
+    }
   }
 
   // C. 硬校验：link --check 实测桩指纹。v2.11.0 起无桩已 exit 1，但单看 RC 仍不足以
@@ -188,16 +213,17 @@ telemetry:
   let cliOk = true;
   let checkOk = false;
   try {
-    execFileSync(process.execPath, [BATON_CLI, 'check'], {
+    const output = execFileSync(process.execPath, [BATON_CLI, 'check'], {
       cwd: c.dir,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
     });
+    if (output.trim()) log.push(output.trim());
     checkOk = true;
     log.push('✅ baton check 合规通过');
   } catch (err) {
     const detail = diagnostics(err);
-    cliOk = err.status === 1 && !detail.includes('check 未通过（CLI 可达性');
+    cliOk = err.status === 1 && /check 未通过（(?:当前活跃工单发现 )?\d+ 个问题）/.test(detail) && !detail.includes('CLI 可达性');
     log.push(`${cliOk ? 'ℹ️ baton check 提示' : '❌ baton check 失败'}:\n${detail}`);
   }
 
@@ -223,7 +249,7 @@ for (const r of results) {
 }
 console.log('\n════════════════════════════════════════════════════════');
 const failed = results.filter((r) => !r.syncOk);
-if (failed.length > 0) {
+if (failed.length > 0 || process.exitCode) {
   console.log(`⚠️ 同步结束：${results.length - failed.length}/${results.length} 个消费方实测通过，${failed.length} 个存在硬校验失败：`);
   for (const r of failed) console.log(`   ❌ ${r.name} (${r.dir})`);
   process.exitCode = 1;

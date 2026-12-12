@@ -64,9 +64,12 @@ if [ ${#STAGED_FILES[@]} -eq 0 ]; then
 fi
 
 # 从 Git Index 中将暂存内容安全还原至独立临时目录进行扫描，确保真实扫描暂存快照
-STAGED_DIR=$(mktemp -d /tmp/og-staged-XXXXXX)
-TMP=$(mktemp /tmp/og-precommit-XXXXXX.json)
-trap 'rm -rf "$STAGED_DIR" "$TMP"' EXIT
+# BSD mktemp requires trailing Xs. Keep the report outside the staged tree.
+GATE_DIR=$(mktemp -d "${TMPDIR:-/tmp}/og-gate-XXXXXX") || exit 1
+trap 'rm -rf "$GATE_DIR"' EXIT
+STAGED_DIR="$GATE_DIR/staged"
+TMP="$GATE_DIR/report.json"
+mkdir "$STAGED_DIR" || exit 1
 
 EXISTING=()
 for f in "${STAGED_FILES[@]}"; do

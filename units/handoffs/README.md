@@ -1,6 +1,8 @@
 # 公共交接目录（Handoff Hub / Agent Baton）
 
-> 从正式安装或主工作区运行 `baton link`。附加 Git 工作树仅支持检查和移除自身链接，避免工作树回收后命令失效。
+先用 `baton link --dry-run` 或 `baton link --remove --dry-run` 检查用户目录入口。不会替换未知文件、遍历 PATH 删除或自动刷新项目桩。仅在缺失或漂移时运行 `baton install --project`。
+
+> 从正式安装或主工作区运行 `baton link`。附加 Git 工作树仅支持检查，避免工作树回收后命令失效。
 
 > **跨仓/同仓 Agent 间任务交割像调 API 一样无损直达**  
 > 拒绝人肉传话与上下文衰减。一条命令穿透仓库边界，接口与协作契约严密对齐，独立窗口双盲审计，事件驱动无感闭环。  
@@ -376,7 +378,7 @@ Agent 发现待处理任务的规范行为：
 | `baton archive <ID> [--reason "..."]` | 归档已闭环/取消工单至 `.handoffs/archive/` |
 | `baton check [ID] [--fix]` | 全库/单工单合规体检（exit 0 = 合规；`--fix` 自动修复漂移字段） |
 | `baton install [--global \| --project] [--no-readme]` | 安装或刷新轻量接入桩到各工具指令文件（幂等，`stub:sha256` 指纹校验） |
-| `baton link [--check \| --remove]` | 将引擎接入 PATH 或校验桩/版本一致性（`--check`） |
+| `baton link [--check \| --remove] [--dry-run]` | 将引擎接入 PATH 或校验桩/版本一致性（`--check`） |
 | `baton prompt <ID>` | 打印 Option A 无缩进出站交接卡片（含 `Session:` 隔离声明） |
 | `baton brief [target]` / `baton sync` / `baton drift` | 跨仓收件箱快照、自动登记与版本漂移回流标记 |
 
@@ -444,7 +446,6 @@ Agent 发现待处理任务的规范行为：
 
 ### 4. 接入桩版本一致性与体检（D4）
 - **一致性诊断（严格验收）**：`baton link --check` 比对当前工作区接入桩指纹与中央引擎。桩一致 → `🎉 桩指纹一致` 且 `exit 0`；桩漂移或无桩 → `exit 1` 并给出自愈指引（无桩提示 `baton install`）。`baton doctor` 为体检模式：无桩不失败但如实标注「桩指纹判定未执行」，**不得当验收证据**。仅使用 CLI 工具、不需要接入桩的仓可显式用 `baton link --check --engine-only` 跳过桩判定。
-- **自愈重生成**：运行 `baton link` 时若检测到当前工作区桩版本漂移，自动调用 `baton install --project` 刷新同步。
 
 ## 注意
 - 依赖 agent 仍**不得修改 iggle 任何文件**；本目录是中性落点，不是 iggle 仓库。

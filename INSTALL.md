@@ -1,5 +1,7 @@
 # ReasonWeave (formerly Lab Agent Toolkit) — 安装与升级指南 (Installation & Upgrade Guide)
 
+> 默认采用当前 Node 环境的 npm 正式安装。先运行 `lab doctor --json` 核对全部命令。源码模式须显式指定 `REASONWEAVE_DEV_ROOT`，仅在获得授权的稳定主检出手动链接。临时工作树使用 `npm test` 或 `node scripts/test-isolated.mjs doctor --json`。详见[隔离验证与恢复](units/playbook/docs/28-runtime-ownership.md)。
+
 > 面向拿到源码压缩包 / Git 仓库的使用者与消费方 Agent：首次安装约 1 分钟（§2）；**已装过旧版本请先读 §4「升级」**，本次有一步必做且容易漏。
 > 能力库采用「单一事实源 + 动态指针」模型：规范只存本库，项目里只放 `$(lab path <unit>)` 指针，**不复制规则正文**。
 > 🚀 **工业级安装接入流水线请直接查阅：[SOP-01 全仓初始化与业务仓接入 SOP](docs/sop/01-installation-and-onboarding-sop.md)**。
@@ -57,15 +59,15 @@
    npm update -g reasonweave
    ```
 
-### 2.2 模式 B：源码开发者模式（克隆本库 + 全局 npm link）
+### 2.2 模式 B：源码开发者模式（默认隔离验证）
 将仓库解压 / 克隆到任意目录（例如 `~/Documents/lab`），在仓库根目录运行：
 
 ```bash
 cd /path/to/lab
-npm link
+node scripts/test-isolated.mjs doctor --json
 ```
 
-`npm link` 会按 `package.json` 的 `bin` 字段一次性注册以下 CLI（**新增 CLI 只在这一步生成 shim**）：
+隔离验证只在子进程挂载以下 CLI。正式安装按 `package.json` 的 `bin` 字段注册全部命令：
 
 | CLI | 作用 |
 |---|---|
@@ -207,7 +209,7 @@ rw-mcp inspect    # 检视 26 项 MCP 工具、Tasks、Skills over MCP 与 Elici
 
 ### 4.0 一键全自动批量同步（强烈推荐）
 
-先运行 `lab doctor`。如果 PATH 中的 `lab`、`baton` 或 `handoff` 指向其他安装，或两个 Baton 命令均不可用，体检与同步将退出 1。按输出核对命中路径和期望引擎，备份并移开旧链接，把同一安装的 bin 目录置于 PATH 首位。Windows 可用 `Get-Command lab,baton,handoff -All`，macOS/Linux 可用 `type -a lab baton handoff`。
+先运行 `lab doctor`。如果任一正式命令缺失或指向其他安装，体检与同步将退出 1。按输出核对命中路径和期望引擎，备份并移开旧链接，把同一安装的 bin 目录置于 PATH 首位。Windows 可用 `Get-Command lab,baton,handoff -All`，macOS/Linux 可用 `type -a lab baton handoff`。
 
 同步不会调用全局 `npm link`。仅在长期使用的源码主目录手动挂载。附加 Git 工作树禁止用 `baton link` 写入用户命令，可用 `baton link --check` 验证。同步中 CLI 可达性失败会使汇总退出 1，业务合规提示和文档硬编码提示单独展示。
 
@@ -231,9 +233,7 @@ lab sync-consumers /path/to/parent_dir
 ### 4.2 上游 lab 仓（整台机器做一次）
 
 ```bash
-cd /path/to/lab
-git pull --ff-only        # 或重新解压覆盖到同一目录
-npm link                  # 重跑，刷新全部 bin shim
+npm install -g reasonweave@latest  # 仅限已授权的正式升级
 lab doctor && baton doctor
 npm test                  # 可选：全量回归，确认引擎无损
 ```
@@ -241,13 +241,13 @@ npm test                  # 可选：全量回归，确认引擎无损
 ### 4.3 每个消费方仓（逐仓根目录执行）
 
 ```bash
-baton install             # 幂等：刷新项目载体 + 全局载体的接入桩
+# 仅在缺桩或指纹漂移时执行 baton install --project
 baton link --check        # 必须 RC=0 且显示「桩指纹一致」；无桩会 exit 1（不再是假绿灯）
 baton check               # 本仓交接 / 回执合规自检
 ```
 
 - `baton install` 默认写 `AGENTS.md`、`CLAUDE.md`、`GEMINI.md`（若已存在）、`README.md`，外加全局载体 `~/.claude/CLAUDE.md`、`~/.config/opencode/AGENTS.md`；只刷项目用 `--project`，只刷全局用 `--global`，不写 README 用 `--no-readme`，指定语言用 `--lang zh`。
-- 带接入桩的载体只需**重刷一次**，重复执行返回「已是最新」；`baton link`（不带 `--check`）检测到漂移也会自动重生成当前项目的桩。
+- 带接入桩的载体只需**重刷一次**，重复执行返回「已是最新」；`baton link` 仅管理用户入口。
 - **无桩不再静默通过**（v2.11.2）：`baton link --check` 在未检出接入桩时 `exit 1` 并提示先跑 `baton install`；确实只使用 CLI 工具、不需要接入桩的仓，显式跑 `baton link --check --engine-only`（仅版本对账 + shim 验真，桩判定不执行，RC=0）。`baton doctor` 是体检命令，无桩仍 RC=0 但标注「桩指纹判定未执行」，**不可当验收证据**。
 
 ### 4.4 升级注意事项（踩过的坑）

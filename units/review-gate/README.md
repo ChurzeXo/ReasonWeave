@@ -1,5 +1,7 @@
 # review-gate — 通用评审防线（Layer-1 SAST + Layer-2 本地 review + 提交门禁）
 
+> 提交门禁模板为每次运行创建独立临时目录，隔离暂存快照与扫描报告，避免 BSD mktemp 文件名冲突。
+
 > 本目录是「vibe coding / 多 Agent 长任务」评审防线的**单一事实源**，独立于任何具体项目。
 > **实现（开源工具，不在本仓库）**：OpenGrep（Semgrep CE 社区 fork，纯 CLI 零外发）+ 本地 `code-review-and-quality` 技能（LLM）。
 > **接入方式**：项目只按 `docs/*.md` 的提示词接入，**不要**把本 README 规范复制到项目仓库（防漂移）。

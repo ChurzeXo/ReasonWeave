@@ -1,5 +1,7 @@
 # AEF Playbook — 执行手册
 
+[§28 单一运行时与隔离验证](docs/28-runtime-ownership.md)
+
 **用途**：开一个多端、多智能体协作的新项目时，照这本手册从 0 搭目录、写宪法、装工具、跑生命周期。
 
 **性质**：这是**执行手册**，不是框架本体。框架权威是 `references/Agent-Engineering-Framework-AEF-v1.0.md`（下称 **AEF**），本手册只讲"怎么落地"，并在每处标注 AEF 原文章节号。

@@ -1,5 +1,9 @@
 # ReasonWeave Release Notes
 
+## [Unreleased] - 2026-12-12
+
+- doctor 校验全部 bin 与物理包根，支持 JSON。同步按消费仓预检，指纹一致跳过安装。补齐审核运行器打包依赖，隔离测试环境。源码模式需显式声明 REASONWEAVE_DEV_ROOT。
+
 ## [2.11.10] - 2026-12-12
 
 ### ① 版本摘要与升级影响

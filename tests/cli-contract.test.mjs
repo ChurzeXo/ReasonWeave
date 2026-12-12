@@ -212,10 +212,10 @@ describe('CLI reachability during consumer sync', () => {
           fs.symlinkSync(target, path.join(dir, name));
         }
       };
-      for (const name of ['lab', 'baton', 'handoff']) shim(good, name, path.join(REPO_ROOT, PKG.bin[name]));
+      for (const name of Object.keys(PKG.bin)) shim(good, name, path.join(REPO_ROOT, PKG.bin[name]));
       for (const name of ['baton', 'handoff']) shim(stale, name, lab);
       const run = (dirs, ...args) => {
-        const env = { ...process.env, HOME: home, USERPROFILE: home, LAB_CONSUMER_ROOTS: '',
+        const env = { ...process.env, HOME: home, USERPROFILE: home, REASONWEAVE_DEV_ROOT: REPO_ROOT, LAB_CONSUMER_ROOTS: '',
           PATH: [...dirs, path.dirname(process.execPath)].join(path.delimiter) };
         const r = spawnSync(process.execPath, [lab, ...args], { cwd: home, env, encoding: 'utf8' });
         if (r.error) throw r.error;
@@ -234,11 +234,16 @@ describe('CLI reachability during consumer sync', () => {
       assert.match(synced.out, /桩指纹一致/);
       assert.match(synced.out, /能力代差提示 .*ARCHITECTURE.md:1/);
       assert.doesNotMatch(synced.out, /刷新全局 npm link/);
+      const again = run([good, stale], 'sync-consumers', parent);
+      assert.equal(again.status, 0, again.out);
+      assert.match(again.out, /跳过 install/);
+      const snapshot = fs.readFileSync(carrier, 'utf8');
       // Relative PATH entries can resolve differently after changing to a consumer.
       const shadow = path.join(repo, 'shadow-bin');
       fs.mkdirSync(shadow);
       for (const name of ['baton', 'handoff']) shim(shadow, name, lab);
       const failed = run(['shadow-bin', good], 'sync-consumers', parent);
+      assert.equal(fs.readFileSync(carrier, 'utf8'), snapshot);
       assert.equal(failed.status, 1, failed.out);
       assert.match(failed.out, /CLI 可达性/);
       assert.match(failed.out, /裸 baton 与 handoff.*自愈/);
@@ -247,4 +252,47 @@ describe('CLI reachability during consumer sync', () => {
       fs.rmSync(home, { recursive: true, force: true, maxRetries: 5 });
     }
   });
+});
+
+it('creating and pruning a sandbox release checkout leaves stable CLI entries intact', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'rw-release-'));
+  try {
+    const main = path.join(home, 'main');
+    const release = path.join(home, 'release');
+    const bin = path.join(home, 'bin');
+    fs.mkdirSync(main);
+    fs.mkdirSync(bin);
+    const env = { ...process.env, HOME: home, USERPROFILE: home, PATH: bin + path.delimiter + process.env.PATH };
+    delete env.REASONWEAVE_DEV_ROOT;
+    const git = (...args) => {
+      const r = spawnSync('git', args, { cwd: main, env, encoding: 'utf8' });
+      assert.equal(r.status, 0, r.stderr);
+    };
+    git('init', '-q');
+    for (const rel of new Set(['package.json', 'bin/version.mjs', 'units/handoffs/path-boundary.mjs',
+      'units/handoffs/shim-resolver.mjs', ...Object.values(PKG.bin)])) {
+      fs.mkdirSync(path.dirname(path.join(main, rel)), { recursive: true });
+      fs.copyFileSync(path.join(REPO_ROOT, rel), path.join(main, rel));
+    }
+    git('add', '.');
+    git('-c', 'user.name=Test', '-c', 'user.email=test@example.org', 'commit', '-qm', 'fixture');
+    for (const [name, rel] of Object.entries(PKG.bin)) {
+      const target = path.join(main, rel);
+      if (process.platform === 'win32') fs.writeFileSync(path.join(bin, name + '.cmd'), `@node "${target}" %*\r\n`);
+      else fs.symlinkSync(target, path.join(bin, name));
+    }
+    const snapshot = () => fs.readdirSync(bin).sort().map(name => {
+      const file = path.join(bin, name);
+      return [name, fs.realpathSync(file), fs.lstatSync(file).mtimeMs];
+    });
+    const before = snapshot();
+    git('worktree', 'add', '-q', '-b', 'release', release);
+    const r = spawnSync(process.execPath, [path.join(release, PKG.bin.baton), 'link'], { cwd: release, env, encoding: 'utf8' });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /Git worktree/);
+    git('worktree', 'remove', release);
+    assert.deepEqual(snapshot(), before);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+  }
 });
