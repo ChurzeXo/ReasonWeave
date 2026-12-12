@@ -1,6 +1,6 @@
 ---
 name: rw-close
-description: Close a ReasonWeave work window cleanly. Verify clean working tree and fresh Exit 0 evidence, persist the branch-bound continuation ticket with anchor_commit, breakpoint summary, locked constraints, and append-only progress, then emit a copyable /rw-start relay prompt.
+description: Close a ReasonWeave work window cleanly. Verify clean working tree and fresh Exit 0 evidence, persist the branch-bound continuation ticket with anchor_commit, breakpoint summary, locked constraints, and append-only progress, then, only for cross-window continuation, emit a copyable /rw-start relay prompt.
 ---
 
 # ReasonWeave Window Close
@@ -9,19 +9,23 @@ description: Close a ReasonWeave work window cleanly. Verify clean working tree 
 
 **VERIFY CLEAN STATE, ANCHOR THE BRANCH CONTINUATION, AND STOP THE WINDOW.**
 
-Invoke this skill with the host's supported skill syntax (`$rw-close` / `/skills` in Codex; `/rw-close` in clients that explicitly support named slash-invoked skills; or load `rw-close` via `reasonweave_skills_get`). Never claim a window is cleanly handed off while the working tree is dirty or acceptance verification has not run with Exit 0.
+Invoke this skill with the host's supported skill syntax (`$rw-close` / `/skills` in Codex; `/rw-close` in clients that explicitly support named slash-invoked skills; or load `rw-close` via `reasonweave_skills_get`). Never claim a window is cleanly handed off while the working tree is dirty or a required engineering gate lacks fresh Exit 0 evidence.
+
+按 `rw-start` 的自动收尾条件、用户明确的存档请求或已确认的交接执行。等待条件或受阻时默认保留本窗。按交付物核对证据，调查或审计对象的负面结果与必需工程门禁失败分开记录。必需门禁失败时停止提交、锚定和关窗，报告真实状态。
 
 ## Fixed Close Protocol (3 Steps)
 
 ### Step 1: Verify Clean Tree & Fresh Acceptance Evidence
-1. Run the target's required verification / gate commands and confirm **Exit 0** (or explicitly classify the window as `blocked` with exact failed command / missing external condition).
+1. 仅对必需工程门禁要求 **Exit 0**。根据命令契约区分表示 NO-GO 的非零退出和检查工具异常，后者不能证明审计完成。不得将实际发布或验收门禁降级为调查。
 2. Check `git status --porcelain`:
-   - If the target is **complete** and ready for clean handoff: commit atomically on the current branch (`<type>(<unit>): <description>`) and confirm `git status --porcelain` is empty. **Never declare a clean handoff on a dirty working tree.**
-   - If the target is **blocked** before commit: do not fabricate a clean commit; explicitly state the dirty/uncommitted state and exact blocker in the continuation progress record and relay prompt.
+   - 无变更时沿用 HEAD，不创建空提交。若既有业务锚点到 HEAD 仅含本单记录提交，核实分支、可达性与逐笔差异后保留原业务锚点，跳过下文的锚定命令。无法核实时停止交接。For verified in-scope changes ready for handoff: commit atomically on the current branch (`<type>(<unit>): <description>`) and confirm `git status --porcelain` is empty. **Never declare a clean handoff on a dirty working tree.**
+   - If the target is **blocked** before commit: do not fabricate a clean commit; report the uncommitted state and missing condition. Stop before anchoring or claiming archival success.
 3. Capture the current repository absolute path (`cwd`), current branch (`git rev-parse --abbrev-ref HEAD`), and `HEAD` commit hash (`git rev-parse HEAD`).
 
 ### Step 2: Persist Branch-Bound `continuation` SSOT (No Parallel Checkpoint DB)
-Reuse the project's existing Baton `continuation` ticket (strictly bound to the current branch) — never create a parallel Goal database or standalone checkpoint file:
+目标完成且无需续办时，在原任务记录保留结果和证据，不新建续办单，不追加虚假的 `in_progress` 或 `blocked`。已有本任务的 continuation 仍按步骤 2、3、5 更新锚点和摘要，下一步写“无”，跳过步骤 4。没有该单则直接结束，不生成接力提示。
+
+For unfinished work being archived, reuse the project's existing Baton `continuation` ticket (strictly bound to the current branch) — never create a parallel Goal database or standalone checkpoint file:
 1. Locate an existing open `continuation` ticket bound to the current branch (`branch: <current_branch>`) for this lane; if none exists, create one:
    ```bash
    baton new <lane> continuation "<主目标标题>" --as <lane>
@@ -34,7 +38,7 @@ Reuse the project's existing Baton `continuation` ticket (strictly bound to the 
 3. Update the `continuation` ticket body (keep concise):
    - **`## 断点摘要`** (≤ 3 non-empty lines): what was completed + fresh verification evidence + exact next step.
    - **`## 已锁定约束`** (≤ 3 non-empty lines): human-approved scope boundaries / anti-pitfall rules so the next window sees them on screen 1 via `locked_constraints`.
-4. Append one structured progress entry (`in_progress` if continuing in next window, or `blocked` if awaiting human/external unlock) via MCP `baton_progress` or CLI:
+4. Append one structured progress entry (`in_progress` if continuing after a pause or in another window, or `blocked` if awaiting human/external unlock) via MCP `baton_progress` or CLI:
    ```bash
    baton progress <continuation-id> --as <lane> --state in_progress|blocked \
      --summary "<本窗口结论与验证摘要>" \
@@ -45,7 +49,7 @@ Reuse the project's existing Baton `continuation` ticket (strictly bound to the 
 6. Put any out-of-scope discoveries into `lab backlog add` instead of expanding the current window.
 
 ### Step 3: Emit Minimal `/rw-start` Relay Prompt & Stop
-Output a single copyable code block for the next window, then explicitly stop:
+仅在跨窗续办时输出以下接力提示。没有后续工作时简述已核实的存档结果并结束，不要求另开窗口。
 
 ```text
 /rw-start 请在 <cwd>（分支 <branch>）续办 continuation <continuation-id>：
@@ -54,9 +58,6 @@ Output a single copyable code block for the next window, then explicitly stop:
 ```
 
 *(In Codex or hosts without slash commands, replace `/rw-start` with `$rw-start`.)*
-
-End your reply with the exact closing sentence:
-> 本窗口已存档，请关闭并新开窗口。
 
 Do **not** start the next goal in this same window.
 
