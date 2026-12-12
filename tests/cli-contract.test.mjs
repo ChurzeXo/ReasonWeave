@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { execSync } from 'node:child_process';
+import { execSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -188,5 +188,63 @@ describe('文档与规约联动对账门禁（Doc-Code Invariant & Anti-Drift）
     const promptDoc = fs.readFileSync(path.join(REPO_ROOT, 'docs', 'CONSUMER-PROMPTS.md'), 'utf8');
     const batonVer = CLI_TARGETS.find(t => t.name.startsWith('baton (units/handoffs)')).expectedVersion;
     assert.ok(promptDoc.includes(`v${batonVer}`), `docs/CONSUMER-PROMPTS.md 缺少当前 Baton 版本 v${batonVer}`);
+  });
+});
+
+// Exercise the public router with a disposable HOME and actual PATH precedence.
+describe('CLI reachability during consumer sync', () => {
+  it('blocks shadowed engines before writing and keeps documentation warnings separate', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lab-sync-'));
+    try {
+      const good = path.join(home, 'stable bin');
+      const stale = path.join(home, 'old bin');
+      const parent = path.join(home, 'projects');
+      const repo = path.join(parent, 'consumer');
+      for (const dir of [good, stale, path.join(repo, 'docs')]) fs.mkdirSync(dir, { recursive: true });
+      const carrier = path.join(repo, 'AGENTS.md');
+      fs.writeFileSync(carrier, '# Local instructions\n');
+      fs.writeFileSync(path.join(repo, 'docs', 'ARCHITECTURE.md'), '~/Documents/lab/handoffs\r\n');
+      const lab = path.join(REPO_ROOT, PKG.bin.lab);
+      const shim = (dir, name, target) => {
+        if (process.platform === 'win32') {
+          fs.writeFileSync(path.join(dir, name + '.cmd'), `@"${process.execPath}" "${target}" %*\r\n`);
+        } else {
+          fs.symlinkSync(target, path.join(dir, name));
+        }
+      };
+      for (const name of ['lab', 'baton', 'handoff']) shim(good, name, path.join(REPO_ROOT, PKG.bin[name]));
+      for (const name of ['baton', 'handoff']) shim(stale, name, lab);
+      const run = (dirs, ...args) => {
+        const env = { ...process.env, HOME: home, USERPROFILE: home, LAB_CONSUMER_ROOTS: '',
+          PATH: [...dirs, path.dirname(process.execPath)].join(path.delimiter) };
+        const r = spawnSync(process.execPath, [lab, ...args], { cwd: home, env, encoding: 'utf8' });
+        if (r.error) throw r.error;
+        return { status: r.status, out: r.stdout + r.stderr };
+      };
+      for (const args of [['doctor'], ['sync-consumers', parent]]) {
+        const blocked = run([stale, good], ...args);
+        assert.equal(blocked.status, 1, blocked.out);
+        assert.ok(blocked.out.includes(stale), blocked.out);
+        assert.match(blocked.out, /期望 .*handoff\.mjs/);
+        assert.match(blocked.out, /PATH 首位/);
+        assert.equal(fs.readFileSync(carrier, 'utf8'), '# Local instructions\n');
+      }
+      const synced = run([good, stale], 'sync-consumers', parent);
+      assert.equal(synced.status, 0, synced.out);
+      assert.match(synced.out, /桩指纹一致/);
+      assert.match(synced.out, /能力代差提示 .*ARCHITECTURE.md:1/);
+      assert.doesNotMatch(synced.out, /刷新全局 npm link/);
+      // Relative PATH entries can resolve differently after changing to a consumer.
+      const shadow = path.join(repo, 'shadow-bin');
+      fs.mkdirSync(shadow);
+      for (const name of ['baton', 'handoff']) shim(shadow, name, lab);
+      const failed = run(['shadow-bin', good], 'sync-consumers', parent);
+      assert.equal(failed.status, 1, failed.out);
+      assert.match(failed.out, /CLI 可达性/);
+      assert.match(failed.out, /裸 baton 与 handoff.*自愈/);
+      assert.match(failed.out, /0\/1 个消费方实测通过/);
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+    }
   });
 });

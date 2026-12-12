@@ -1,5 +1,20 @@
 # ReasonWeave Release Notes
 
+## [2.11.10] - 2026-12-12
+
+### ① 版本摘要与升级影响
+修复多套 ReasonWeave 安装混用时 CLI 体检和同步误报成功的问题。接入桩指纹与 MCP 接口未变，无需为本次升级重刷桩。
+
+### ② 按 Unit 分类变更
+- **lab** 通过实际 PATH 核对 lab、baton、handoff 的引擎。同步前发现冲突即停止，取消自动全局 npm link。逐仓检查保留完整错误和自愈指引，CLI 可达性失败使同步退出 1。文档硬编码仍单独提示。
+- **handoffs** 禁止附加 Git 工作树用 baton link 覆盖用户命令，保留检查和移除能力。
+
+### ③ E1 实测证据
+本机复现多套引擎并验证 doctor 退出 1。临时目录测试覆盖旧链接优先时阻止写入、正确路径优先时同步成功、切换消费仓后发生冲突时汇总失败。POSIX 与 Windows gitdir 模拟均保留原链接。
+
+### ④ 注意事项
+运行 `npm install -g reasonweave@2.11.10` 后核对 `lab --version`、`baton --version` 和 `lab doctor`。若仍命中旧版，备份并移开遮蔽 npm 命令的旧链接，或调整 PATH。源码用户请从长期使用的主目录手动执行 `npm link`。
+
 ## [2.11.9] - 2026-12-12
 
 ### ① 版本摘要与升级影响

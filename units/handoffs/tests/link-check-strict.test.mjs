@@ -88,3 +88,31 @@ describe('link --check 严格桩判定（v2.11.0 反假绿灯）', () => {
     }
   });
 });
+
+it('linked checkout cannot replace user shims, including Windows gitdir markers', () => {
+  const home = sandbox();
+  try {
+    const root = path.join(home, 'release');
+    for (const rel of ['package.json', 'bin/version.mjs', 'units/handoffs/handoff.mjs',
+      'units/handoffs/shim-resolver.mjs', 'units/handoffs/path-boundary.mjs']) {
+      fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+      fs.copyFileSync(path.join(REPO_ROOT, rel), path.join(root, rel));
+    }
+    const dir = process.platform === 'win32' ? path.join(home, 'AppData', 'Roaming', 'npm') : path.join(home, '.local', 'bin');
+    fs.mkdirSync(dir, { recursive: true });
+    const shim = path.join(dir, process.platform === 'win32' ? 'baton.cmd' : 'baton');
+    fs.writeFileSync(shim, 'stable');
+    for (const gitdir of ['/repo/.git/worktrees/release\n', 'C:\\repo\\.git\\worktrees\\release\r\n']) {
+      fs.writeFileSync(path.join(root, '.git'), 'gitdir: ' + gitdir);
+      const r = spawnSync(process.execPath, [path.join(root, 'units/handoffs/handoff.mjs'), 'link'], {
+        cwd: home, encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home, PATH: dir },
+      });
+      assert.equal(r.status, 1);
+      assert.match(r.stderr, /Git worktree/);
+      assert.equal(fs.readFileSync(shim, 'utf8'), 'stable');
+      assert.equal(fs.readdirSync(dir).length, 1);
+    }
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+  }
+});
