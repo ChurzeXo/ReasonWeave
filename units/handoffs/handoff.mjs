@@ -6197,6 +6197,15 @@ function cmdLink(args, opts = {}) {
   const checkOnly = args.includes('--check');
   const engineOnly = args.includes('--engine-only');
   const diagnostic = opts.diagnostic === true;
+  // A linked checkout can disappear on prune. Never attach user shims to it.
+  if (!remove && !checkOnly) {
+    const marker = path.resolve(path.dirname(engine), '../../.git');
+    if (fs.existsSync(marker) && fs.statSync(marker).isFile() &&
+        /^gitdir:\s*.*[\\/]worktrees[\\/][^\\/\r\n]+\s*$/i.test(fs.readFileSync(marker, 'utf8'))) {
+      console.error('❌ 临时 Git worktree 禁止写入全局 shim。请从正式安装或主工作区执行 baton link。验证请用 baton link --check。');
+      process.exit(1);
+    }
+  }
   const home = process.env.HOME || process.env.USERPROFILE || os.homedir();
   const canonicalDir = process.platform === 'win32'
     ? path.join(home, 'AppData', 'Roaming', 'npm')
