@@ -12,6 +12,7 @@ import { execSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { readToolkitVersion } from '../../bin/version.mjs';
 import { hasHelpFlag, parseCliArgs } from '../../bin/cli-args.mjs';
+import { buildCleanRunnerEnv } from './clean-runner-env.mjs';
 import { doctorReviewGate, installOpenGrep } from './opengrep-installer.mjs';
 
 const SCRIPT_ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -45,6 +46,7 @@ function sanitizeId(id) {
 }
 
 function readFM(content) {
+  content = content.replace(/\r\n?/g, '\n');
   const m = content.match(/^---\n([\s\S]*?)\n---/);
   if (!m) return null;
   const fm = {};
@@ -76,6 +78,7 @@ function findHandoffFile(repoRoot, ticketId) {
 }
 
 function extractCommandsFromTicket(content) {
+  content = content.replace(/\r\n?/g, '\n');
   const commands = [];
   // 查找 ## 验收判据 或 ## Acceptance Criteria
   const sectionMatch = content.match(/##\s+(?:验收判据|Acceptance Criteria)[\s\S]*?(?=\n##\s+|$)/i);
@@ -139,16 +142,7 @@ function resolveExecutionDir(repoRoot, ticketId, explicitDir) {
 
 function executeClean(cmd, cwd) {
   // 环境变量白名单清洗：剥离模型思维链等主观环境变量
-  const safeEnv = {
-    PATH: process.env.PATH || '',
-    HOME: process.env.HOME || '',
-    USER: process.env.USER || '',
-    SHELL: process.env.SHELL || '/bin/sh',
-    LANG: process.env.LANG || 'en_US.UTF-8',
-    TMPDIR: process.env.TMPDIR || '/tmp',
-    CI: 'true',
-    AUDIT_RUNNER: '1',
-  };
+  const safeEnv = buildCleanRunnerEnv();
 
   const startTime = Date.now();
   const res = spawnSync(cmd, {

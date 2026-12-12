@@ -1,5 +1,9 @@
 # Changelog — review-gate
 
+## [Unreleased]
+
+- **Windows clean runner 与 CRLF 工单解析**：Acceptance Criteria 的 CRLF fenced command 不再丢失；子进程白名单保留 cmd.exe 所需系统变量，不传 POSIX shell 路径，并使用平台临时目录。
+
 ## [2.6.3] - 2026-12-06
 
 - **CLI 参数 Fail-Closed 加固 (`clean-runner.mjs`)**：`run` / `doctor` / `install-opengrep` 统一支持 `--help` / `-h` 并校验选项取值与未知选项（保留 `install-opengrep --version <tag>` 语义）。

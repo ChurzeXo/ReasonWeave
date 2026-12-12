@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+### ① 版本摘要与升级影响
+全仓 Windows 适配审计修复路径列表解析、Review Gate CRLF 工单命令识别与 Windows 子进程环境，并修正 handoffs / MCP 证据路径边界的大小写判定。未修改接入桩正文或指纹；消费者无需运行 `baton install`。本次在 macOS 完成 Windows 行为模拟，未运行原生 Windows。
+
+### ② 按 Unit 分类变更（Added / Changed / Fixed）
+- **lab（Fixed）**：`LAB_CONSUMER_ROOTS` 使用平台路径列表分隔符，Windows 盘符不再被截断。
+- **handoffs（Fixed）**：工作区 jail 与证据路径 containment 遵循平台路径语义，新增 Windows 盘符/大小写/越界回归测试。
+- **mcp-server（Fixed）**：`evidence_query` 路径 containment 遵循 Windows 大小写与盘符语义，继续拒绝 traversal 和异盘路径。
+- **review-gate（Fixed）**：审计工单解析兼容 CRLF；Windows clean runner 保留 cmd.exe 所需系统环境并使用平台目录。
+- **global docs（Added）**：AGENTS.md / GEMINI.md 增加可执行的 Windows 开发适配规范，校正 INSTALL.md 的换行兼容说明。
+
+### ③ 客观验证证据（E1）
+- 全量 `npm test`：全部测试组通过；修复后目标回归 10/10 通过。
+- `code-review-graph impact --files ... --detail-level minimal`：分析 16 个变更文件，30 个两跳影响节点、2 个额外受影响文件；未索引项仅为 Markdown 文档。
+- ProveIt 独立复核：Ready，无 Critical / Important / Minor 问题；SAST、Scope、Orphan 提交门禁全过。
+
+### ④ 兼容与注意事项
+- 未修改 `STUB_BODY` / `stub:sha256:a34afaba`，不需要刷新消费方接入桩。
+- Windows 结论来自 `path.win32` 与 Windows 环境变量模拟测试，不代表原生 Windows 实测；完整门禁须在 CI 发布流程继续核验。
+
 ## [2.11.7] - 2026-12-11
 
 ### ① 版本摘要与升级影响
