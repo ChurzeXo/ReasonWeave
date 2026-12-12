@@ -1,5 +1,9 @@
 # units/skills 变更日志 (CHANGELOG)
 
+## [Unreleased] - 2026-12-12
+
+- 按真实路径识别 npm 软链接启动的 skills 与 lab-skills。
+
 ## [Unreleased] - 2026-12-11
 
 ### Changed
