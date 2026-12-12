@@ -296,3 +296,9 @@ it('creating and pruning a sandbox release checkout leaves stable CLI entries in
     fs.rmSync(home, { recursive: true, force: true, maxRetries: 5 });
   }
 });
+
+it('worktree refuses ambiguous task paths before touching Git', () => {
+  const r = spawnSync(process.execPath,[path.join(REPO_ROOT,PKG.bin['baton-worktree']),'prune','..'],{cwd:os.tmpdir(),encoding:'utf8'});
+  assert.equal(r.status,1);
+  assert.match(r.stderr,/ticket-id/);
+});

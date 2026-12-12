@@ -419,3 +419,25 @@ describe('units/worktree: 隔离、回收诚实状态与全景巡检测试', () 
     }
   });
 });
+
+it('A02/A09/E03/E08 refuses takeover, ignored data loss and unknown directories', () => {
+  const root = initRepo('rw 安全 ');
+  try {
+    const wt = (...args) => runWt(root, args);
+    const tree = path.join(root, '.worktrees', 'demo');
+    assert.equal(wt('allocate', 'demo', '--owner', 'alice', '--scope', 'src/**').status, 0);
+    const takeover = wt('allocate', 'demo', '--owner', 'bob');
+    const file = path.join(tree, 'secret');
+    fs.writeFileSync(path.join(root,'.git','info','exclude'), 'secret\n', {flag:'a'});
+    fs.writeFileSync(file, 'keep');
+    const ignored = wt('prune','demo','--force');
+    const other = path.join(root,'.worktrees','unknown');
+    fs.mkdirSync(other);
+    fs.writeFileSync(path.join(other,'data'), 'keep');
+    const unknown = wt('prune','unknown','--force');
+    assert.deepEqual([takeover.status, ignored.status, unknown.status, fs.existsSync(file), fs.existsSync(other)], [1,1,1,true,true]);
+    assert.match(takeover.stderr,/OWNER/);
+    assert.match(ignored.stderr,/DATA/);
+    assert.match(unknown.stderr,/IDENTITY/);
+  } finally { fs.rmSync(root,{recursive:true,force:true}); }
+});
