@@ -93,4 +93,4 @@ WorkBuddy 在新设备安装 ReasonWeave 或升级既有设备时，可复制仓
 
 ### 安全兼容说明
 
-allocate 使用原样的合法任务 ID，始终登记 Scope。重入不覆盖已有登记，指定不同 owner 或范围时先协调。外部树用 scope set ID --path PATH 显式绑定。prune 要求登记、分支和路径一致，即使 --force 也保留锁定、脏、含忽略文件及未知目录。旧树先人工核验再补登记。--force 仍可丢弃已登记分支的提交，仅限明确授权的手工操作。自动化不得调用强删或 clean-all。
+allocate 使用原样的合法任务 ID，始终登记 Scope。重入不覆盖已有登记，指定不同 owner 或范围时先协调。外部树用 scope set ID --path PATH 显式绑定。prune 要求登记、分支和路径一致，即使 --force 也保留锁定、含忽略文件及未知目录。旧树先人工核验再补登记。--force 仍可丢弃已登记分支的普通脏改动和提交，仅限明确授权的手工操作。自动化不得调用强删或 clean-all。

@@ -576,11 +576,12 @@ function prune(ticketId, options = {}) {
     }
     const dirty = runGit(['status', '--porcelain=v1', '--ignored', '--untracked-files=all',
       '--ignore-submodules=none'], {cwd: targetPath});
-    if (dirty) {
+    const ignored = runGit(['ls-files','--others','--ignored','--exclude-standard','-z'], {cwd:targetPath});
+    if (ignored || (dirty && !options.force)) {
       console.error('DATA_PRESENT: keep worktree');
       process.exit(1);
     }
-    runGit(['worktree', 'remove', targetPath], {cwd: repoRoot});
+    runGit(['worktree', 'remove', ...(dirty && options.force ? ['--force'] : []), targetPath], {cwd: repoRoot});
   }
 
   if (!entry && runGitOk(['rev-parse','--verify', 'refs/heads/' + branchName], {cwd:repoRoot}) &&
