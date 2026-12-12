@@ -1,8 +1,22 @@
 # ReasonWeave Release Notes
 
-## [Unreleased] - 2026-12-12
+## [2.12.0] - 2026-12-12
 
-- doctor 校验全部 bin 与物理包根，支持 JSON。同步按消费仓预检，指纹一致跳过安装。补齐审核运行器打包依赖，隔离测试环境。源码模式需显式声明 REASONWEAVE_DEV_ROOT。
+### ① 版本摘要与升级影响
+统一当前 Node 环境内的 CLI 引擎归属。默认使用 npm 正式安装。接入桩正文与 MCP 接口未变，无需全量刷新项目桩。MCP 配置检查新增引擎一致性提示。
+
+### ② 按 Unit 分类变更
+- **lab** 逐项核对全部 bin、真实包根与版本。同步按消费仓目录预检，指纹一致时跳过安装。测试使用独立 HOME、prefix 和 PATH。
+- **handoffs** 支持预览用户链接变更，拒绝覆盖未知入口，移除操作限定于可验真的个人 shim。
+- **skills** 修复从 npm 软链接启动时无输出的问题。
+- **review-gate** 补齐审核运行器依赖，隔离并发扫描报告。
+- **playbook** 新增运行时选择、验证和恢复手册 §28。
+
+### ③ E1 实测证据
+架构分支在 Apple M1 上通过 484 项测试。隔离安装验证 16 个命令的 64 个帮助与版本参数组合。同版本工作树遮蔽 rw-mcp 时 doctor 退出 1。
+
+### ④ 注意事项
+升级后执行 `lab doctor --json` 与 `lab doctor --mcp --json`。历史部分挂载可能触发缺失或冲突提示。开发检出使用 `node scripts/test-isolated.mjs doctor --json`，显式源码环境需设置 REASONWEAVE_DEV_ROOT。仅在单独授权后调整长期入口。
 
 ## [2.11.10] - 2026-12-12
 
