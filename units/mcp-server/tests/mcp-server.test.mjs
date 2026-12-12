@@ -1536,6 +1536,13 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
       assert.equal(ready.ready_count, 2);
       assert.equal(ready.blocked_count, 1);
 
+      const delivery = await server.handleMessage({
+        jsonrpc:'2.0',id:499,method:'tools/call',
+        params:{name:'reasonweave_delivery_status',arguments:{cwd:sandbox.dir,session_id:'delivery-test'}},
+      });
+      assert.equal(delivery.result.isError,true);
+      assert.deepEqual(JSON.parse(delivery.result.content[0].text).blockers,['POLICY']);
+
       const briefResp = await server.handleMessage({
         jsonrpc: '2.0', id: 402, method: 'tools/call',
         params: { name: 'reasonweave_session_brief', arguments: { cwd: sandbox.dir, lane: 'impl' } },

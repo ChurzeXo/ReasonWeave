@@ -201,3 +201,4 @@ WINDSURF_CONVERSATION_ID
 
 - **身份参数正确 ≠ 宿主支持自动续办**：本契约只解决「会话身份可靠传递」；它**不**声称解决 Codex Desktop 的自动唤醒 / 自动续办问题——那是宿主后台任务能力（Tier-1 反应式唤醒 vs Tier-2 普通 shell），与 `session_id` 无关。
 - 跨宿主会话隔离由 CLI 的 `origin_session` / `receiver_session` 门禁保障（T6），MCP 适配层只负责把正确的会话 ID 归一化透传，不自行判定越权。
+reasonweave_delivery_status(cwd, session_id) delegates to packaged baton-worktree delivery --json. Read-only GitHub access, blocked evidence returns isError.
