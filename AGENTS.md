@@ -24,9 +24,11 @@
 2. **分支决策与命名**：按 `<type>/<unit>/<desc>` 命名（如 `feat/handoffs/...`, `arch/skills/...`，工单隔离 `ticket/<id>`），禁游离分支；跨 ≥2 个 Unit 或改宪法/公共契约强制开 `arch/*` 分支并按 Unit 拆原子 commit + 审计/架构 PR；并发或耗时验证强制用 `baton-worktree allocate` 隔离。
 3. **原子提交与 PR 门禁**：遵循 Conventional Commits `<type>(<unit>): <desc>`，严禁多 Unit 杂糅提交；PR 须附归属 Unit/ADR、影响面评估、`npm test` / `lab doctor` 实证及接线证明。
 
-## Windows 跨平台适配红线（细则见 `INSTALL.md §2.4`）
-- **Shim 与免权限**：兼容 `npm install -g` / `npm link` 相对变量 shim（`%dp0%`/`%~dp0`/`$basedir`/`$PSScriptRoot`）与 `baton link`；须用 `fs.realpathSync` 穿透 junction；`doctor`/`link --check` 复用 `inspectShimStatus`/`resolvesToEngine` 验真，禁仅凭 `existsSync` 报假绿灯；禁依赖管理员权限或 POSIX `chmod`。
-- **路径 / 换行 / NTFS 锁**：路径与 `PATH` 规范化后大小写不敏感比对；解析器兼容 `CRLF/LF`；核心文件 I/O 走指数退避防 `EBUSY/EPERM`；禁硬编码 `/bin/sh`/`which`/`ln -sf`；相关改动须补跨平台模拟单测。
+## Windows 平台适配与跨平台开发规范（细则见 `INSTALL.md §2.4`）
+- **路径与环境**：用 `node:path`、`os.homedir()`、`os.tmpdir()` 和 `path.delimiter`；不可把 `:` 当作 Windows 路径列表分隔符，不可假设 `HOME`、`/tmp`、大小写敏感路径或 POSIX 分隔符。路径及 `PATH` 项比较前先规范化；Windows 路径比较按大小写不敏感处理。
+- **CLI 与链接**：兼容 npm `.cmd`/`.ps1` shim 中的 `%dp0%`、`%~dp0`、`$basedir`、`$PSScriptRoot`，以及 `PATHEXT` 和 npm link junction。校验最终目标时穿透 junction（`fs.realpathSync`），复用 `inspectShimStatus`/`resolvesToEngine`；不得只凭 `existsSync` 判定成功，也不得依赖管理员权限或 POSIX `chmod`。
+- **进程与文件 I/O**：优先使用 `process.execPath` 和 `spawn`/`execFile` 参数数组；需要 shell 脚本时明确要求并检测受支持的 shell（例如 Git Bash），不能默认 `/bin/sh`、`which`、`ln -sf` 或 `chmod` 可用。临时文件写入 `os.tmpdir()` 并在 `finally` 清理；对 Windows 上可能锁定的核心文件 I/O，按既有实现对 `EBUSY`/`EPERM` 做有界指数退避。
+- **文本与验证**：解析器显式兼容 `CRLF`、`LF`（必要时统一换行后解析），不要假定 Git checkout 的 `core.autocrlf`。触及路径、shim/junction、文本解析或文件锁时，增加覆盖 Windows 盘符与路径列表分隔符、大小写、换行及失败传播的隔离模拟测试；报告实际验证的平台，模拟测试不得描述成原生 Windows 实测。
 
 ## Release 发布纪律（ADR-0025 Accepted）
 - **完整流程与失败续办**：严格按 [SOP-05](docs/sop/05-release-pr-merge-github-release-sop.md) 与 [Playbook §25](units/playbook/docs/25-agent-autonomous-git-operations.md) 执行；推 `v*` tag 是唯一发版入口（ADR-0029），跨项目复用模板见 [docs/RELEASE-PIPELINE-PROMPT.md](docs/RELEASE-PIPELINE-PROMPT.md)；已有成品参考包时按 [落地配置提示词](docs/release-pipeline/LANDING-PROMPT.md) 配置，不要从零重写工作流与脚本。

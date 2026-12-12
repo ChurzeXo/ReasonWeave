@@ -118,7 +118,7 @@ Baton 引擎与 Lab 工具链对 Windows (10/11) 提供了原生跨平台兼容�
    - 在 Windows 上以普通用户权限运行 `npm install -g reasonweave` 或 `npm link`，npm 会自动在全局 bin 目录（默认 `%APPDATA%\npm\`，亦兼容 nvm-windows / fnm / volta / 自定义 `npm prefix`）生成 `baton.cmd`、`baton.ps1`、`lab.cmd` 等包装脚本；`baton check` 与 `baton doctor` 原生兼容 `%dp0%` / `%~dp0` / `$basedir` 相对路径 shim 与 `npm link` 目录 junction 穿透校验。
    - 若不使用 npm 全局安装，运行 `node units/handoffs/handoff.mjs link` 亦会自动为当前用户生成 `.cmd` 与 `.ps1` 启动脚本，**无需开启 Windows 开发者模式 (Developer Mode) 或管理员权限**。
 3. **换行符 (CRLF vs LF) 无感兼容**：
-   - 引擎内置了完整的双换行（CRLF `\r\n` 与 LF `\n`）正则自动解构。无论 Windows 下 Git 的 `core.autocrlf` 设置为 `true`、`false` 还是 `input`，工单的 frontmatter 识别、状态判定与正文提取均 100% 稳健运行。
+   - 工单与审计解析器在解析前兼容 CRLF (`\r\n`) 和 LF (`\n`)；Windows 敏感的解析改动须以两种换行格式分别覆盖测试。Git `core.autocrlf` 的具体设置不改变这项要求，也不应把某一条解析路径的测试结果当成所有解析器的保证。
 4. **桌面系统通知**：
    - 在 Windows 上，工单交付（Yellow Interrupt）与系统阻断（Red Interrupt）会自动调用 Windows 原生托盘气泡通知 (NotifyIcon / Toast)，无需安装第三方通知插件。
 
