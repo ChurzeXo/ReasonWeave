@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { execSync, execFileSync } from 'node:child_process';
 import { readToolkitVersion } from './version.mjs';
 import { hasHelpFlag, parseCliArgs } from './cli-args.mjs';
+import { whichBin, resolvesToEngine } from '../units/handoffs/shim-resolver.mjs';
 import { auditMcpConfigs } from './mcp-doctor.mjs';
 import { inspectRepo as inspectPreflightRepo } from '../units/preflight/preflight-cli.mjs';
 
@@ -27,7 +28,7 @@ ReasonWeave CLI · v${LAB_VERSION} (AEF v1.0 · alias: lab, rw)
   lab init [name]             一键初始化完整 AEF 工程规范（交接/门禁/孤儿治理/ADR/待办/全客户端桩）
   lab list [选项]             分级列出可用 Unit（--adopted / --pointers / --json）
   lab path [unit]             获取某个 Unit (或 lab 根目录) 的安装绝对路径
-  lab doctor [--mcp] [--json] 自检本地环境（--mcp 体检本机 MCP 宿主配置重复挂载/失效路径）
+  lab doctor [--mcp] [--json] 检查 PATH 与引擎一致性（--mcp 体检本机 MCP 宿主配置重复挂载/失效路径）
   lab sync-consumers [dir]    全自动批量同步并刷新所有下游消费方 (接入桩/配置/合规体检)
   lab release verify [ver]    核验发布四对象 (PR 合流/tag/npm/Release)，缺任一项非零退出
   lab baton [cmd]             调用工作流跨仓/仓内交接中枢 (别名: lab handoff)
@@ -415,9 +416,36 @@ function doctor(doctorArgs = []) {
     console.log(`  ⚠️  \x1b[33m${'Python 3 (L2 fallback)'.padEnd(28)}\x1b[0m: 未检测到 python3/python (可选)`);
   }
 
-  // 5. 核心 Unit CLI 完备性检查
-  console.log('\n  [Toolkit 内部 CLI 完备性]');
+  // Inspect the original PATH, never the augmented dependency search path.
+  console.log('\n  [CLI 可达性 · PATH]');
   let failures = 0;
+  const batonEngine = path.join(UNITS_DIR, 'handoffs', 'handoff.mjs');
+  let batonReachable = false;
+  for (const name of ['lab', 'baton', 'handoff']) {
+    const engine = name === 'lab' ? fileURLToPath(import.meta.url) : batonEngine;
+    const hit = whichBin(name);
+    if (!hit) {
+      console.log(`  ⚠️ PATH 未找到 ${name}`);
+      continue;
+    }
+    if (!resolvesToEngine(hit, engine)) {
+      failures++;
+      console.log(`  ❌ [CLI] ${name} 命中 ${hit} → ${fs.realpathSync(hit)}，期望 ${engine}`);
+    } else {
+      if (name !== 'lab') batonReachable = true;
+      console.log(`  ✅ ${name}: ${hit} → ${engine}`);
+    }
+  }
+  if (!batonReachable) {
+    failures++;
+    console.log(`  ❌ [CLI] PATH 中没有可用的 baton 或 handoff 指向 ${batonEngine}`);
+  }
+  if (failures) {
+    console.log('  请将同一安装的 bin 目录置于 PATH 首位，移开遮蔽它的旧链接，再运行 lab doctor。');
+    console.log('  正式安装可运行 npm install -g reasonweave@' + LAB_VERSION + '。源码开发请仅在长期使用的主目录执行 npm link。');
+  }
+
+  console.log('\n  [Toolkit 内部 CLI 完备性]');
   const internalCli = [
     { name: 'baton (handoffs)', path: path.join(UNITS_DIR, 'handoffs', 'handoff.mjs'), verArg: '--version' },
     { name: 'lab-orphan (orphan)', path: path.join(UNITS_DIR, 'orphan', 'bin', 'lab-orphan.mjs'), verArg: '--version' },
@@ -480,7 +508,7 @@ function doctor(doctorArgs = []) {
   }
 
   if (failures > 0) {
-    console.log(`\n  ❌ doctor 自检发现 ${failures} 项失败 (CLI 完备性 / 版本一致性)，退出码 1。\n`);
+    console.log(`\n  ❌ doctor 自检发现 ${failures} 项失败 (CLI 可达性 / CLI 完备性 / 版本一致性)，退出码 1。\n`);
     process.exit(1);
   }
   console.log(`\n  ✅ 版本一致性通过 (v${LAB_VERSION}, ${unitVersionFiles.length} 个 Unit)\n`);

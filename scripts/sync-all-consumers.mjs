@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { execFileSync, execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { readToolkitVersion } from '../bin/version.mjs';
 import { hasHelpFlag, parseCliArgs } from '../bin/cli-args.mjs';
 import { detectOutdatedCapabilityNotes } from './sync-capability-check.mjs';
@@ -28,7 +28,7 @@ if (hasHelpFlag(rawArgs)) {
   console.log(`用法: lab sync-consumers [dir...]
 
 扫描指定目录或默认工程目录（~/Documents/Developer, ~/Documents, ~/Developer）下的消费方仓库，
-执行全局 npm link、baton install --project 刷新接入桩、baton link --check 与合规体检。
+先核验 PATH 中的 CLI，冲突时中止且不改全局链接。再执行 baton install --project 刷新接入桩、baton link --check 与合规体检。
 
 环境变量:
   LAB_CONSUMER_ROOTS   按平台路径分隔符分隔的额外消费方父目录列表（Windows 用分号）
@@ -57,26 +57,21 @@ console.log('🚀 [Lab Consumer Sync] 开始全自动扫描与同步下游消费
 
 // 0. 上游工具包自检（fail-closed）：版本不一致 / CLI 不完备时禁止把带病工具包刷到下游
 try {
-  execFileSync('node', [path.join(PKG_ROOT, 'bin', 'lab.mjs'), 'doctor'], {
+  execFileSync(process.execPath, [path.join(PKG_ROOT, 'bin', 'lab.mjs'), 'doctor'], {
     cwd: PKG_ROOT,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   console.log(`✅ 上游工具包自检通过 (${CURRENT_VERSION})：lab doctor RC=0\n`);
 } catch (err) {
-  const lines = (err.stdout || err.stderr || err.message).split('\n').filter(Boolean);
-  console.error(`❌ 上游工具包自检失败 (${CURRENT_VERSION})，已中止同步，避免污染下游消费方：`);
-  console.error(`   ${lines[lines.length - 1] || 'lab doctor 退出码非 0'}\n`);
+  console.error(`❌ 上游工具包自检失败 (${CURRENT_VERSION})，已中止同步，未写入消费仓：`);
+  console.error(diagnostics(err));
   process.exit(1);
 }
 
-// 1. 全局 CLI 挂载自检
-try {
-  console.log('📦 正在刷新全局 npm link...');
-  execSync('npm link', { cwd: PKG_ROOT, stdio: 'pipe' });
-  console.log('✅ 全局 npm link 刷新成功！\n');
-} catch (e) {
-  console.warn('⚠️  全局 npm link 告警:', e.message);
+// 保留两个输出流，避免丢失 stderr 中的故障路径与修复命令。
+function diagnostics(err) {
+  return [err.stdout, err.stderr].filter(Boolean).join('\n').trim() || err.message;
 }
 
 // 2. 发现下游消费方
@@ -160,7 +155,7 @@ telemetry:
   // B. 刷新接入桩（不凭「命令未抛异常」宣称成功，成功与否由 C 段实测校验裁定）
   let installOk = false;
   try {
-    execFileSync('node', [BATON_CLI, 'install', '--project'], {
+    execFileSync(process.execPath, [BATON_CLI, 'install', '--project'], {
       cwd: c.dir,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -174,7 +169,7 @@ telemetry:
   //    证明桩一致，故继续核对输出确实含「桩指纹一致」，双保险防假绿。
   let linkOk = false;
   try {
-    const linkOut = execFileSync('node', [BATON_CLI, 'link', '--check'], {
+    const linkOut = execFileSync(process.execPath, [BATON_CLI, 'link', '--check'], {
       cwd: c.dir,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -186,14 +181,14 @@ telemetry:
       log.push('❌ link --check 未检出有效接入桩（仅「跳过判定」，不算同步成功）');
     }
   } catch (err) {
-    const lines = (err.stdout || err.stderr || err.message).split('\n').filter(Boolean);
-    log.push(`❌ link --check 未通过: ${lines[lines.length - 1] || '桩内容漂移'}`);
+    log.push(`❌ link --check 未通过:\n${diagnostics(err)}`);
   }
 
-  // D. 业务合规自检（软提示，不参与同步成功判定）
+  // D. CLI 可达性失败阻断同步，业务合规问题保留提示。
+  let cliOk = true;
   let checkOk = false;
   try {
-    execFileSync('node', [BATON_CLI, 'check'], {
+    execFileSync(process.execPath, [BATON_CLI, 'check'], {
       cwd: c.dir,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -201,8 +196,9 @@ telemetry:
     checkOk = true;
     log.push('✅ baton check 合规通过');
   } catch (err) {
-    const lines = (err.stdout || err.stderr || err.message).split('\n');
-    log.push(`ℹ️ baton check 提示: ${lines[0] || '存在待处理项'}`);
+    const detail = diagnostics(err);
+    cliOk = err.status === 1 && !detail.includes('check 未通过（CLI 可达性');
+    log.push(`${cliOk ? 'ℹ️ baton check 提示' : '❌ baton check 失败'}:\n${detail}`);
   }
 
   // E. 能力代差与过时限制描述检测
@@ -211,7 +207,7 @@ telemetry:
     log.push(`⚠️  能力代差提示 (${f.file}:${f.line}): ${f.message}`);
   }
 
-  const syncOk = installOk && linkOk;
+  const syncOk = installOk && linkOk && cliOk;
   if (!syncOk) log.push(`❌ 该仓同步未通过 (${CURRENT_VERSION})，请按上方失败项人工复核`);
 
   results.push({ name: c.name, dir: c.dir, log, checkOk, syncOk });
@@ -232,7 +228,7 @@ if (failed.length > 0) {
   for (const r of failed) console.log(`   ❌ ${r.name} (${r.dir})`);
   process.exitCode = 1;
 } else {
-  console.log(`🎉 全部 ${results.length} 个下游消费方实测同步完毕 (${CURRENT_VERSION})：install + link --check 均通过！`);
+  console.log(`🎉 全部 ${results.length} 个下游消费方实测同步完毕 (${CURRENT_VERSION})：CLI 可达性、install 与 link --check 均通过！`);
 }
 console.log('📌 钉值提示：lab 采用单一动态指针模式，消费方无需固定 /lab 提交钉值。');
 console.log('📌 二进制提示：本次改动未触及任何 Rust 二进制输入，Swoop REQUIRED_SWEEP_COMMIT 保持稳定。\n');

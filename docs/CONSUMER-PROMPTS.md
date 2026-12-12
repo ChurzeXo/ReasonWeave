@@ -236,6 +236,7 @@ baton install && baton link --check && lab doctor && baton check
 
 ### 验收判据（全部实测满足才算完成）
 - [ ] `baton link --check` RC=0，输出「桩指纹一致」及 `stub:sha256` 一致（`baton doctor` 仅体检，无桩也 RC=0，不作验收依据）
+- [ ] `lab doctor` 检查 PATH。若发现多套命令混用，先统一安装路径并复测，不要从临时工作树重建全局链接。
 - [ ] `lab doctor` RC=0（全部内部 CLI 均统一显示 `v2.11.9`）；`baton check` RC=0
 - [ ] `lab path orphan`、`lab path spec-guard`、`lab path mcp-server` 可解析且对应 README.md 存在
 - [ ] 各载体接入桩唯一且携带最新 `stub:sha256`

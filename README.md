@@ -149,7 +149,7 @@ lab --version               # 查看能力库版本 (ADR-0013)
 lab list                    # 列出所有可用的工程单元 (Units)
 lab path [unit]             # 动态获取 Unit 绝对路径 (如: lab path handoffs)
 lab doctor                  # 本地前置环境健康自检（支持物理文件与 PATH 状态区分）
-lab sync-consumers [dir]    # 一键全自动批量同步与体检所有下游消费仓（自动 npm link、刷新接入桩、架构配置就绪与合规自检）
+lab sync-consumers [dir]    # 一键全自动批量同步与体检所有下游消费仓（核验 PATH、刷新接入桩、架构配置就绪与合规自检）
 lab zspec init "<项目名>"    # 为新项目一键初始化 ZSpec (AEF v1.0) 工业架构
 lab zspec add-unit <端名>   # 为多端项目添加工程单元 (如: ios, android, web)
 lab zspec guide             # 查看面向 AI Agent 的 ZSpec 实施指南

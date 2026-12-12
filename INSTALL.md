@@ -207,7 +207,11 @@ rw-mcp inspect    # 检视 26 项 MCP 工具、Tasks、Skills over MCP 与 Elici
 
 ### 4.0 一键全自动批量同步（强烈推荐）
 
-在 `lab` 根目录下运行一条命令，全自动完成本地 `npm link` 刷新、扫描同级目录或指定路径下的全部消费仓、刷新接入桩 (`baton install`) 与一致性检查 (`baton doctor`)、就绪 `spec-matrix.overlay.yml` 并执行全仓合规自检 (`baton check`)：
+先运行 `lab doctor`。如果 PATH 中的 `lab`、`baton` 或 `handoff` 指向其他安装，或两个 Baton 命令均不可用，体检与同步将退出 1。按输出核对命中路径和期望引擎，备份并移开旧链接，把同一安装的 bin 目录置于 PATH 首位。Windows 可用 `Get-Command lab,baton,handoff -All`，macOS/Linux 可用 `type -a lab baton handoff`。
+
+同步不会调用全局 `npm link`。仅在长期使用的源码主目录手动挂载。附加 Git 工作树禁止用 `baton link` 写入用户命令，可用 `baton link --check` 验证。同步中 CLI 可达性失败会使汇总退出 1，业务合规提示和文档硬编码提示单独展示。
+
+下列命令扫描默认目录或指定路径下的消费仓、刷新接入桩 (`baton install`) 与一致性检查 (`baton doctor`)、就绪 `spec-matrix.overlay.yml` 并执行全仓合规自检 (`baton check`)：
 
 ```bash
 lab sync-consumers      # 或 npm run sync:consumers
@@ -266,7 +270,7 @@ lab --version                   # 打印当前 Toolkit 引擎版本
 lab list                        # 列出全部 11 个工程单元
 lab path [unit]                 # 动态解析 Unit / lab 根绝对路径
 lab doctor                      # 防御性环境体检（包含 Node/Git/OpenGrep 候选目录嗅探与各 Unit CLI 完备性）
-lab sync-consumers [dir]        # 一键批量同步与体检所有下游消费仓（自动 link、刷桩与体检）
+lab sync-consumers [dir]        # 一键批量同步与体检所有下游消费仓（核验 PATH、刷桩与体检）
 lab mcp <start|inspect>         # 启动或检视 MCP 2.0 协议服务器（等价 rw-mcp）
 lab board --lane impl           # 跨窗口冷启动只读投影（BLOCKED 时非零退出）
 lab orphan <cmd>                # 死代码与孤儿资产清道夫（等价 lab-orphan）
