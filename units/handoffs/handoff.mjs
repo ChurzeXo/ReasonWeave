@@ -21,6 +21,7 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { isPathInside } from './path-boundary.mjs';
 import { execFileSync, execSync, spawn, spawnSync } from 'node:child_process';
 import { readToolkitVersion } from '../../bin/version.mjs';
 import { isDirInPath, isUnderDir, whichBin, resolvesToEngine, inspectShimStatus } from './shim-resolver.mjs';
@@ -257,8 +258,8 @@ function assertWorkspaceJail(op) {
   const absRoot = path.resolve(ROOT);
   const absCwd = path.resolve(process.cwd());
 
-  const isCwdAllowed = absCwd === absAllowed || absCwd.startsWith(absAllowed + path.sep);
-  const isRootAllowed = absRoot === absAllowed || absRoot.startsWith(absAllowed + path.sep);
+  const isCwdAllowed = isPathInside(absAllowed, absCwd);
+  const isRootAllowed = isPathInside(absAllowed, absRoot);
 
   if (!isCwdAllowed || !isRootAllowed) {
     console.error(`❌ [跨仓阻断] 工作区沙箱越界违规 (BATON_WORKSPACE_JAIL · v2.26.0):
@@ -743,7 +744,7 @@ function evidenceProblems(ev, date, ctx, problems, warnings) {
       const rootAbs = path.resolve(root);
       const resolved = path.resolve(rootAbs, rel);
       // AR-F5：path.join 不 confine，足够深的 ../ 可逃逸到仓外存在的文件而蒙混过关
-      if (resolved !== rootAbs && !resolved.startsWith(rootAbs + path.sep)) {
+      if (!isPathInside(rootAbs, resolved)) {
         problems.push(`evidence 路径越出仓根: ${rel}（root=${root}）${fileSuffix}`);
         continue;
       }
