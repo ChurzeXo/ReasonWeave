@@ -2,6 +2,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { isPathInside } from '../core/path-boundary.mjs';
 import { resolveBridgeCwd, TOOL_ANNOTATIONS } from '../core/bridge-utils.mjs';
 
 const CWD_PROP = {
@@ -101,7 +102,7 @@ export function registerEvidenceBridge(server, bridgeOptions = {}) {
       const cwd = path.resolve(resolveBridgeCwd(args, bridgeOptions));
       const resolved = path.resolve(cwd, args.path);
 
-      if (resolved !== cwd && !resolved.startsWith(cwd + path.sep)) {
+      if (!isPathInside(cwd, resolved)) {
         return {
           content: [{ type: 'text', text: `拒绝越界路径访问: ${args.path}` }],
           isError: true,
