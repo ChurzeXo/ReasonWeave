@@ -5,6 +5,7 @@
  * AEF / Lab Agent Engineering Toolkit
  */
 
+import { inspectDelivery } from './delivery.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -1251,6 +1252,7 @@ Baton Worktree CLI — Agent 物理隔离调度引擎 (units/worktree v${WORKTRE
   baton-worktree clean-all [--force]
       清理当前仓库所有的 Agent 隔离区。
 
+  baton-worktree delivery --json    只读核对策略、工作树、运行时、PR 与 CI
   baton-worktree help
       显示帮助信息。
 `);
@@ -1327,6 +1329,15 @@ const command = args[0];
 const parsedOpts = command === 'scope' ? null : parseCliArgsStrict(args.slice(1));
 
 switch (command) {
+  case 'delivery': {
+    const {repoRoot,commonDir} = getGitContext();
+    const root = fs.realpathSync(runGit(['rev-parse','--show-toplevel']));
+    const result = inspectDelivery({root,scope:readScopeForWorktree(commonDir,root),
+      entries:parsePorcelainWorktrees(repoRoot),matches:matchesAnyPattern,version:WORKTREE_VERSION});
+    console.log(JSON.stringify(result));
+    process.exitCode = result.ok ? 0 : 1;
+    break;
+  }
   case 'allocate':
   case 'alloc':
     allocate(parsedOpts.positionals[0], parsedOpts);
