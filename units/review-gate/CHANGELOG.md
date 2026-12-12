@@ -1,5 +1,9 @@
 # Changelog — review-gate
 
+## [Unreleased] - 2026-12-12
+
+- 提交门禁模板为每次运行创建独立临时目录，隔离暂存快照与扫描报告，避免 BSD mktemp 文件名冲突。
+
 ## [2.11.8] - 2026-12-12
 
 - **Windows clean runner 与 CRLF 工单解析**：Acceptance Criteria 的 CRLF fenced command 不再丢失；子进程白名单保留 cmd.exe 所需系统变量，不传 POSIX shell 路径，并使用平台临时目录。
