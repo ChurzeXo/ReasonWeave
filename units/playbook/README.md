@@ -127,3 +127,4 @@ playbook/
 ├── references/               AEF 原文 + 外部链接索引
 └── examples/owisel.md        真实案例拆解
 ```
+[§29 工作区与交付核验](docs/29-delivery.md)
