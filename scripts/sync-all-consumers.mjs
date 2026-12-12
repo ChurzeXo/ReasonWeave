@@ -17,6 +17,7 @@ import { execFileSync, execSync } from 'node:child_process';
 import { readToolkitVersion } from '../bin/version.mjs';
 import { hasHelpFlag, parseCliArgs } from '../bin/cli-args.mjs';
 import { detectOutdatedCapabilityNotes } from './sync-capability-check.mjs';
+import { parseConsumerRoots } from './consumer-roots.mjs';
 
 const PKG_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BATON_CLI = path.join(PKG_ROOT, 'units', 'handoffs', 'handoff.mjs');
@@ -30,7 +31,7 @@ if (hasHelpFlag(rawArgs)) {
 执行全局 npm link、baton install --project 刷新接入桩、baton link --check 与合规体检。
 
 环境变量:
-  LAB_CONSUMER_ROOTS   冒号分隔的额外消费方父目录列表
+  LAB_CONSUMER_ROOTS   按平台路径分隔符分隔的额外消费方父目录列表（Windows 用分号）
 `);
   process.exit(0);
 }
@@ -42,9 +43,7 @@ if (!parsedArgs.ok) {
 }
 
 const cliDirs = parsedArgs.positionals;
-const envRoots = process.env.LAB_CONSUMER_ROOTS
-  ? process.env.LAB_CONSUMER_ROOTS.split(':').map((s) => s.trim()).filter(Boolean)
-  : [];
+const envRoots = parseConsumerRoots(process.env.LAB_CONSUMER_ROOTS);
 
 const searchRoots = [
   ...cliDirs.map((d) => path.resolve(process.cwd(), d)),
