@@ -70,3 +70,6 @@ Do **not** start the next goal in this same window.
 | “约束在上面对话里讲过了，不用写进工单” | 新窗口看不到本窗历史，会反复踩同一个坑 | 写入 `## 已锁定约束`（≤3 行）供第一屏投影 |
 | “我另外建一个 `NEXT_SESSION.md` 方便看” | 制造第二事实源，必然腐烂漂移 | 只写既有 `continuation` 工单 + `baton anchor` |
 | “不用跑 `baton anchor`，新窗口看 git log 就行” | 无 anchor 仅能看有限预览，无法核验完整增量 | 必须 `baton anchor <id> --commit HEAD` 落印 |
+
+## Delivery policy
+If .reasonweave/delivery.json exists use reasonweave_delivery_status(cwd, session_id) or baton-worktree delivery --json. Recheck after every push. Resolve blockers before claiming delivery. Inspect exact commit checks and independent signed receipts separately. Requery ambiguous writes and never create a second PR on timeout. No automatic merge, release or cleanup. Record the next poll in the continuation if the host cannot wake.

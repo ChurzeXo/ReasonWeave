@@ -104,3 +104,6 @@ After each meaningful step, compare evidence with every acceptance criterion. Co
 | “The next window can infer the constraints.” | Persist constraints, evidence, rejected options, and the next action in the project source. |
 | “The request looks clear enough — start coding immediately.” | Run the Restate Gate first unless the prompt already gives complete, machine-verifiable acceptance criteria. |
 | “The local unit test passed, so auto-trigger `rw-close`.” | Check the full deliverable and all applicable gates before automatic closure. |
+
+## Delivery policy
+When .reasonweave/delivery.json exists, inspect the primary policy, git worktree list --porcelain and scope show before writing. Match task, owner, common Git directory, base and branch against Baton. A path match alone grants no ownership. Fetch the verified origin base, compare ls-remote, check existing PRs across all states and coordinate shared contracts. Use baton-worktree allocate ID --owner LANE --scope GLOB --base origin/BASE --json only after authorization. Follow Playbook §29 for interrupted registration and external checkouts.
