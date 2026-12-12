@@ -1,5 +1,9 @@
 # Changelog — units/playbook
 
+## [Unreleased] - 2026-12-12
+
+- 新增 §28，覆盖安装、验证、同步和恢复。
+
 ## [Unreleased] - 2026-12-11
 
 ### Changed
