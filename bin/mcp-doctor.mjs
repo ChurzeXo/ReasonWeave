@@ -1,12 +1,32 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { resolvesToEngine, whichBin } from '../units/handoffs/shim-resolver.mjs';
+
+const server = fileURLToPath(new URL('../units/mcp-server/mcp-server.mjs', import.meta.url));
+
+// Read only simple Codex stdio declarations. Never include env values in reports.
+function codexServers(text) {
+  const mcpServers = Object.create(null);
+  for (const block of text.split(/^\s*\[/m)) {
+    const name = block.match(/^mcp_servers\.([\w-]+)\]/)?.[1];
+    if (!name) continue;
+    const command = block.match(/^command\s*=\s*(".*")/m)?.[1];
+    const args = block.match(/^args\s*=\s*(\[.*\])/m)?.[1];
+    if (command && /reasonweave|rw-mcp|mcp-server\.mjs/i.test(name + command + args)) {
+      mcpServers[name] = { command: JSON.parse(command), args: JSON.parse(args || '[]') };
+    }
+  }
+  return { mcpServers };
+}
 
 function getDefaultMcpConfigPaths({ homeDir = os.homedir(), cwd = process.cwd(), env = process.env } = {}) {
   if (env.LAB_MCP_CONFIGS) {
     return env.LAB_MCP_CONFIGS.split(path.delimiter).map(s => s.trim()).filter(Boolean);
   }
   return [
+    path.join(homeDir, '.codex', 'config.toml'),
     path.join(homeDir, '.workbuddy', 'mcp.json'),
     path.join(homeDir, '.cursor', 'mcp.json'),
     path.join(homeDir, '.claude.json'),
@@ -58,7 +78,8 @@ function computeTargetSignature(entry, homeDir) {
   const args = Array.isArray(entry.args) ? entry.args.map(a => expandHome(String(a), homeDir)) : [];
   const joined = `${cmd} ${args.join(' ')}`.trim();
 
-  const isRw = /(?:mcp-server\.mjs|rw-mcp|reasonweave-mcp)/i.test(joined);
+  const isRw = /(?:^|[\\/\s])(?:rw-mcp|reasonweave-mcp)(?:\.(?:cmd|ps1))?(?:\s|$)|units[\\/]mcp-server[\\/]mcp-server\.mjs/i.test(joined)
+    || (entry.name === 'reasonweave' && /mcp-server\.mjs/i.test(joined));
   if (isRw) {
     const cwdIdx = args.indexOf('--cwd');
     const cwdVal = cwdIdx !== -1 && args[cwdIdx + 1] ? path.resolve(args[cwdIdx + 1]) : 'global';
@@ -87,13 +108,14 @@ export function auditMcpConfigs({
 
     let parsed;
     try {
-      parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+      const text = fs.readFileSync(cfgPath, 'utf8');
+      parsed = cfgPath.endsWith('.toml') ? codexServers(text) : JSON.parse(text);
     } catch (err) {
       issues.push({
         type: 'parse_error',
         file: cfgPath,
-        message: `JSON 解析失败: ${err.message}`,
-        fix: `检查并修复 ${cfgPath} 的 JSON 语法`,
+        message: `配置解析失败: ${err.message}`,
+        fix: `检查并修复 ${cfgPath} 的配置语法`,
       });
       continue;
     }
@@ -159,7 +181,7 @@ export function auditMcpConfigs({
             server: srv.name,
             arg,
             message: `MCP 服务 "${srv.name}" 参数指向的本地路径不存在: ${arg}`,
-            fix: `更新 ${cfgPath} 中 "${srv.name}" 的 args 路径，或运行 npm link 后改用 command: "rw-mcp", args: ["start"]`,
+            fix: `更新 ${cfgPath} 中 "${srv.name}" 的 args 路径，或核实全局安装后改用 command: "rw-mcp", args: ["start"]`,
           });
         }
       }
@@ -183,6 +205,13 @@ export function auditMcpConfigs({
       }
 
       if (sig.startsWith('reasonweave-mcp:')) {
+        const script = args.find(a => typeof a === 'string' && /mcp-server\.mjs$/i.test(a));
+        const entry = script ? expandHome(script, homeDir) : isPathLike ? cmdExpanded : whichBin(cmdExpanded);
+        if (!entry || !resolvesToEngine(entry, server)) {
+          issues.push({ type: 'engine_mismatch', file: cfgPath, server: srv.name,
+            message: `MCP 入口 ${entry || cmdRaw} 与预期 ${server} 不一致`,
+            fix: '核对宿主 PATH 与脚本实路径，确认后更新挂载并重启客户端' });
+        }
         rwMounts.push({ file: cfgPath, scope: srv.scope, name: srv.name, target: sig });
       }
 

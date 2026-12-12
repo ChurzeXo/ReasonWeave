@@ -6,6 +6,7 @@ import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
+  withFileRetry,
   isDirInPath,
   isUnderDir,
   whichBin,
@@ -29,7 +30,7 @@ describe('Windows & Cross-Platform Shim Resolver (shim-resolver.mjs)', () => {
     try {
       const npmDir = path.join(tmp, 'AppData', 'Roaming', 'npm');
       fs.mkdirSync(path.join(npmDir, 'node_modules'), { recursive: true });
-      fs.symlinkSync(REPO_ROOT, path.join(npmDir, 'node_modules', 'reasonweave'));
+      fs.symlinkSync(REPO_ROOT, path.join(npmDir, 'node_modules', 'reasonweave'), 'junction');
 
       const cmdPath = path.join(npmDir, 'baton.cmd');
       fs.writeFileSync(
@@ -80,7 +81,7 @@ describe('Windows & Cross-Platform Shim Resolver (shim-resolver.mjs)', () => {
     try {
       const npmDir = path.join(tmp, 'npm');
       fs.mkdirSync(path.join(npmDir, 'node_modules'), { recursive: true });
-      fs.symlinkSync(REPO_ROOT, path.join(npmDir, 'node_modules', 'reasonweave'));
+      fs.symlinkSync(REPO_ROOT, path.join(npmDir, 'node_modules', 'reasonweave'), 'junction');
 
       const ps1Path = path.join(npmDir, 'baton.ps1');
       fs.writeFileSync(
@@ -200,7 +201,7 @@ describe('Windows & Cross-Platform Shim Resolver (shim-resolver.mjs)', () => {
     try {
       const npmBin = path.join(tmp, 'npm');
       fs.mkdirSync(path.join(npmBin, 'node_modules'), { recursive: true });
-      fs.symlinkSync(REPO_ROOT, path.join(npmBin, 'node_modules', 'reasonweave'));
+      fs.symlinkSync(REPO_ROOT, path.join(npmBin, 'node_modules', 'reasonweave'), 'junction');
       for (const name of ['baton', 'handoff']) {
         fs.writeFileSync(
           path.join(npmBin, name),
@@ -246,4 +247,45 @@ describe('Windows & Cross-Platform Shim Resolver (shim-resolver.mjs)', () => {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
+});
+
+it('skips dangling links and non-executable files, rejects ambiguous or commented shim paths', () => {
+  const dir = createShimSandbox();
+  try {
+    const file = path.join(dir, 'baton');
+    if (process.platform !== 'win32') {
+      fs.symlinkSync(path.join(dir, 'gone'), file);
+      assert.equal(whichBin('baton', { envPath: dir }), null);
+      fs.unlinkSync(file);
+      fs.writeFileSync(file, 'not executable', { mode: 0o600 });
+      assert.equal(whichBin('baton', { envPath: dir }), null);
+    }
+    const ps = path.join(dir, 'baton.ps1');
+    fs.writeFileSync(ps, `# node "${ENGINE_REAL}"\r\n`);
+    assert.equal(resolvesToEngine(ps, ENGINE_REAL, { platform: 'win32' }), false);
+    fs.writeFileSync(ps, `& node "$PSScriptRoot/${path.basename(ENGINE_REAL)}" $args\r\n`);
+    const target = path.join(dir, path.basename(ENGINE_REAL));
+    fs.writeFileSync(target, '');
+    assert.ok(resolvesToEngine(ps, target, { platform: 'win32' }));
+    fs.appendFileSync(ps, `& node "${ENGINE_REAL}" $args\r\n`);
+    assert.equal(resolvesToEngine(ps, target, { platform: 'win32' }), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+  }
+});
+
+it('retries transient file locks and propagates persistent errors', () => {
+  let attempts = 0;
+  assert.equal(withFileRetry(() => {
+    if (++attempts < 3) throw Object.assign(new Error('locked'), { code: 'EBUSY' });
+    return 'ok';
+  }), 'ok');
+  for (const code of ['EPERM', 'EACCES']) {
+    let count = 0;
+    assert.throws(() => withFileRetry(() => {
+      count++;
+      throw Object.assign(new Error('denied'), { code });
+    }, 1), { code });
+    assert.equal(count, code === 'EPERM' ? 2 : 1);
+  }
 });

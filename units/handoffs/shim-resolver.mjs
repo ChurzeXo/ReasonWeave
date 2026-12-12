@@ -1,6 +1,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+// Retry transient NTFS locks only. Permission denials and exhausted retries propagate.
+export function withFileRetry(operation, retries = 3) {
+  for (let attempt = 0; ; attempt++) {
+    try { return operation(); }
+    catch (err) {
+      if (!['EBUSY', 'EPERM'].includes(err.code) || attempt >= retries) throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50 * 2 ** attempt);
+    }
+  }
+}
+
 /**
  * Normalize a filesystem path for cross-platform comparison.
  * Converts slashes to forward slashes and lowercases Windows or drive-letter paths.
@@ -45,6 +56,11 @@ export function isUnderDir(candidatePath, parentDir, platform = process.platform
  * POSIX executable permission bit).
  */
 export function whichBin(binName, options = {}) {
+  return binCandidates(binName, options).find(c => !c.error)?.file ?? null;
+}
+
+export function binCandidates(binName, options = {}) {
+  const results = [];
   const platform = options.platform ?? process.platform;
   const envPath = options.envPath ?? process.env.PATH ?? '';
   const pathext = options.pathext ?? process.env.PATHEXT;
@@ -65,21 +81,21 @@ export function whichBin(binName, options = {}) {
   }
 
   for (const rawDir of String(envPath || '').split(sep)) {
-    const d = rawDir.trim().replace(/^"+|"+$/g, '');
+    const d = isWin ? rawDir.trim().replace(/^"+|"+$/g, '') : rawDir || '.';
     if (!d) continue;
     for (const ext of exts) {
-      const p = path.join(d, binName + ext);
+      const file = path.resolve(options.cwd ?? process.cwd(), d, binName + ext);
       try {
-        const st = fs.statSync(p);
-        if (st.isFile()) {
-          if (isWin) return p;
-          fs.accessSync(p, fs.constants.X_OK);
-          return p;
-        }
-      } catch {}
+        const st = withFileRetry(() => fs.lstatSync(file, { throwIfNoEntry: false }));
+        if (!st || !fs.statSync(file).isFile()) continue;
+        if (!isWin) fs.accessSync(file, fs.constants.X_OK);
+        results.push({ file });
+      } catch (err) {
+        results.push({ file, error: err.code });
+      }
     }
   }
-  return null;
+  return results;
 }
 
 /**
@@ -89,67 +105,31 @@ export function whichBin(binName, options = {}) {
  * (%dp0%, %~dp0, $basedir, $PSScriptRoot), and Windows junctions via realpathSync.
  */
 export function resolvesToEngine(binPath, engine, options = {}) {
-  if (!binPath || !engine) return false;
-  const platform = options.platform ?? process.platform;
-  const isWin = platform === 'win32';
-
-  let engineReal = engine;
-  try { engineReal = fs.realpathSync(engine); } catch {}
-  const normEngine = normalizeForCompare(engineReal, platform);
-  const normEngineRaw = normalizeForCompare(engine, platform);
-
   try {
-    const real = fs.realpathSync(binPath);
-    const normReal = normalizeForCompare(real, platform);
-    if (normReal === normEngine || normReal === normEngineRaw) return true;
-  } catch {}
+    const target = shimTarget(binPath);
+    return normalizeForCompare(target, options.platform) ===
+      normalizeForCompare(fs.realpathSync(engine), options.platform);
+  } catch {
+    return false;
+  }
+}
 
-  const ext = path.extname(binPath).toLowerCase();
-  const isTextShim = isWin || ['.cmd', '.bat', '.ps1', '.sh', ''].includes(ext);
-  if (!isTextShim || ext === '.exe') return false;
-
-  try {
-    const stat = fs.statSync(binPath);
-    if (!stat.isFile() || stat.size > 256 * 1024) return false;
-    const content = fs.readFileSync(binPath, 'utf8');
-    if (content.includes('\u0000')) return false;
-
-    const normContent = content.replace(/[\\/]+/g, '/');
-    const caseInsensitive = isWin || ext === '.cmd' || ext === '.bat' || ext === '.ps1';
-    const contentForLiteral = caseInsensitive ? normContent.toLowerCase() : normContent;
-    const targetA = caseInsensitive ? normEngine.toLowerCase() : normEngine;
-    const targetB = caseInsensitive ? normEngineRaw.toLowerCase() : normEngineRaw;
-    if (contentForLiteral.includes(targetA) || contentForLiteral.includes(targetB)) {
-      return true;
+// Read wrappers as data. Reject ambiguous branches and commented-out targets.
+export function shimTarget(file) {
+  const real = fs.realpathSync(file);
+  if (real.endsWith('.mjs') || real.endsWith('.exe') || fs.statSync(real).size > 262144) return real;
+  const targets = new Set();
+  for (const line of withFileRetry(() => fs.readFileSync(real, 'utf8')).split(/\r?\n/)) {
+    if (/^\s*(?:#|::|@?rem\b)/i.test(line)) continue;
+    if (!/(?:node(?:\.exe)?|%_prog%|\$prog)\b|%_prog%/i.test(line)) continue;
+    for (const match of line.matchAll(/"([^"]+?\.mjs)"|'([^']+?\.mjs)'|([^\s"']+\.mjs)(?=\s|$)/gi)) {
+      const raw = match[1] || match[2] || match[3];
+      const relative = raw.replace(/^(?:%dp0%|%~dp0|\$\{?basedir\}?|\$PSScriptRoot|\$\(dirname\s+["']?\$0["']?\))[\\/]?/i, '');
+      const target = relative === raw ? raw : path.resolve(path.dirname(file), relative.replace(/[\\/]+/g, path.sep));
+      if (path.isAbsolute(target)) targets.add(fs.realpathSync(target));
     }
-
-    const shimDirs = new Set([path.dirname(binPath)]);
-    try { shimDirs.add(path.dirname(fs.realpathSync(binPath))); } catch {}
-
-    const baseVar = '(?:%dp0%|%~dp0|\\$\\{?basedir\\}?|\\$PSScriptRoot|\\$\\(dirname\\s+["\']?\\$0["\']?\\))';
-    const relVarRe = new RegExp(
-      `(?:"${baseVar}[\\\\/]?([^"\\r\\n]+)"|'${baseVar}[\\\\/]?([^'\\r\\n]+)'|${baseVar}[\\\\/]?([^\\s"'\`;|&<>\\r\\n]+))`,
-      'gi'
-    );
-    let m;
-    while ((m = relVarRe.exec(content)) !== null) {
-      const relRaw = m[1] || m[2] || m[3];
-      if (!relRaw) continue;
-      const rel = relRaw.replace(/[\\/]+/g, path.sep);
-      for (const shimDir of shimDirs) {
-        const candidate = path.resolve(shimDir, rel);
-        const normCand = normalizeForCompare(candidate, platform);
-        if (normCand === normEngine || normCand === normEngineRaw) return true;
-        try {
-          const resolved = fs.realpathSync(candidate);
-          const normResolved = normalizeForCompare(resolved, platform);
-          if (normResolved === normEngine || normResolved === normEngineRaw) return true;
-        } catch {}
-      }
-    }
-  } catch {}
-
-  return false;
+  }
+  return targets.size === 1 ? [...targets][0] : real;
 }
 
 /**

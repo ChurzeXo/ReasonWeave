@@ -148,3 +148,22 @@ describe('bin/lab.mjs: list tiers/pointers, path resolution & cross-platform uni
     }
   });
 });
+
+it('reports a Codex ReasonWeave script mismatch without claiming unrelated MCP servers', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'rw-mcp-'));
+  try {
+    const config = path.join(home, 'config.toml');
+    const other = path.join(home, 'mcp-server.mjs');
+    fs.writeFileSync(other, '');
+    fs.writeFileSync(config, ['reasonweave', 'unrelated'].map(name =>
+      `[mcp_servers.${name}]\ncommand = ${JSON.stringify(process.execPath)}\nargs = ${JSON.stringify([other, 'start'])}\n`
+    ).join('\n'));
+    const r = spawnSync(process.execPath, [LAB_BIN, 'doctor', '--mcp', '--json'], {
+      cwd: home, encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home, LAB_MCP_CONFIGS: config },
+    });
+    assert.equal(r.status, 1);
+    assert.deepEqual(JSON.parse(r.stdout).issues.map(i => [i.type, i.server]), [['engine_mismatch', 'reasonweave']]);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+  }
+});

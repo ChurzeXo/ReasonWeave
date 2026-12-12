@@ -116,3 +116,30 @@ it('linked checkout cannot replace user shims, including Windows gitdir markers'
     fs.rmSync(home, { recursive: true, force: true, maxRetries: 5 });
   }
 });
+
+it('preview, retry and remove are confined to verified user shims', () => {
+  const home = sandbox();
+  try {
+    const win = process.platform === 'win32';
+    const dir = win ? path.join(home, 'AppData', 'Roaming', 'npm') : path.join(home, '.local', 'bin');
+    const invoke = (...args) => spawnSync(process.execPath, [HANDOFF_BIN, 'link', ...args], {
+      cwd: home, encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home, PATH: dir },
+    });
+    assert.equal(invoke('--dry-run').status, 0);
+    assert.ok(!fs.existsSync(dir));
+    assert.equal(invoke().status, 0);
+    assert.equal(invoke().status, 0);
+    const files = fs.readdirSync(dir);
+    assert.equal(files.length, win ? 4 : 2);
+    assert.equal(invoke('--remove').status, 0);
+    assert.deepEqual(fs.readdirSync(dir), []);
+    const file = path.join(dir, win ? 'baton.cmd' : 'baton');
+    fs.writeFileSync(file, 'third party');
+    assert.equal(invoke().status, 1);
+    assert.equal(invoke('--remove').status, 1);
+    assert.equal(fs.readFileSync(file, 'utf8'), 'third party');
+    assert.equal(fs.readdirSync(dir).length, 1);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+  }
+});

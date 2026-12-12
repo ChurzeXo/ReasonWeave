@@ -24,7 +24,7 @@ import { fileURLToPath } from 'node:url';
 import { isPathInside } from './path-boundary.mjs';
 import { execFileSync, execSync, spawn, spawnSync } from 'node:child_process';
 import { readToolkitVersion } from '../../bin/version.mjs';
-import { isDirInPath, isUnderDir, whichBin, resolvesToEngine, inspectShimStatus } from './shim-resolver.mjs';
+import { withFileRetry, isDirInPath, whichBin, resolvesToEngine, inspectShimStatus } from './shim-resolver.mjs';
 
 const SCRIPT_ROOT = path.dirname(fileURLToPath(import.meta.url));
 const BATON_VERSION = readToolkitVersion(SCRIPT_ROOT);
@@ -1135,19 +1135,7 @@ function resolveTicketId(id, opts = {}) {
 
 /** 安全读取文件，针对 Windows/NTFS 独占锁 (EBUSY / EPERM) 实施毫秒级指数退避自愈重试 */
 function safeReadFileWithRetry(filePath, encoding = 'utf8', retries = 3) {
-  for (let attempt = 0; attempt <= retries; attempt++) {
-    try {
-      return fs.readFileSync(filePath, encoding);
-    } catch (err) {
-      if ((err.code === 'EBUSY' || err.code === 'EPERM') && attempt < retries) {
-        const delay = 50 * Math.pow(2, attempt);
-        const start = Date.now();
-        while (Date.now() - start < delay) {}
-        continue;
-      }
-      throw err;
-    }
-  }
+  return withFileRetry(() => fs.readFileSync(filePath, encoding), retries);
 }
 
 /** 跨平台路径统一归一化（Windows 下统一小写正斜杠，消除盘符与大小写判定分裂） */
@@ -6175,21 +6163,10 @@ function cmdInstall(args) {
   else console.log('全部无需变更。');
 }
 
-/** `handoff` 命令接入 PATH（幂等自愈 · v2.12.4 热修批次八）。
- *
- * 病根：v2.8 废除 / 别名时把 command shim 一并拆除，但文档与接入桩大量使用裸
- * `handoff <op>` 写法 → 消费方照敲即 `command not found: handoff`（2026-10-19 实报）。
- * 根修不是把文档改回全路径迁就「没有命令」，而是让裸命令真实存在——且必须是
- * **指向中央引擎的符号链接**（非副本）：引擎热修零传播、零版本漂移，与既有
- * 「无全局 bin、全部按路径调中央引擎」的审计结论兼容。
- *
- * 落点：优先 ~/.local/bin（在 PATH 且用户可写，无 sudo）；否则取 PATH 中第一个
- * home 下可写目录（跳过 .workbuddy/.nvm/.cargo 等受管运行时）；再不行则创建
- * ~/.local/bin 并提示加入 shell profile。绝不写 /Applications、/System、/Library、
- * /usr/local/bin（需 sudo 的系统/应用领地）。 */
+/** Only manage canonical user shims. Project carriers belong to install --project. */
 function cmdLink(args, opts = {}) {
   if (args.includes('--help') || args.includes('-h')) {
-    console.log('用法: baton link [--check [--engine-only]|--remove]');
+    console.log('用法: baton link [--check [--engine-only]|--remove] [--dry-run]');
     process.exit(0);
   }
   const engine = fs.realpathSync(process.argv[1]);
@@ -6198,7 +6175,7 @@ function cmdLink(args, opts = {}) {
   const engineOnly = args.includes('--engine-only');
   const diagnostic = opts.diagnostic === true;
   // A linked checkout can disappear on prune. Never attach user shims to it.
-  if (!remove && !checkOnly) {
+  if (!checkOnly) {
     const marker = path.resolve(path.dirname(engine), '../../.git');
     if (fs.existsSync(marker) && fs.statSync(marker).isFile() &&
         /^gitdir:\s*.*[\\/]worktrees[\\/][^\\/\r\n]+\s*$/i.test(fs.readFileSync(marker, 'utf8'))) {
@@ -6207,29 +6184,11 @@ function cmdLink(args, opts = {}) {
     }
   }
   const home = process.env.HOME || process.env.USERPROFILE || os.homedir();
-  const canonicalDir = process.platform === 'win32'
+  const dir = process.platform === 'win32'
     ? path.join(home, 'AppData', 'Roaming', 'npm')
     : path.join(home, '.local', 'bin');
-  const canonical = path.join(canonicalDir, 'handoff');
   const inPath = (d) => isDirInPath(d);
-  const writable = (d) => { try { fs.accessSync(d, fs.constants.W_OK); return true; } catch { return false; } };
-
-  // 选落点
-  let dir = null;
-  if (inPath(canonicalDir)) {
-    try { fs.mkdirSync(canonicalDir, { recursive: true }); } catch {}
-    if (writable(canonicalDir)) dir = canonicalDir;
-  }
-  if (!dir) {
-    for (const d of String(process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
-      if (!isUnderDir(d, home)) continue;                                   // 只认 home 下目录
-      if (/[\\/]\.(workbuddy|nvm|cargo|swiftly|antigravity)[\\/]/.test(d + path.sep)) continue;   // 不污染受管运行时
-      try { if (fs.statSync(d).isDirectory() && writable(d)) { dir = d; break; } } catch {}
-    }
-  }
-  if (!dir) {
-    dir = canonicalDir;
-  }
+  const preview = args.includes('--dry-run');
 
   // --check：健康检查（桩内容指纹一致性 + 版本 SSOT + shim 校验，可由 baton link --check 或 baton doctor 调用）
   if (checkOnly) {
@@ -6299,120 +6258,46 @@ function cmdLink(args, opts = {}) {
     }
   }
 
-  // --remove：摘除 shim（测试/回退用）
-  if (remove) {
-    let removed = false;
-    for (const d of [canonicalDir, ...String(process.env.PATH || '').split(path.delimiter).filter(Boolean)]) {
-      for (const binName of ['handoff', 'baton']) {
-        for (const ext of ['', '.cmd', '.ps1']) {
-          const p = path.join(d, binName + ext);
-          try {
-            if (fs.existsSync(p)) {
-              fs.unlinkSync(p);
-              console.log(`🗑️ 已摘除: ${p}`);
-              removed = true;
-            }
-          } catch { /* 不存在或无权限 → 跳过 */ }
+  // Restrict writes to our canonical directory. Never walk PATH for removal.
+  const lab = whichBin('lab');
+  if (!remove && lab && !resolvesToEngine(lab, path.resolve(SCRIPT_ROOT, '../../bin/lab.mjs'))) {
+    console.error(`拒绝混用引擎: lab → ${lab}，请运行 lab doctor`);
+    process.exit(1);
+  }
+  const plan = [];
+  for (const name of ['handoff', 'baton']) {
+    const files = process.platform === 'win32'
+      ? [['.cmd', `@ECHO off\r\nnode "${engine}" %*\r\n`], ['.ps1', `& node "${engine}" $args\r\n`]]
+      : [['', null]];
+    for (const [ext, body] of files) {
+      const file = path.join(dir, name + ext);
+      const st = withFileRetry(() => fs.lstatSync(file, { throwIfNoEntry: false }));
+      if (st) {
+        const owned = body === null
+          ? st.isSymbolicLink() && fs.readlinkSync(file) === engine
+          : st.isFile() && safeReadFileWithRetry(file) === body;
+        if (!owned) {
+          if (!remove && resolvesToEngine(file, engine)) continue;
+          console.error(`拒绝修改非本引擎创建的入口: ${file}`);
+          process.exit(1);
         }
       }
-    }
-    if (!removed) console.log('未找到指向中央引擎的 handoff/baton shim，无需摘除。');
-    return;
-  }
-
-  // 引擎须可执行（shebang 已在；缺执行位时补上，否则 symlink 也无法运行）
-  try { fs.chmodSync(engine, 0o755); } catch {}
-
-  try { fs.mkdirSync(dir, { recursive: true }); } catch {}
-  if (!inPath(dir)) {
-    if (process.platform === 'win32') {
-      console.log(`⚠️ ${dir} 不在当前 PATH —— 请将该目录加入系统环境变量 PATH。`);
-    } else {
-      console.log(`⚠️ ${dir} 不在当前 PATH —— 请把它加入 shell profile，例如: echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc`);
+      if (Boolean(st) === remove) plan.push({ file, body });
     }
   }
-
-  for (const binName of ['handoff', 'baton']) {
-    const link = path.join(dir, binName);
-    const linkCmd = path.join(dir, `${binName}.cmd`);
-    const linkPs1 = path.join(dir, `${binName}.ps1`);
-
-    // Windows 平台专属：生成 .cmd 与 .ps1 shim（免除管理员权限与 Developer Mode 限制，直接原生兼容 CMD 与 PowerShell）
-    if (process.platform === 'win32') {
-      try {
-        const cmdScript = `@ECHO off\r\nnode "${engine}" %*\r\n`;
-        fs.writeFileSync(linkCmd, cmdScript, 'utf8');
-        const ps1Script = `& node "${engine}" $args\r\n`;
-        fs.writeFileSync(linkPs1, ps1Script, 'utf8');
-        console.log(`✅ 已接入 (Windows Shim): ${linkCmd} & ${linkPs1} → ${engine}`);
-      } catch (e) {
-        console.error(`⚠️ 写入 Windows Shim 失败: ${e.message}`);
-      }
-    }
-
-    try {
-      const st = fs.lstatSync(link);
-      if (st.isSymbolicLink()) {
-        if (fs.realpathSync(link) === engine) {
-          console.log(`↩️ 已是最新: ${link} → ${engine}`);
-          verifyLink(link, binName);
-          continue;
-        }
-        fs.unlinkSync(link);
-        console.log(`🔁 原 shim 指向 ${fs.realpathSync(link)}（非中央引擎），改指: ${engine}`);
-      } else {
-        const bak = `${link}.bak-${todayISO()}`;
-        fs.renameSync(link, bak);
-        console.log(`📦 ${link} 是普通文件（非符号链接），已备份为 ${bak} 后重建为 shim。`);
-      }
-    } catch { /* 不存在 → 直接建 */ }
-
-    try {
-      fs.symlinkSync(engine, link);
-      console.log(`✅ 已接入: ${link} → ${engine}`);
-      verifyLink(link, binName);
-    } catch (e) {
-      if (process.platform === 'win32') {
-        // Windows 上若无 symlink 权限（未开启开发者模式），上面生成的 .cmd/.ps1 已可正常使用
-        console.log(`ℹ️ [Windows 提示] symlink 权限受限，已通过 .cmd/.ps1 脚本提供无权限依赖的命令访问。`);
-      } else {
-        console.error(`⚠️ 创建软链接失败: ${e.message}`);
-      }
+  for (const { file } of plan) console.log(`${remove ? 'remove' : 'link'} ${file} → ${engine}`);
+  if (preview) return;
+  if (!remove && plan.length) fs.mkdirSync(dir, { recursive: true });
+  for (const { file, body } of plan) {
+    if (remove) withFileRetry(() => fs.unlinkSync(file));
+    else {
+      if (body === null) withFileRetry(() => fs.symlinkSync(engine, file));
+      else withFileRetry(() => fs.writeFileSync(file, body, { flag: 'wx' }));
+      if (!resolvesToEngine(file, engine)) throw new Error(`验证失败: ${file}`);
     }
   }
-
-  // 检查接入桩内容指纹，若有漂移则自动重生成
-  const projectTargets = ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'README.md']
-    .map(f => path.join(process.cwd(), f))
-    .filter(f => fs.existsSync(f));
-  let hasDrift = false;
-  for (const t of projectTargets) {
-    const content = fs.readFileSync(t, 'utf8');
-    const res = inspectStubDrift(content);
-    if (res.hasStub && !res.ok) {
-      hasDrift = true;
-      break;
-    }
-  }
-  if (hasDrift) {
-    console.log(`🔁 [自动重生成] 检测到当前工作区接入桩内容指纹与引擎不一致，正在自动同步...`);
-    cmdInstall(['--project']);
-  }
-}
-function verifyLink(link, binName = 'handoff') {
-  try {
-    const targetBin = (process.platform === 'win32' && !link.endsWith('.cmd') && fs.existsSync(`${link}.cmd`))
-      ? `${link}.cmd`
-      : link;
-    execFileSync(targetBin, [], { stdio: ['ignore', 'pipe', 'pipe'], shell: process.platform === 'win32' });
-    console.log(`   验证通过: \`${binName}\` 可直接调用（裸命令即中央引擎）。`);
-  } catch (e) {
-    if (process.platform === 'win32') {
-      console.log(`   验证提示: \`${binName}\` 已生成 Windows 启动脚本（可直接在 CMD/PowerShell 运行）。`);
-    } else {
-      console.error(`⚠️ shim 已建但验证调用失败: ${e.message}`);
-    }
-  }
+  if (remove) return;
+  if (!inPath(dir)) console.warn(`⚠️ ${dir} 不在 PATH，请运行 lab doctor 检查实际入口`);
 }
 
 /** CLI 可达性门禁（ADR-0008 & 韧性收敛）：主命令 `baton` 或兼容别名 `handoff` 必须可用且指向中央引擎。
@@ -8374,7 +8259,7 @@ switch (cmd) {
   baton prompt <id>                            生成交接提示词（异工作区）
   baton install [--global|--project] [--no-readme] [--lang <en|zh>]
                                                刷新各工具指令文件接入桩（幂等）
-  baton link [--remove]                        把中央引擎以 baton / handoff 之名接入 PATH
+  baton link [--remove] [--dry-run]            把中央引擎以 baton / handoff 之名接入 PATH
   baton brief [target]                         生成收件箱快照
   baton sync                                   扫 receipts/ 自动登记回执
   baton drift --common | --platform <p>        版本失效回流
@@ -8415,7 +8300,7 @@ Usage:
   baton prompt <id>                            Generate Baton Pass Prompt (cross-workspace)
   baton install [--global|--project] [--no-readme] [--lang <en|zh>]
                                                Install/refresh guard stub into agent instructions files (idempotent)
-  baton link [--remove]                        Link central engine into PATH as baton / handoff
+  baton link [--remove] [--dry-run]            Link central engine into PATH as baton / handoff
   baton brief [target]                         Generate inbox snapshot
   baton sync                                   Scan receipts/ to register incoming receipts
   baton drift --common | --platform <p>        Upstream contract drift tracking
