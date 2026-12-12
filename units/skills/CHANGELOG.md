@@ -1,6 +1,6 @@
 # units/skills 变更日志 (CHANGELOG)
 
-## [Unreleased] - 2026-12-12
+## [2.12.1] - 2026-12-12
 
 - `rw-start` 按交付物判断完成，取消固定尾注。同步 `session-window-sop` 与 `rw-close`，等待外部条件默认留在本窗，仅跨窗续办时输出接力提示。
 
