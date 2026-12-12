@@ -1,6 +1,6 @@
 # ReasonWeave Release Notes
 
-## [Unreleased]
+## [2.11.8] - 2026-12-12
 
 ### ① 版本摘要与升级影响
 全仓 Windows 适配审计修复路径列表解析、Review Gate CRLF 工单命令识别与 Windows 子进程环境，并修正 handoffs / MCP 证据路径边界的大小写判定。未修改接入桩正文或指纹；消费者无需运行 `baton install`。本次在 macOS 完成 Windows 行为模拟，未运行原生 Windows。
@@ -13,7 +13,10 @@
 - **global docs（Added）**：AGENTS.md / GEMINI.md 增加可执行的 Windows 开发适配规范，校正 INSTALL.md 的换行兼容说明。
 
 ### ③ 客观验证证据（E1）
-- 全量 `npm test`：全部测试组通过；修复后目标回归 10/10 通过。
+- PR #28 合入 main：merge commit `f5d50e8e86fd9ece92bf3166f1d14edce56681bb`，祖先判据已实测通过。
+- 全量 `npm test`：84 个测试组、476 项通过，0 失败（Exit 0）；目标 Windows 回归 10/10 通过。
+- `npm pack --dry-run --json`：`reasonweave@2.11.8`，330 个文件、1,050,600 packed bytes；`.handoffs/`、`.worktrees/`、`.codex/` 禁入项 0。
+- `node units/handoffs/handoff.mjs link --check`：Exit 0，7 个接入载体指纹一致 `stub:sha256:a34afaba`；`node bin/lab.mjs doctor`：Exit 0，11 个 Unit Lockstep v2.11.8 对齐。
 - `code-review-graph impact --files ... --detail-level minimal`：分析 16 个变更文件，30 个两跳影响节点、2 个额外受影响文件；未索引项仅为 Markdown 文档。
 - ProveIt 独立复核：Ready，无 Critical / Important / Minor 问题；SAST、Scope、Orphan 提交门禁全过。
 

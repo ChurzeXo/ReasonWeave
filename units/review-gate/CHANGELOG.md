@@ -1,6 +1,6 @@
 # Changelog — review-gate
 
-## [Unreleased]
+## [2.11.8] - 2026-12-12
 
 - **Windows clean runner 与 CRLF 工单解析**：Acceptance Criteria 的 CRLF fenced command 不再丢失；子进程白名单保留 cmd.exe 所需系统变量，不传 POSIX shell 路径，并使用平台临时目录。
 
