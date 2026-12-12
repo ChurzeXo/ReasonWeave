@@ -1,5 +1,10 @@
 # Handoff Hub 契约变更历史
 
+## [Unreleased]
+
+### Fixed
+- 工作区 jail 与证据路径 containment 改用平台路径语义，Windows 盘符/目录大小写不同不再误拒合法路径，同时保留 traversal 与异盘阻断。
+
 ## [2.11.7] - 2026-12-11
 
 ### Fixed
