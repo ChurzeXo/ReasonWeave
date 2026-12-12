@@ -67,3 +67,4 @@
 - **Handoff Workspace Driver 对接契约**：遵循 ADR-0003，作为 Handoff 微内核的标准外部驱动实现。
 Unreleased — protect ignored files, unregistered paths and owner on reuse.
 Unreleased — delivery v1, read-only local and GitHub evidence.
+Unreleased — opt-in serialized allocation and zero-delimited staged paths.
