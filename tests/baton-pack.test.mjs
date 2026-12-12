@@ -12,8 +12,11 @@ const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 test('baton --version works from an offline installation of the npm tarball', () => {
   const cwd = mkdtempSync(join(tmpdir(), 'baton-pack-'));
   try {
+    // npm test can export a CLI-only option rejected by nested project installs.
+    const env = { ...process.env, npm_config_pack_destination: cwd };
+    delete env.npm_config_allow_scripts;
     const npm = (dir, ...args) => execFileSync('npm', args, {
-      env: { ...process.env, npm_config_pack_destination: cwd },
+      env,
       cwd: dir, encoding: 'utf8', shell: process.platform === 'win32',
     });
     npm(root, 'pack', '--silent', '--ignore-scripts');
