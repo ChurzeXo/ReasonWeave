@@ -34,7 +34,8 @@
   },
   "scripts": {
     "sync:consumers": "node scripts/sync-all-consumers.mjs",
-    "test": "node bin/lab.mjs doctor && node units/handoffs/handoff.mjs status && node units/worktree/worktree.mjs --help && node units/review-gate/clean-runner.mjs --help && node units/orphan/bin/lab-orphan.mjs test-solver && node --test --test-concurrency=1 units/orphan/tests/*.test.mjs && node --test --test-concurrency=1 units/spec-guard/tests/*.test.mjs && node --test --test-concurrency=1 units/handoffs/tests/*.test.mjs && node --test --test-concurrency=1 units/review-gate/tests/*.test.mjs && node --test --test-concurrency=1 units/worktree/tests/*.test.mjs && node --test --test-concurrency=1 units/skills/tests/*.test.mjs && node --test --test-concurrency=1 units/mcp-server/tests/*.test.mjs && node --test --test-concurrency=1 units/adr/tests/*.test.mjs && node --test --test-concurrency=1 units/backlog/tests/*.test.mjs && node --test --test-concurrency=1 units/preflight/tests/*.test.mjs && node --test --test-concurrency=1 tests/*.test.mjs",
+    "test": "node scripts/test-isolated.mjs",
+    "test:suite": "node bin/lab.mjs doctor && node units/handoffs/handoff.mjs status && node units/worktree/worktree.mjs --help && node units/review-gate/clean-runner.mjs --help && node units/orphan/bin/lab-orphan.mjs test-solver && node --test --test-concurrency=1 units/orphan/tests/*.test.mjs && node --test --test-concurrency=1 units/spec-guard/tests/*.test.mjs && node --test --test-concurrency=1 units/handoffs/tests/*.test.mjs && node --test --test-concurrency=1 units/review-gate/tests/*.test.mjs && node --test --test-concurrency=1 units/worktree/tests/*.test.mjs && node --test --test-concurrency=1 units/skills/tests/*.test.mjs && node --test --test-concurrency=1 units/mcp-server/tests/*.test.mjs && node --test --test-concurrency=1 units/adr/tests/*.test.mjs && node --test --test-concurrency=1 units/backlog/tests/*.test.mjs && node --test --test-concurrency=1 units/preflight/tests/*.test.mjs && node --test --test-concurrency=1 tests/*.test.mjs",
     "postinstall": "node scripts/postinstall.mjs"
   },
   "files": [
@@ -70,6 +71,7 @@
     "units/review-gate/CHANGELOG.md",
     "units/review-gate/AGENTS.md",
     "units/review-gate/clean-runner.mjs",
+    "units/review-gate/clean-runner-env.mjs",
     "units/handoffs/AGENT-GUIDE.md",
     "units/handoffs/AGENTS.md",
     "units/handoffs/CLAUDE.md",
@@ -85,7 +87,8 @@
     "units/handoffs/shim-resolver.mjs",
     "units/worktree/",
     "units/orphan/",
-    "units/spec-guard/"
+    "units/spec-guard/",
+    "!units/*/tests/**"
   ],
   "keywords": [
     "agent",

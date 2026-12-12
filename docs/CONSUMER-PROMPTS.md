@@ -31,9 +31,9 @@ npm install -g reasonweave
 lab doctor
 ```
 
-**方式 2：源码开发者模式（克隆本库 + 全局 npm link）**：
+**方式 2：仅在已显式设置 REASONWEAVE_DEV_ROOT 的开发环境检查**：
 ```bash
-cd ~/Documents/lab && npm link
+  lab doctor --json
 ```
 
 挂载后系统全局拥有 `reasonweave`（别名 `lab`, `rw`）、`baton` / `agent-baton` / `handoff`、`baton-worktree`、`baton-audit-runner`、`lab-orphan`、`spec-guard` / `drift-gate`、`lab-skills` / `skills`、`rw-mcp` / `reasonweave-mcp`、`adr-init`。
@@ -59,7 +59,7 @@ baton install && baton link --check && lab doctor && baton check
 
 ### 执行工序（确定性 CLI 驱动）：
 1. **环境检查**：
-   - 运行 `lab doctor`，若命令不存在则进入 toolkit 源码根目录执行 `npm link`（默认位置 `cd ~/Documents/lab && npm link`）挂载。
+   - 运行 `lab doctor`。缺失时报告并停止，禁止自动切换全局入口。
 2. **生成 ZSpec 标准架构骨架**：
    - 在项目根目录运行脚手架命令：
      ```bash
@@ -127,11 +127,7 @@ baton install && baton link --check && lab doctor && baton check
 
 #### 1. 全局工具链与环境检查（防 404 与断网遗留）
 - 在终端运行：`which lab` 与 `lab doctor`
-- **自愈规则**：若报 `command not found` 或之前因公网 404 未能安装，请立即在终端执行本地挂载命令自愈：
-  ```bash
-  cd ~/Documents/lab && npm link
-  ```
-  再次运行 `lab doctor` 与 `baton doctor`，确认工具链就绪且「桩版本 == 引擎版本」。
+- 命令缺失时报告 PATH、npm prefix 与安装来源。获得单独授权并完成修复后再运行 `lab doctor --json` 和 `baton doctor`。
 
 #### 2. 检查 AGENTS.md 指针有效性与路径语法
 - 检查本项目根目录的 `AGENTS.md`（及其他说明文档）：
@@ -157,7 +153,7 @@ baton install && baton link --check && lab doctor && baton check
   - [ ] `spec-guard` / `drift-gate`（架构规约与漂移守卫）
   - [ ] `playbook`（AEF 架构方法论与 Spec-kit 契约：`$(lab path playbook)/README.md`）
 - **断言**：对每个已引用的单元，`test -f "$(lab path <unit>)/README.md"` 必须为真。
-- **自愈规则**：路径解析失败先重跑 `cd ~/Documents/lab && npm link`；若只是缺某单元的指针，在 AGENTS.md 对应节补「一行动态指针 + 一句操作指令」，**不要复制规则正文**。
+- **自愈规则**：路径解析失败时报告并停止，禁止自动切换全局入口。
 
 #### 4. 检查是否违背“规范不内联”铁律
 - 检查 AGENTS.md 是否不小心大段复制了某模块的 README 正文或细则。
@@ -182,7 +178,7 @@ baton install && baton link --check && lab doctor && baton check
 ```markdown
 请为本项目接入轻量级工程纪律机件（来自 lab-agent-toolkit）：
 
-1. **环境检查**：终端运行 `lab doctor`，若未就绪先进入 toolkit 源码根目录执行 `npm link`（默认位置 `cd ~/Documents/lab && npm link`）。
+1. **环境检查**：终端运行 `lab doctor`。缺失时报告并停止，禁止自动切换全局入口。
 2. **在 AGENTS.md 增加指令指针**：
    - 架构决策：按 `$(lab path adr)/README.md` 接入，新建决策运行 `adr-init . light "<项目名>"`（或 `lab adr . light "<项目名>"`）。
    - 待办捕获：按 `$(lab path backlog)/README.md` 将待办记录至 `docs/backlogs/`。
@@ -210,13 +206,13 @@ baton install && baton link --check && lab doctor && baton check
 
 ### 执行工序（按顺序，全部在终端真实运行，不要只静态读码）
 1. 定位并更新 lab / reasonweave：
-   - 若通过 npm 全局安装：`npm update -g reasonweave`
-   - 若使用源码仓 + npm link：`cd "$(lab path)" && git pull --ff-only && npm link`
+   - 已单独获得全局升级授权才执行 `npm update -g reasonweave`，否则只检查。
+   - 显式开发环境只核对 REASONWEAVE_DEV_ROOT 与实际引擎。
    - pull 因本地改动失败时不要 reset / force，如实报告并停下来。
 2. 体检：`lab doctor` 与 `baton doctor`。
 3. 在**本项目根目录**刷新接入桩并自检：
    ```bash
-   baton install             # 幂等：刷新项目载体 + 全局载体的接入桩（需固定中文桩可加 --lang zh）
+   # 仅在缺失或指纹漂移时运行 baton install --project
    baton link --check        # 必须 RC=0 且显示「桩指纹一致」；无桩 exit 1（先跑 baton install）
    baton check               # 本仓交接 / 回执合规自检；历史存量工单告警不阻断当前工单
    ```
@@ -246,7 +242,7 @@ baton install && baton link --check && lab doctor && baton check
 3 句话内说明：①本项目升级了哪些载体文件；②上述 5 条判据的实测结果（贴关键输出行）；③`baton status --for <本方 lane|target>` 当前待办有无变化。`orphan` / `spec-guard` 的门禁模板属可选增强，本次不必接入，也不要擅自改动既有门禁配置。
 ````
 
-> **分工**：lab 仓的 `git pull` + `npm link` 整机做一次；第 3–5 步每个消费方仓各跑一次。跨机器分发时把第 1 步换成「重新解压最新版到同一路径」即可。
+> 正式安装升级需单独授权，消费仓只负责项目验证。
 
 ---
 
@@ -271,7 +267,7 @@ baton install && baton link --check && lab doctor && baton check
 #### 1. 工具链与环境自检
 - 确认全局已挂载最新能力库：
   ```bash
-  which spec-guard || (cd ~/Documents/lab && npm link)
+  lab doctor --json
   spec-guard --help  # 确认输出 (v2.8.0)
   ```
 
@@ -338,7 +334,7 @@ baton install && baton link --check && lab doctor && baton check
 ### 场景七：消费方接入或升级 orphan v1.4.2 反假接线三层治理与 AGENTS/GEMINI 极简路由
 
 > 📋 **适用场景**：**已有真实业务代码**的下游消费方（或新项目搭完首个真实模块与运行时后），接入或升级 `orphan v1.4.2`（L1/L2/L3 三层正交反假接线规范、Tier 1/2 分级自查、Agent 自主呈批开单协议与 `AGENTS.md`/`GEMINI.md` 极简接入模板）。  
-> ⚠️ **边界提示**：`lab-agent-toolkit` 自身及 0 代码空目录**不执行**本场景（只需在 `lab` 仓执行 `git pull --ff-only && npm link && lab doctor` 完成全局安装即可，严禁在空仓硬填 `<...>` 占位符）。  
+> 本工具库自身及空目录不执行本场景。工具缺失时报告当前 PATH 和安装来源，停止操作。
 > 📋 **使用方式**：复制以下内容发送给下游业务项目的 AI Agent 会话：
 
 ````markdown
@@ -346,7 +342,7 @@ baton install && baton link --check && lab doctor && baton check
 
 ### 执行工序（SSOT 指针制，严禁复制长篇正文）
 1. **拉取与核验指针**：
-   - 确认本地 `$(lab path orphan)/README.md`（§5–§8）与 `$(lab path orphan)/templates/wiring/project-agents-gemini-templates.md` 可读；若不存在或版本落后，先到 `lab` 仓根目录执行 `git pull --ff-only && npm link && lab doctor`。
+   - 确认本地 `$(lab path orphan)/README.md`（§5–§8）与 `$(lab path orphan)/templates/wiring/project-agents-gemini-templates.md` 可读。缺失时报告并停止，禁止自动切换全局入口。
 2. **更新 `AGENTS.md` 与 `GEMINI.md`（严格行数预算）**：
    - 参照 `$(lab path orphan)/templates/wiring/project-agents-gemini-templates.md`，只替换 `<...>` 为本项目真实路径：
      - `AGENTS.md` 新增/更新「反假接线分级自查段」（**`<= 12` 行**，含 Tier 1/2 本地映射 + 自主呈批开单纪律 + `$(lab path orphan)/README.md` 指针）；
@@ -559,7 +555,7 @@ baton install && baton link --check && lab doctor && baton check
 
 ### 执行步骤：
 1. **检查 `rw-mcp` 可用性与工具清单**：
-   - 运行 `rw-mcp --version` 与 `rw-mcp inspect --cwd .`（若提示找不到命令，请提示人类先执行 `npm install -g reasonweave` 或在 lab 仓执行 `npm link`，或使用 `$(lab path mcp-server)/mcp-server.mjs` 绝对路径）。
+   - 运行 `rw-mcp --version` 与 `rw-mcp inspect --cwd .`。缺失时报告并停止，禁止自动切换全局入口。
 2. **阅读权威安装规范（不复制正文）**：
    - 查看 `$(lab path mcp-server)/README.md` §2 确认客户端适配方式。
 3. **生成/检查项目级 MCP 配置**：

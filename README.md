@@ -1,5 +1,7 @@
 # ReasonWeave — Agent 工程能力库 (Agent Engineering Framework & Toolkit)
 
+> 默认采用当前 Node 环境的 npm 正式安装。先运行 `lab doctor --json` 核对全部命令。源码模式须显式指定 `REASONWEAVE_DEV_ROOT`，仅在获得授权的稳定主检出手动链接。临时工作树使用 `npm test` 或 `node scripts/test-isolated.mjs doctor --json`。详见[隔离验证与恢复](units/playbook/docs/28-runtime-ownership.md)。
+
 > 一套**可复用的 Agent / AI 辅助工程纪律机件与规范全集**（原 lab-agent-toolkit，现已全面更名并以 ReasonWeave 为唯一权威标准；采用 ZSpec / AEF v1.0 架构）。  
 > 每个模块独立、正交，按需挑选接入项目；规范以「单一事实源」方式集中在本库，项目里只放**动态指针 + 一句指令**，规范不内联、不漂移。
 
@@ -47,11 +49,11 @@ npm list -g --depth=0        # 查询当前全局包状态
 npm uninstall -g reasonweave # 干净卸载
 ```
 
-#### 模式 B：源码开发者模式（克隆本库 + 全局 npm link）
+#### 模式 B：源码开发者模式（默认隔离验证）
 解压或克隆本仓库到本地任意目录（例如 `~/Documents/lab` 或 `C:\Users\<you>\Documents\lab`），在根目录运行：
 ```bash
 cd lab
-npm link
+node scripts/test-isolated.mjs doctor --json
 ```
 
 > **未安装全局 `lab` shim 时的首次引导（macOS / Linux & Windows）**：
@@ -60,7 +62,7 @@ npm link
 > - **Windows PowerShell**：`node <toolkit-dir>\bin\lab.mjs path preflight; node <toolkit-dir>\bin\lab.mjs doctor`
 > 安装后运行 `lab doctor` 与 `lab list --pointers` 确认全局 shim 生效。
 
-运行后，系统全局即可直接使用以下核心 CLI 工具链（`package.json` 的 `bin` 字段为唯一清单）：
+正式安装后，系统全局即可直接使用以下核心 CLI 工具链（`package.json` 的 `bin` 字段为唯一清单）：
 
 | CLI | 作用 |
 |---|---|
@@ -288,10 +290,10 @@ lab zspec init "My Project"
 ```bash
 # 1. 升级能力库（二选一）
 npm update -g reasonweave                                  # NPM 全局安装模式
-cd /path/to/lab && git pull --ff-only && npm link          # 源码克隆模式
+node scripts/test-isolated.mjs doctor --json               # 源码根目录验证
 
 # 2. 刷新消费方接入桩并验真（在各消费方仓根目录运行；或用 lab sync-consumers 一键批量同步）
-baton install && baton link --check && baton check
+baton link --check && baton check  # 缺桩或内容漂移时先执行 baton install --project
 ```
 
 可直接复制给消费方 Agent 的完整升级提示词见 [docs/CONSUMER-PROMPTS.md 场景五](docs/CONSUMER-PROMPTS.md)；升级坑位与命令差异见 [INSTALL.md §4](INSTALL.md)。

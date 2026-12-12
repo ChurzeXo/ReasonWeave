@@ -1,5 +1,7 @@
 # SOP-05：分支、PR 合流与版本发布
 
+> 本地发布验证使用临时 HOME、prefix 和 PATH，禁止在发布工作树执行全局 npm link。一次性 CI runner 可保留链接。切回正式安装核对 `lab doctor --json` 后，另按授权同步消费仓。
+
 > **适用范围**：ReasonWeave 仓库的架构/功能 PR、`main` 合流、正式 Git tag、npm 包和 GitHub Release。
 > **权威来源**：分支与门禁以根目录 `AGENTS.md`、ADR-0020 为准；发布内容以 `package.json`、根 `CHANGELOG.md` 和 `group/contracts/npm-packaging.md` 为准。本 SOP 将这些约定串成可核验的操作顺序。
 
@@ -35,7 +37,7 @@
 ## 3. 提交与 PR
 
 1. 按 Unit 边界拆分 Conventional Commits：`<type>(<unit>): <description>`。每个发生变化的 Unit 更新自身 `CHANGELOG.md`；不为纯文档说明机械升版。
-2. 在 PR 前完成适用门禁：`npm test`、`node bin/lab.mjs doctor`、Anti-Orphan 增量检查及变更影响分析；发布 PR 另运行 `npm pack --dry-run --json` 和 `node units/handoffs/handoff.mjs link --check`。
+2. 在 PR 前完成适用门禁：`npm test`、`node scripts/test-isolated.mjs doctor --json`、Anti-Orphan 增量检查及变更影响分析；发布 PR 另运行 `npm pack --dry-run --json` 和 `node units/handoffs/handoff.mjs link --check`。
 3. PR 默认创建为 Draft；除非用户明确要求 ready for review。描述至少写明 Unit、关联 ADR/Issue、动机与影响面、验证证据、主入口接线证明，以及是否需要发包。
 4. 远端核验 PR 的 base 为 `main`、head 为预期分支；CI 全绿、必需审查已通过、无未解决的 review thread 后，才可合流。遵守仓库保护规则，不绕过必需审查或检查。
 5. 合并后重新获取远端状态，确认 PR 为 `MERGED`，并确认 `origin/main` 包含该 PR 的 merge commit。不要把点击按钮、命令返回或 PR “Ready” 文案当作合并证据。
@@ -49,7 +51,7 @@
    npm test
    npm pack --dry-run --json
    node units/handoffs/handoff.mjs link --check
-   node bin/lab.mjs doctor
+   node scripts/test-isolated.mjs doctor --json
    ```
 
    检查包名、版本、文件数、packed bytes、`files` 白名单和 `.handoffs/`、`.worktrees/`、`.codex/` 等本地运行态排除结果。

@@ -70,8 +70,10 @@ jobs:
       - name: Verify stub carriers
         run: node units/handoffs/handoff.mjs link --check
 
-      - name: Verify Lockstep version consistency
-        run: node bin/lab.mjs doctor
+      - name: Verify linked CLI ownership and Lockstep versions
+        env:
+          REASONWEAVE_DEV_ROOT: ${{ github.workspace }}
+        run: node bin/lab.mjs doctor --json
 
       - name: Publish to npm (idempotent)
         run: |

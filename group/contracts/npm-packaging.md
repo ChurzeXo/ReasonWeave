@@ -18,7 +18,10 @@
 | `lab-orphan` | `units/orphan/bin/lab-orphan.mjs` | 全局死代码与孤儿资产清道夫、反未接线联邦门禁 |
 | `spec-guard` / `drift-gate` | `units/spec-guard/bin/spec-guard.mjs` | 架构规约与物理接线守卫 CLI（ADR 机器信任根验签、三维热力表） |
 | `lab-skills` / `skills` | `units/skills/skills.mjs` | 微观工程原子技能库与上下文零污染切片引擎 |
-| `adr-init` | `units/adr/scripts/adr-init.sh` | 架构决策记录引导初始化 |
+| `adr-init` | `units/adr/scripts/adr-init.mjs` | 架构决策记录引导初始化 |
+| `rw-mcp` / `reasonweave-mcp` | `units/mcp-server/mcp-server.mjs` | MCP Server |
+
+同一环境的所有入口须解析至同一物理包根。开发检出和验证入口见 [Playbook §28](../../units/playbook/docs/28-runtime-ownership.md)。Unit 测试留在源码仓，发布模板附带的示例测试保留。
 
 ## 3. 消费方集成模式
 
@@ -50,22 +53,7 @@ npx lab doctor
 ```
 
 ## 4. 发布与校验流水线
-```bash
-# 1. 运行全套门禁
-npm test
 
-# 2. 发布到官方 npm (由 CI 自动化或本地执行)
-npm publish --access public
-```
-# 1. 运行自检
-npm test
-
-# 2. 预览包内容与体积（检查 files 白名单、运行态排除与 packed bytes）
-npm pack --dry-run
-
-# 3. 发布至 GitHub Packages 私有源
-npm publish
-```
-> CI 自动化：仓库已接入 `.github/workflows/publish-package.yml`，在发布 GitHub Release 或手动派发时自动完成构建与推包。
+本地执行 `npm test`、`npm pack --dry-run --json` 与 `node units/handoffs/handoff.mjs link --check`。测试在临时 prefix 安装 tarball 并运行所有正式入口。生产入口仅限经授权推送版本标签，由 CI 验证、发包和创建 Release，按 [SOP-05](../../docs/sop/05-release-pr-merge-github-release-sop.md) 收尾。
 
 > **体积预算（ADR-0028）**：`npm pack --dry-run --json` 是包内容与体积的核验依据。npm 没有通用 700KB 上限；ReasonWeave 本地 packed tarball 预算为 1 MiB，较最近发布版增长达到 5% 时触发文件审查。v2.8.3 为 972,287 bytes，v2.8.4 当前预览约 980KB（增长约 0.8%）。该预算不能替代 `files` 白名单和 `.handoffs/`、`.worktrees/` 排除检查。详见 [ADR-0028](../architecture/adr/0028-npm.md) 与 [npm 发布文档](https://docs.npmjs.com/cli/publish#files-included-in-package)。
