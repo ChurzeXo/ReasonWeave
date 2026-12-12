@@ -2,6 +2,11 @@
 
 All notable changes to this unit will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- `evidence_query` 路径边界比较遵循平台路径语义，兼容 Windows 大小写与盘符差异并继续拦截目录遍历、兄弟路径及异盘访问。
+
 ## [2.10.0] - 2026-12-09
 
 ### Changed & Fixed
