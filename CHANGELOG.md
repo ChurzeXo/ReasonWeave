@@ -1,5 +1,20 @@
 # ReasonWeave Release Notes
 
+## [2.11.9] - 2026-12-12
+
+### ① 版本摘要与升级影响
+修复 2.11.8 从 npm 安装后 Baton 无法启动的问题。接入桩和 MCP 接口均未改变，无需运行 `baton install`。
+
+### ② 按 Unit 分类变更（Fixed）
+- **handoffs** 将 `units/handoffs/path-boundary.mjs` 加入 npm 发布清单，恢复 baton、handoff 与 agent-baton 共用入口的模块加载。
+- **global** 在 npm test 中增加真实打包、离线安装与版本校验。
+
+### ③ E1 实测证据
+使用 2.11.8 源码打包后离线安装，运行入口复现 ERR_MODULE_NOT_FOUND。补齐清单后，安装回归与 CLI 契约测试共 45 项通过。
+
+### ④ 注意事项
+请在每套受影响的 Node 环境中执行 `npm install -g reasonweave@2.11.9`，再用 `baton --version` 确认版本。升级后无需手动补文件。重装旧版 2.11.8 仍会复现问题。
+
 ## [2.11.8] - 2026-12-12
 
 ### ① 版本摘要与升级影响
