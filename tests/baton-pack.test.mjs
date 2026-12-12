@@ -57,6 +57,47 @@ test('offline npm prefixes isolate all published commands, including same-versio
       assert.equal(report.commands.every(c => c.hit.matches), true);
       assert.ok(report.expected.root.includes(dirs[0] === bins[0] ? 'node-A' : 'node-B'));
     }
+    const installed = path.join(cwd,'node-A',...(win ? [] : ['lib']),'node_modules',pkg.name);
+    for (const rel of ['units/worktree/delivery.example.json','units/worktree/delivery.mjs',
+      'units/skills/catalog/rw-start/SKILL.md','units/skills/catalog/rw-close/SKILL.md',
+      'units/mcp-server/src/bridges/session-brief-bridge.mjs']) {
+      assert.ok(fs.existsSync(path.join(installed,rel)),rel);
+    }
+    for (const scenario of ['blank','custom','legacy']) {
+      const dir = path.join(cwd,scenario);
+      fs.mkdirSync(dir);
+      const exec = (cmd,args) => execFileSync(cmd,args,{cwd:dir,encoding:'utf8',
+        env:{...env,PATH:[...bins,process.env.PATH].join(path.delimiter)}});
+      exec('git',['init','-q','-b','main']);
+      const baton = (...args)=>exec(process.execPath,[path.join(installed,pkg.bin.baton),...args]);
+      if (scenario !== 'blank') {
+        for (const f of ['AGENTS.md','constitution.md','.github/workflows/local.yml','.githooks/pre-commit']) {
+          fs.mkdirSync(path.dirname(path.join(dir,f)),{recursive:true});
+          fs.writeFileSync(path.join(dir,f),'custom content\n');
+        }
+      }
+      baton('init','--project',scenario);
+      baton('install','--project');
+      const agent = path.join(dir,'AGENTS.md');
+      const before = fs.readFileSync(agent,'utf8');
+      assert.match(before,/handoff-stub/);
+      baton('install','--project');
+      assert.equal(fs.readFileSync(agent,'utf8'),before);
+      if (scenario !== 'blank') {
+        assert.match(before,/custom content/);
+        for (const f of ['constitution.md','.github/workflows/local.yml','.githooks/pre-commit'])
+          assert.equal(fs.readFileSync(path.join(dir,f),'utf8'),'custom content\n');
+      }
+      if (scenario === 'legacy') {
+        exec('git',['-c','user.name=Test','-c','user.email=test@example.com','commit','--allow-empty','-m','seed']);
+        exec('git',['worktree','add','--detach',path.join(cwd,'external tree')]);
+        fs.mkdirSync(path.join(dir,'.reasonweave'));
+        fs.writeFileSync(path.join(dir,'.reasonweave','delivery.json'),'{"version":0}');
+        const r = spawnSync(process.execPath,[path.join(installed,pkg.bin['baton-worktree']),'delivery','--json'],{cwd:dir,env,encoding:'utf8'});
+        assert.equal(r.status,1);
+        assert.deepEqual(JSON.parse(r.stdout).blockers,['POLICY']);
+      }
+    }
     const old = path.join(cwd, '.local', 'bin');
     fs.mkdirSync(old, { recursive: true });
     const alias = path.join(old, win ? 'rw-mcp.cmd' : 'rw-mcp');
