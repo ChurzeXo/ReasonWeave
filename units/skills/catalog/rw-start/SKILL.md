@@ -71,29 +71,27 @@ Use the project's existing task source and tools. For Baton projects, follow the
 
 After each meaningful step, compare evidence with every acceptance criterion. Continue through implementation, testing, independent review, fixes, and re-verification as required by the project. A local test passing is progress, not proof of whole-goal completion. After three consecutive attempts that do not reduce the core gap, change the hypothesis or report the precise blocker and unlock condition.
 
-## 每轮末尾目标进度回报（Per-Turn Goal Status）
+## 按交付物验收
 
-只要本窗口由 `rw-start` 启动，除纯简短追问外，每轮回复最末尾都必须附下列结构化回报（共 3 行；验收判据可按项换行，不加冗余进度叙述）：
+先确认用户要求交付什么，保留验收条件的“全部满足”或“任选其一”关系。不得为宣告完成而改写目标、追加备选结果或事后缩小范围。
 
-```text
-唯一目标：<一句话可验收目标>
-验收判据：<逐条标注 ✅ 已实证（附命令/证据路径） / ⏳ 进行中 / ❌ 未达标或受阻（原因）>
-窗口裁决：继续本窗（下一步：<动作>） | ✅ 已达标 → 已自动执行 rw-close 存档关窗 | 🛑 明确受阻 → 建议执行 rw-close 存档并换窗（缺：<外部条件/审批人>）
-```
+- 讨论交付回答、取舍和建议。调查、可行性评估或审计在检查充分且证据可复核时，即使结论是不可行或 NO-GO，报告也可判为已完成。区分对象未通过与检查未执行，说明尚未验证的部分。工具故障本身不能证明对象失败。
+- 开发须交付实现并通过相关测试和门禁。发布与真实验收须有相应环境的直接证据。局部测试通过不得推断整体通过。
+- 例如，若明确允许交付缺口报告或实测证据，已证实的完整缺口报告可满足该目标。若要求实际安装验收，缺候选制品或独立账户且无其他可推进工作时，判为等待条件，说明安装后检查未执行。
 
-每轮只选择一个窗口裁决，并用真实证据更新每条验收判据。只有**同时满足**以下全部条件时，Agent 才判定为「已达标」并无需等待用户确认，立即主动加载并执行 `rw-close`：
-1. 全部验收判据均具备**本轮新鲜实证（Exit 0）**（局部测试通过仅是进展，绝不等于整目标完成）；
-2. **无未决假设**或待用户拍板的开放问题；
-3. 所需测试与门禁全绿，且没有未解决的范围或提交问题。
+## 任务进度与窗口去留
 
-若任一条件未满足，严禁自动触发 `rw-close`。这是技能内的工作流，无需写入 AI 客户端命令配置；通过宿主支持的 Skill 机制加载 `rw-close`（Codex 使用 `$rw-close` 或 `/skills`），不要假设所有客户端都支持 `/rw-close`。如果明确受阻，列出缺失条件并建议关窗换窗，等待用户确认后再执行 `rw-close`。
+依据既有任务记录更新证据。以下状态用于判断，不新增 Baton 状态，不要求固定尾注或图标。普通问题直接回答，有实质进展时简报，结束时说明结果、证据和必要的下一步。
 
-## Finish and hand off
+- **已完成**：约定的交付物已有本次可复核的充分证据。结束当前目标，不自动开始新目标。
+- **阶段完成**：仅用于事先约定的阶段，说明整体目标尚余什么。阶段成果可与整体进度同时报告。
+- **进行中**：仍有安全且已授权的工作就继续执行，不得停止在计划或局部依赖上。
+- **等待条件**：剩余工作仅依赖用户决策、审批或外部资源，说明最小所需输入和恢复步骤。可自行检查的 CI 等任务继续跟进。
+- **执行受阻**：存在实质故障且已排查合理替代路径，记录失败证据、尝试、影响和解除条件。项目硬门禁要求停止时立即遵守，不尝试绕过。
 
-- **Complete:** every criterion has fresh, relevant evidence and the project task source records the result. Stop this goal; do not silently start another one in the same window.
-- **Blocked:** record the missing criterion, evidence, attempted paths, why they failed, the human/external condition required, and safe independent work completed.
-- **Continue in another window:** invoke `rw-close` (`$rw-close` / `/rw-close`) to verify clean state, update the branch-bound `continuation` record (`branch`, `baton anchor --commit HEAD`, `## 断点摘要`, `## 已锁定约束`, `baton progress`), and emit a minimal `/rw-start` relay prompt so the next window verifies the actual repository and evidence before resuming.
-- Never claim automatic wakeup or continuation unless the active host provides and has verified it.
+等待或受阻时默认保留本窗。仅当上下文容量不足或确需交接等窗口原因存在时，说明换窗能解决什么，得到确认再执行 `rw-close`。用户已明确要求暂停存档或交接时直接按协议办理。仅在跨窗续办时输出接力提示，不承诺未经验证的自动唤醒。
+
+仅当整体目标已完成、证据已记录、无影响验收的未决问题、范围和提交状态符合项目要求，且所有必需工程门禁都有本次 Exit 0 证据时，主动加载并执行 `rw-close`，无需另行确认。任一条件不满足时严禁自动触发 `rw-close`。用宿主支持的技能入口，实际存档成功后才可声称已存档。收尾失败单独报告，不改变已有验收事实。
 
 ## Anti-Rationalization
 
@@ -105,4 +103,4 @@ After each meaningful step, compare evidence with every acceptance criterion. Co
 | “The checklist is checked, so it is done.” | Verify the underlying evidence and project acceptance rules. |
 | “The next window can infer the constraints.” | Persist constraints, evidence, rejected options, and the next action in the project source. |
 | “The request looks clear enough — start coding immediately.” | Run the Restate Gate first unless the prompt already gives complete, machine-verifiable acceptance criteria. |
-| “The local unit test passed, so auto-trigger `rw-close`.” | Auto-close only when every acceptance criterion has fresh Exit 0 evidence and zero unresolved assumptions remain. |
+| “The local unit test passed, so auto-trigger `rw-close`.” | Check the full deliverable and all applicable gates before automatic closure. |

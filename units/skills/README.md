@@ -27,8 +27,8 @@
 | **`verification-before-completion`** | `NO COMPLETION CLAIMS WITHOUT FRESH VERIFICATION EVIDENCE` | 严禁使用“应该修好了”臆测；必须当场运行完整测试命令核验 Exit 0 |
 | **`brainstorming`** | `EXPLORE INTENT BEFORE BUILDING` | 遇到非简单单行改动，必须先收敛需求，列出方案权衡并形成简明 Design Doc |
 | **`goal-driven-execution`** | `ONE WINDOW, ONE VERIFIABLE GOAL` | 长任务持续对照验收证据推进；进度写入项目既有任务事实源；三轮无进展后换假设或明确受阻 |
-| **`rw-start`** | `READ THE PROJECT STATE, DECLARE ONE GOAL` | 新窗口先读项目状态并确立唯一目标；每轮末尾回报验收证据与窗口裁决，全部判据经验证达标后自动执行 `rw-close` |
-| **`rw-close`** | `VERIFY CLEAN STATE, ANCHOR THE BRANCH CONTINUATION, AND STOP THE WINDOW` | 对称关窗入口：核验干净工作树与 Exit 0 证据、写分支绑定 `continuation`（`branch` + `baton anchor` + 断点摘要 + 已锁定约束 + `baton progress`），输出极简 `/rw-start` 接力卡并终止当前窗口 |
+| **`rw-start`** | `READ THE PROJECT STATE, DECLARE ONE GOAL` | 新窗口先读项目状态并确立唯一目标；按交付物验收并按需回报，等待条件默认留在本窗，满足自动收尾条件后执行 `rw-close` |
+| **`rw-close`** | `VERIFY CLEAN STATE, ANCHOR THE BRANCH CONTINUATION, AND STOP THE WINDOW` | 对称关窗入口：核验干净工作树与 Exit 0 证据、写分支绑定 `continuation`（`branch` + `baton anchor` + 断点摘要 + 已锁定约束 + `baton progress`），仅跨窗续办时输出 `/rw-start` 接力卡 |
 | **`rw-audit`** | `ONE AUDIT TICKET, ONE WINDOW` | 为一个范围建立一份独立双盲审计工单，按项目自身事实设定验收条件 |
 | **`rw-audit-matrix`** | `ONE DIMENSION, ONE TICKET, ONE WINDOW` | 根据当前项目和变更动态推导正交维度，每维度单独建单并派往独立审计窗口 |
 | **`session-window-sop`** | `NO WINDOW WITHOUT A DECLARED SINGLE BOUNDARY AND A VERIFIED ANCHOR` | 开窗先取只读投影并声明唯一边界；关窗前门禁 + 原子提交 + `baton anchor` 落印（ADR-0022） |

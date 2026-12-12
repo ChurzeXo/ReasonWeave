@@ -37,26 +37,26 @@ description: 开窗/关窗双阶段 SOP：新窗口冷启动先取只读投影�
 4. **声明唯一边界**：一句话写出本窗口唯一 Issue/Feature，例如「本窗口只做 X，Y 记入 backlog」。
 5. **挑一个任务**：`backlog ready` 的无阻塞项，或投影 `sources.handoffs.tickets` 中本 lane 唯一的工单；不得全局抢单。
 6. **跑基线**：先跑 `lab doctor` / preflight 冒烟，确认环境没坏再写第一行代码。
-7. **逐轮回报**：由 `rw-start` 启动的窗口按其「每轮末尾目标进度回报」更新验收证据与窗口裁决；全部判据有新鲜证据且门禁通过时自动执行 `rw-close`，无需客户端命令配置或额外确认；明确受阻则列明缺失条件并等待用户确认。
+7. **按需回报**：按 `rw-start` 的交付物和证据规则判断进度，满足全部自动收尾条件时执行 `rw-close`。等待条件或受阻时默认保留本窗。用户明确要求存档或确认跨窗交接时按关窗协议办理。
 
 ## 关窗（Close Window）—— 固定收尾（对称入口：`rw-close` / `/rw-close`）
 
-1. **验证**：跑该任务的最小测试与门禁，保留 Exit 0 证据；禁止「应该修好了」式结论。
-2. **原子提交**：一个任务一个 commit；按 `<type>(<unit>): <description>` 命名，不带无关改动，确认 `git status --porcelain` 干净。
-3. **先落 anchor 与分支绑定**（当前分支的 `continuation` 工单；此时 `HEAD` 必须是刚提交的业务代码提交）：
+1. **验证**：核对约定交付物，保留调查或审计的真实结论和适用门禁的 Exit 0 证据；禁止「应该修好了」式结论。
+2. **原子提交**：无变更时沿用 HEAD，不创建空提交。若既有业务锚点到 HEAD 仅含本单记录提交，核实分支、可达性与逐笔差异后保留原业务锚点，跳过下文的锚定命令。无法核实时停止交接。有变更时一个任务一个 commit；按 `<type>(<unit>): <description>` 命名，不带无关改动，确认 `git status --porcelain` 干净。
+3. **先落 anchor 与分支绑定**（使用当前分支本任务的业务 HEAD。目标完成且无需续办时不新建续办单，无既有单则跳过第 3–5 步）：
    ```bash
    baton anchor <continuation-id> --commit HEAD --repo <目标仓>
    ```
    命令同时写入工单 frontmatter `anchor_commit` 与当前分支 `branch`，防止多分支/多 worktree 并行续办时跨分支误取 anchor；下次开窗按同分支 `anchor..HEAD` 算完整增量。
-4. **更新 continuation SSOT**：越界发现 → `lab backlog add`，不要在当前窗口展开；在既有 `continuation` 工单中维护 `## 断点摘要`（≤3 行）与 `## 已锁定约束`（≤3 行），并追加一条 `baton progress`（`in_progress` 或 `blocked` + 证据路径 + 下一步），投影只读抽取为 `breakpoint_summary` 与 `locked_constraints`，不新建 checkpoint 文件。
+4. **更新 continuation SSOT**：越界发现 → `lab backlog add`，不要在当前窗口展开；在既有 `continuation` 工单中维护 `## 断点摘要`（≤3 行）与 `## 已锁定约束`（≤3 行），仅在任务未完成且需要存档时追加一条 `baton progress`（`in_progress` 或 `blocked` + 证据路径 + 下一步），投影只读抽取为 `breakpoint_summary` 与 `locked_constraints`，不新建 checkpoint 文件。
 5. **若 `.handoffs/` 受 Git 跟踪**，在 anchor 与进度写入后单独提交更新的 continuation 文件，并确认 `git status --porcelain` 干净；不要在该工单提交后重跑 anchor，`anchor_commit` 必须指向前面的业务代码提交。
-6. **输出接力卡并关窗**：输出极简 `/rw-start` 接力提示词（含 `cwd`、分支、`continuation` 工单 ID 与下一目标），并向用户明确声明「本窗口已存档，请关闭并新开窗口」。不要在同一窗口继续下一个任务。
+6. **结束当前目标**：仅在跨窗续办时输出接力卡（`/rw-start`、`cwd`、分支、`continuation` 工单 ID 与下一目标）。没有后续任务时不要求新开窗口。
 
 ## 失败与停止条件
 
 - 任一必需源（backlog / handoffs / git）不可用 → `verdict=BLOCKED`，停止，不手工拼接"差不多"的结论。
 - anchor 不存在 / 不可达 / 不在当前分支历史 → 边界不可判定，停止并交人；禁止回退成「干净交接」。
-- 测试未通过 → 不提交、不写 anchor、不关窗。
+- 必需工程门禁测试未通过 → 不提交、不写 anchor、不关窗。
 
 ## Red Flags（出现即停）
 
