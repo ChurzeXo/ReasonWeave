@@ -201,11 +201,18 @@ function writeScopeForWorktree(commonDir, wtPath, scopeData) {
     include: scopeData.include ?? prev.include ?? [],
     exclude: scopeData.exclude ?? prev.exclude ?? [],
     ttlHours: scopeData.ttlHours !== undefined ? scopeData.ttlHours : (prev.ttlHours ?? null),
+    paused: scopeData.paused ?? prev.paused ?? false,
     baseSha: scopeData.baseSha ?? prev.baseSha ?? null,
     createdAt: prev.createdAt || nowIso,
     updatedAt: nowIso,
   };
-  fs.writeFileSync(file, JSON.stringify(payload, null, 2) + '\n', 'utf-8');
+  const temp = file + '.' + crypto.randomUUID() + '.tmp';
+  try {
+    fs.writeFileSync(temp, JSON.stringify(payload, null, 2) + '\n', {flag:'wx'});
+    fs.renameSync(temp,file);
+  } finally {
+    fs.rmSync(temp,{force:true});
+  }
   return payload;
 }
 
@@ -464,6 +471,16 @@ function inspectWorktreeDetails(entry, { repoRoot, commonDir, baseRef, ttlHours,
   };
 }
 
+function lockScope(commonDir,id) {
+  const lock = path.join(commonDir,'reasonweave-allocate.lock');
+  fs.writeFileSync(lock,JSON.stringify({pid:process.pid,id,started:new Date()}),{flag:'wx'});
+  process.once('exit',()=>fs.unlinkSync(lock));
+}
+
+function expired(scope) {
+  return scope?.ttlHours > 0 && !(Date.parse(scope.updatedAt) + scope.ttlHours * 3600000 > Date.now());
+}
+
 function allocationGuard(id, options, commonDir, repoRoot) {
   const current = runGit(['rev-parse','--show-toplevel']);
   const config = path.join(repoRoot,'.reasonweave','delivery.json');
@@ -481,9 +498,7 @@ function allocationGuard(id, options, commonDir, repoRoot) {
   if (!options.owner || !options.include.length || options.base !== 'origin/'+p.base ||
       !(options.ttlHours === undefined || options.ttlHours > 0)) throw Error('OWNER_SCOPE_BASE');
   const base = git('rev-parse','--verify','refs/remotes/'+options.base+'^{commit}');
-  const lock = path.join(commonDir,'reasonweave-allocate.lock');
-  fs.writeFileSync(lock,JSON.stringify({pid:process.pid,id,started:new Date()}),{flag:'wx'});
-  process.once('exit',()=>fs.unlinkSync(lock));
+  lockScope(commonDir,id);
   const entries = parsePorcelainWorktrees(repoRoot);
   if (!entries.length) throw Error('WORKTREE_LIST');
   const target = path.join(repoRoot,'.worktrees',id);
@@ -549,7 +564,7 @@ function allocate(ticketId, options = {}) {
   if (isAlreadyAllocated && fs.existsSync(targetPath)) {
     const savedScope = readScopeForWorktree(commonDir, targetPath);
     if (isAlreadyAllocated.shortBranch !== branchName || isAlreadyAllocated.locked ||
-        savedScope?.branch !== branchName || savedScope.ticketId !== cleanId ||
+        savedScope?.paused || expired(savedScope) || savedScope?.branch !== branchName || savedScope.ticketId !== cleanId ||
         (options.owner && savedScope.owner !== options.owner) ||
         ['include', 'exclude'].some(k => options[k]?.length && JSON.stringify(options[k]) !== JSON.stringify(savedScope[k]))) {
       console.error('OWNER_OR_SCOPE_MISMATCH: inspect scope before resuming');
@@ -618,7 +633,7 @@ function prune(ticketId, options = {}) {
   const entry = entries.find(e => normalizePathKey(e.path) === normTarget);
   const scope = readScopeForWorktree(commonDir, targetPath);
   if (entry || fs.existsSync(targetPath)) {
-    if (!entry || entry.locked || entry.shortBranch !== branchName ||
+    if (scope?.paused || !entry || entry.locked || entry.shortBranch !== branchName ||
         scope?.ticketId !== cleanId || scope.branch !== branchName ||
         !fs.existsSync(getScopeFilePath(commonDir, targetPath)) ||
         fs.realpathSync(targetPath) !== targetPath ||
@@ -918,8 +933,8 @@ function resolveTargetWorktreePath(repoRoot, idOrPath, explicitPath) {
 
 function handleScopeCommand(subArgs) {
   const action = subArgs[0] || 'show';
-  if (!['set', 'show', 'clear', 'rm', 'check'].includes(action)) {
-    console.error(`❌ 未知 scope 子命令: ${action}（须为 set | show | clear | rm | check）`);
+  if (!['set', 'show', 'clear', 'rm', 'check', 'renew', 'pause', 'resume'].includes(action)) {
+    console.error(`❌ 未知 scope 子命令: ${action}（须为 set | show | clear | rm | check | renew | pause | resume）`);
     process.exit(2);
   }
   const opts = parseCliArgsStrict(subArgs.slice(1));
@@ -929,6 +944,29 @@ function handleScopeCommand(subArgs) {
   }
   const { repoRoot, commonDir } = getGitContext();
   const targetPath = resolveTargetWorktreePath(repoRoot, opts.positionals[0], opts.path);
+
+  if (action !== 'show') lockScope(commonDir,opts.positionals[0]);
+  const prior = readScopeForWorktree(commonDir,targetPath);
+  if (['pause','resume','renew'].includes(action)) {
+    const registered = parsePorcelainWorktrees(repoRoot).find(e => e.path === targetPath);
+    if (!prior || !fs.existsSync(getScopeFilePath(commonDir,targetPath)) ||
+        !registered || registered.locked || registered.prunable || !registered.shortBranch ||
+        registered.shortBranch !== prior.branch || prior.path !== targetPath ||
+        !opts.owner || opts.owner !== prior.owner || prior.ticketId !== opts.positionals[0] ||
+        (action === 'renew' && prior.paused) || (opts.ttlHours !== undefined && opts.ttlHours <= 0)) {
+      console.error('LEASE_IDENTITY_OR_STATE');
+      process.exit(1);
+    }
+    const scope = writeScopeForWorktree(commonDir,targetPath,{
+      paused:action === 'pause', ttlHours:opts.ttlHours ?? (prior.ttlHours || DEFAULT_TTL_HOURS),
+    });
+    console.log(JSON.stringify({ok:true,action,scope}));
+    return;
+  }
+  if (action !== 'show' && prior && (prior.paused || prior.baseSha)) {
+    console.error('LEASE_PROTECTED: use pause, resume or renew');
+    process.exit(1);
+  }
 
   if (action === 'set') {
     const entries = parsePorcelainWorktrees(repoRoot);
@@ -1134,6 +1172,9 @@ function runScopeCheck(opts = {}) {
   );
 
   const violations = [];
+  if (scope?.paused) violations.push({file:'',reason:'lease_paused'});
+  if (expired(scope)) violations.push({file:'',reason:'lease_expired'});
+  if (scope?.baseSha && scope.branch !== branch) violations.push({file:'',reason:'lease_branch'});
   const allowMain = opts.allowMain || [];
   let protectMainBlocked = false;
 
@@ -1287,6 +1328,7 @@ Baton Worktree CLI — Agent 物理隔离调度引擎 (units/worktree v${WORKTRE
       全景巡检全部 worktree（含外部目录）：ahead/behind、僵尸树、dirty 数、TTL 超期、
       Scope 越界修改与跨 worktree 热点文件重叠预警。
 
+  baton-worktree scope <pause|resume|renew> ID --owner LANE [--path PATH] [--ttl-hours N] [--json]
   baton-worktree scope <set|show|clear> [<ticket-id>] [--path <dir>] [--include <globs>] [--exclude <globs>] [--ttl-hours <n>] [--owner <lane>] [--json]
       管理指定 worktree 的允许修改文件范围声明（存放在 .git 公共目录，零工作区污染）。
 

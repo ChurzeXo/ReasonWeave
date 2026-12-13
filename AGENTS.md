@@ -19,6 +19,12 @@
 - **目标驱动长任务（ADR-0023 Proposed 试点）**：仅试点窗口按需采用，复用既有 Issue/Baton 作 SSOT；`progress` 仅追加 `in_progress|blocked`，连续三轮未减核心阻断须重评或报阻断。
 - **Doc-Code 联动对齐**：动版本/接入桩须联动 `VERSION.md`/`CHANGELOG.md`/`README.md`/`INSTALL.md`/`使用说明.md`/`docs/CONSUMER-PROMPTS.md`；动 CLI 须联动文档与 `tests/cli-contract.test.mjs`；动架构纪律必立 ADR 并沉淀 Playbook；纯内部重构禁制造全局文档噪音。
 
+## 自主工作区与交付核验
+
+- 按 [Playbook §29](units/playbook/docs/29-delivery.md) 核对同一任务的 Baton、Scope、工作树和远端。归属不明时暂停。独立工作树不得接管正式运行时。
+- 在研发授权内自主测试、原子提交、推送本人任务分支、创建或更新草稿 PR、跟踪并修复 CI。写操作超时先查远端，禁止盲重试。
+- 项目显式启用策略后按 §29 分配与续期。核对最新 HEAD、真实门禁日志和独立签章。证据不全不得报告就绪，合并与发布分别授权，回收条件不明时保留现场。
+
 ## Git 分支、Worktree 与提交纪律（T12 / ADR-0020）
 1. **Protected Main**：`main` 为唯一 SSOT 与发布主干，禁直推与强推；所有变更须经任务分支与 PR/MR 合流。
 2. **分支决策与命名**：按 `<type>/<unit>/<desc>` 命名（如 `feat/handoffs/...`, `arch/skills/...`，工单隔离 `ticket/<id>`），禁游离分支；跨 ≥2 个 Unit 或改宪法/公共契约强制开 `arch/*` 分支并按 Unit 拆原子 commit + 审计/架构 PR；并发或耗时验证强制用 `baton-worktree allocate` 隔离。
@@ -46,8 +52,10 @@
 
 <!-- handoff-stub:v2.1 begin -->
 <!-- generated — do not edit -->
-<!-- stub:sha256:a34afaba -->
+<!-- stub:sha256:8f1709bd -->
 ### Agent Baton (Handoff) 接入桩（轻量韧性版 · 细则以 $(lab path handoffs)/README.md 契约为准）
+
+**工作区治理（按项目启用）**：发现 .reasonweave/delivery.json 时，先核对任务、Scope、负责人和远端基准。worktree 票用 baton forward ID --scope GLOB --base origin/BASE --wait。交付前调用 reasonweave_delivery_status 或 baton-worktree delivery --json。CI 通过不授予合并、发布或回收权限。详见 ReasonWeave Playbook §29。
 
 **核心守卫与身份（强制）**
 - **物理工作区边界**：会话严格绑定当前宿主工作区，严禁跨仓 cd 操作外部代码；跨仓请输出交接提示词引导人类在目标仓 Agent 会话中派发。

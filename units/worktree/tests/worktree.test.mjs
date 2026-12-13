@@ -471,3 +471,25 @@ it('A01 A03 A04 A12 B01 B04 policy checkout from bare remote, no cache aliases',
     assert.match(clash.stderr,/COLLISION/);
   } finally { fs.rmSync(root,{recursive:true,force:true}); }
 });
+
+it('A10 lease operations preserve identity, enforce pause and refuse takeover', () => {
+  const root = initRepo();
+  try {
+    const run = (...args) => runWt(root,args);
+    const allocate = ['allocate','lease','--scope','src/**','--owner','impl','--ttl-hours','1'];
+    assert.equal(run(...allocate).status,0);
+    const op = (action,owner='impl')=>run('scope',action,'lease','--owner',owner,'--json');
+    assert.equal(op('pause','other').status,1);
+    assert.equal(op('pause').status,0);
+    assert.equal(run(...allocate).status,1);
+    const blocked = run('scope','check','lease','--files','src/test','--json');
+    assert.match(blocked.stdout,/lease_paused/);
+    assert.equal(blocked.status,1);
+    assert.equal(op('renew').status,1);
+    assert.equal(op('resume').status,0);
+    const renewed = JSON.parse(op('renew').stdout).scope;
+    assert.deepEqual(renewed.include,['src/**']);
+    assert.equal(renewed.owner,'impl');
+    assert.equal(run(...allocate).status,0);
+  } finally {fs.rmSync(root,{recursive:true,force:true});}
+});

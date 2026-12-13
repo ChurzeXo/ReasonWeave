@@ -77,11 +77,19 @@ test('offline npm prefixes isolate all published commands, including same-versio
         }
       }
       baton('init','--project',scenario);
-      baton('install','--project');
+      const lang = scenario === 'blank' ? 'en' : 'zh';
+      if (scenario === 'legacy') {
+        fs.appendFileSync(path.join(dir,'AGENTS.md'),
+          '<!-- handoff-stub:v2.1 begin -->\n<!-- generated — do not edit -->\n<!-- stub:sha256:a34afaba -->\nold stub\n<!-- handoff-stub:v2.1 end -->\n');
+      }
+      baton('install','--project','--lang',lang);
       const agent = path.join(dir,'AGENTS.md');
       const before = fs.readFileSync(agent,'utf8');
-      assert.match(before,/handoff-stub/);
-      baton('install','--project');
+      assert.equal(before.match(/handoff-stub:v2.1 begin/g)?.length,1);
+      assert.match(before,/reasonweave_delivery_status/);
+      assert.match(before,lang === 'en' ? /Project workspace policy/ : /工作区治理（按项目启用）/);
+      assert.doesNotMatch(before,/old stub/);
+      baton('install','--project','--lang',lang);
       assert.equal(fs.readFileSync(agent,'utf8'),before);
       if (scenario !== 'blank') {
         assert.match(before,/custom content/);

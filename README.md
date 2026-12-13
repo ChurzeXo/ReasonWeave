@@ -1,5 +1,7 @@
 # ReasonWeave — Agent 工程能力库 (Agent Engineering Framework & Toolkit)
 
+> 工作区治理试点（尚未发布）。参见 [安装与升级](INSTALL.md) 和 [工作区交付流程](units/playbook/docs/29-delivery.md)。先确认项目策略和运行时归属，再分配工作树。使用 `baton-worktree delivery --json` 核对当前 SHA 的 CI，另行复核门禁日志、签章与合并授权。
+
 > 默认采用当前 Node 环境的 npm 正式安装。先运行 `lab doctor --json` 核对全部命令。源码模式须显式指定 `REASONWEAVE_DEV_ROOT`，仅在获得授权的稳定主检出手动链接。临时工作树使用 `npm test` 或 `node scripts/test-isolated.mjs doctor --json`。详见[隔离验证与恢复](units/playbook/docs/28-runtime-ownership.md)。
 
 > 一套**可复用的 Agent / AI 辅助工程纪律机件与规范全集**（原 lab-agent-toolkit，现已全面更名并以 ReasonWeave 为唯一权威标准；采用 ZSpec / AEF v1.0 架构）。  
@@ -362,8 +364,10 @@ codex mcp add reasonweave -- rw-mcp start
 
 <!-- handoff-stub:v2.1 begin -->
 <!-- generated — do not edit -->
-<!-- stub:sha256:a34afaba -->
+<!-- stub:sha256:8f1709bd -->
 ### Agent Baton (Handoff) 接入桩（轻量韧性版 · 细则以 $(lab path handoffs)/README.md 契约为准）
+
+**工作区治理（按项目启用）**：发现 .reasonweave/delivery.json 时，先核对任务、Scope、负责人和远端基准。worktree 票用 baton forward ID --scope GLOB --base origin/BASE --wait。交付前调用 reasonweave_delivery_status 或 baton-worktree delivery --json。CI 通过不授予合并、发布或回收权限。详见 ReasonWeave Playbook §29。
 
 **核心守卫与身份（强制）**
 - **物理工作区边界**：会话严格绑定当前宿主工作区，严禁跨仓 cd 操作外部代码；跨仓请输出交接提示词引导人类在目标仓 Agent 会话中派发。

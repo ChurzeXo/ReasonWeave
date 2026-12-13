@@ -190,6 +190,30 @@ WorkBuddy 侧是 **Skill 目录挂载**，调用方式以 WorkBuddy 原生 Skill
 
 Skill 目录和单项工作流见 [`units/skills/README.md`](units/skills/README.md)。
 
+## 工作区治理试点（ADR-0033，按项目选择）
+
+**先确认安装能力。** 已发布的 2.12.1 不含本试点。不要仅凭版本号判断开发副本。运行以下只读检查，确认命令同根、帮助列出 delivery、pause、--scope 和 --base。MCP 客户端刷新后核对 tools/list 中的 reasonweave_delivery_status。缺件时停止启用，保留旧配置。
+
+```sh
+lab doctor --json
+baton-worktree --help
+baton forward --help
+baton link --check
+```
+
+1. **预览。** 在隔离副本使用临时 HOME、prefix 和缓存，比较升级前后的文件。空项目执行一次 `baton init`。存量项目保留原 Hub 和手写区，使用 `baton install --project` 在副本刷新桩。检查 git diff 和新增文件，核对自定义 Hook、CI、宪法、ADR、忽略规则及真实入口。此命令会写文件，不能当作只读预览。
+2. **选择模式。** 未配置策略时保留旧分配行为。试点要求 GitHub.com、已认证的 gh 和已核验的 origin。参考包内 [示例](units/worktree/delivery.example.json) 在消费方任务分支准备 .reasonweave/delivery.json。字段 version 固定为 1，repository 填 owner/repo，base 填本项目基准分支，checks 填实际 GitHub Actions 作业名，gates 填必需 pre-commit.d 文件名，maxActive 填附加树配额。不得删减必需检查。非 GitHub 项目不启用此适配器。未知版本须人工迁移。
+3. **启用。** 用该项目独立 PR 审查策略与 .worktrees/ 忽略规则，主检出采纳后再分配。已有树先核验归属与租期。不得让临时树执行全局安装。核对 fetch 和 push URL、远端 SHA、同源票和已有 PR，运行 `git fetch origin main` 后按下例选一条路径。替换 main、ID、impl 和范围。
+
+   ```sh
+   # worktree 工单，由发起会话转递并监听
+   baton forward ID --scope 'src/**,tests/**' --base origin/main --wait
+   # 无工单的独立开发任务，单独分配
+   baton-worktree allocate ID --owner impl --scope 'src/**,tests/**' --base origin/main --json
+   ```
+4. **核验。** 在任务树运行 `baton-worktree delivery --json`。读 checkedSha 和 blockers。即使 ciPassed 为 true，必需 Hook 执行证据无法验证时仍返回 1。按 [§29](units/playbook/docs/29-delivery.md) 复核日志、独立审计与人工授权。策略模式保留工作树，禁止自动强删。
+5. **升级与回退。** 桩指纹按中英文分别生成。仅在获授权的消费方任务树应用已预览的改动，复跑安装并确认无二次差异。部分失败时保留现场，从备份逐项恢复本次修改并复核指纹，已合入的改动通过回退 PR 处理。勿覆盖并行修改、手写配置或正式运行时。
+
 ## 3. 验证安装 (Health Check)
 
 ```bash
@@ -207,7 +231,7 @@ rw-mcp inspect    # 检视 26 项 MCP 工具、Tasks、Skills over MCP 与 Elici
 
 ## 4. 升级：已安装老版本的消费方（本次必读）
 
-### 4.0 一键全自动批量同步（强烈推荐）
+### 4.0 批量同步（写操作，仅限逐仓授权后）
 
 先运行 `lab doctor`。如果任一正式命令缺失或指向其他安装，体检与同步将退出 1。按输出核对命中路径和期望引擎，备份并移开旧链接，把同一安装的 bin 目录置于 PATH 首位。Windows 可用 `Get-Command lab,baton,handoff -All`，macOS/Linux 可用 `type -a lab baton handoff`。
 
@@ -228,7 +252,7 @@ lab sync-consumers /path/to/parent_dir
 1. **安装或重跑 `npm link`**：全局 bin shim 只在 `npm link` / `npm install -g` 时生成；发布新增命令后，旧的软链不会凭空多出新命令。
 2. **重跑 `baton install`**：当 `STUB_BODY` 接入桩正文规则变动时（`stub:sha256` 变更），旧桩留在 `AGENTS.md` / `CLAUDE.md` / `GEMINI.md` / `README.md` 及全局载体里会被 `baton link --check` 判「桩内容漂移」并 **exit 1**；若后续只是其余 Unit 小步发版未动桩正文，`stub:sha256` 保持不变，消费方无需重刷。
 
-> 本次 v2.11.2 未变动 `STUB_BODY`（沿用 `stub:sha256:a34afaba`）；已升级至 v2.5.1/v2.5.2/v2.5.3 桩指纹的消费项目无需重刷接入桩（若仍停留在更早旧桩，重跑一次 `baton install` 即可）。
+> 本试点更换了中英文桩指纹。旧项目需要先预览差异，确认后执行 `baton install --project`。仅需刷新项目载体时不得写入全局配置。
 
 ### 4.2 上游 lab 仓（整台机器做一次）
 
@@ -307,7 +331,8 @@ baton install / baton link / baton doctor                # 接入桩 / shim / �
 ### 5.3 隔离、审计与新单元
 
 ```bash
-baton-worktree allocate <id>            # 分配隔离工作树；list / status / prune / clean-all
+baton-worktree allocate <id>            # 兼容模式。策略模式须附 owner、scope 和 base
+baton-worktree delivery --json          # 试点，核对当前提交与 CI
 baton-audit-runner run <id> --auto-receipt   # 无上下文重跑验收，Exit 0 才签发回执
 lab orphan test-solver                 # S1–S3 求解器自检
 lab orphan scan [--stack auto|android|python|web] [--out candidates.json]

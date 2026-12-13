@@ -5,14 +5,17 @@
 ## 关键红线速查
 1. **反未接线与物理门禁（ADR-0009 · 与 `AGENTS.md` 等价）**：新增原语/子命令/导出必须在同一次提交完成「实现 → 注册 → 主入口可见」垂直切片；本仓 Fast Gate 挂载于 `core.hooksPath=.githooks`（`10-review-gate` + `15-worktree-scope` + `30-orphan-guard`），**禁止 `--no-verify`**，审计首查孤儿接线。
 2. **多 Unit 分支、Worktree 与原子提交（T12 / ADR-0020 / ADR-0027）**：`main` 禁止直推强推；特性分支按 `<type>/<unit>/<desc>` 命名；并发/长任务强制独立 Worktree 并登记 Scope；严禁跨 Unit 杂糅提交，各 Unit 同步维护 `CHANGELOG.md`。
-3. **Lockstep 版本与 Release（ADR-0025）**：根目录 `package.json` 为唯一版本源，11 个 `units/*/VERSION.md` 同步对齐；发版严格遵循 [SOP-05](docs/sop/05-release-pr-merge-github-release-sop.md)（`npm test` / `npm pack --dry-run` / `baton link --check` 全绿后打 tag、发 npm、建 GitHub Release 并分别核验）。
+3. **版本与发布（ADR-0029）**：版本以根 package.json 为准。仅经授权后推送单个版本 Tag 触发 CI 发布，禁止直推主干、手工发包或手建 Release。按 [AGENTS.md](AGENTS.md) 和 [SOP-05](docs/sop/05-release-pr-merge-github-release-sop.md) 核验。
 4. **Windows 跨平台红线**：兼容相对变量 shim（`%dp0%`/`$basedir`）与 `realpathSync` junction 穿透，路径大小写与 `CRLF/LF` 归一化，核心 I/O 退避重试防 `EBUSY/EPERM`（细则见 `AGENTS.md` 与 `INSTALL.md §2.4`）。
 5. **跨窗口续办与接入桩（ADR-0022）**：冷启动先调 `reasonweave_session_brief`，`main` 上续办特性自动切到唯一匹配 worktree；下方 Baton 接入桩由 `baton install` 生成并按 `stub:sha256` 校验，严禁手工编辑。
+6. **工作区治理**：按 [AGENTS.md](AGENTS.md) 和 [Playbook §29](units/playbook/docs/29-delivery.md) 核对任务归属、交付证据与独立授权。
 
 <!-- handoff-stub:v2.1 begin -->
 <!-- generated — do not edit -->
-<!-- stub:sha256:a34afaba -->
+<!-- stub:sha256:8f1709bd -->
 ### Agent Baton (Handoff) 接入桩（轻量韧性版 · 细则以 $(lab path handoffs)/README.md 契约为准）
+
+**工作区治理（按项目启用）**：发现 .reasonweave/delivery.json 时，先核对任务、Scope、负责人和远端基准。worktree 票用 baton forward ID --scope GLOB --base origin/BASE --wait。交付前调用 reasonweave_delivery_status 或 baton-worktree delivery --json。CI 通过不授予合并、发布或回收权限。详见 ReasonWeave Playbook §29。
 
 **核心守卫与身份（强制）**
 - **物理工作区边界**：会话严格绑定当前宿主工作区，严禁跨仓 cd 操作外部代码；跨仓请输出交接提示词引导人类在目标仓 Agent 会话中派发。

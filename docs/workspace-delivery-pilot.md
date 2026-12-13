@@ -16,7 +16,7 @@
 |Backlog / ADR / Spec Guard|backlog ready、ADR INDEX、spec-guard|保留原职责，无额外交付数据库。业务级 Spec Guard NOT VERIFIED|
 |GitHub / §22、24、25|gh、workspace.yml，PR36 修复后检查通过|删除 §22 直推路径。只读 delivery 观测，Skill 编排写操作。无服务器保护保证|
 |运行时 / ADR-0032|bin/runtime.mjs、doctor、baton-pack.test.mjs|复用物理归属，双 prefix 及同版本 MCP 遮蔽。驻留 Host NOT VERIFIED|
-|消费桥 / §26、28|baton init、install --project、rw-start、rw-close、MCP|模拟空白、自定义、旧策略项目。保留原桩指纹，sync-consumers 不执行。真实升级 NOT VERIFIED|
+|消费桥 / §26、28|baton init、install --project、rw-start、rw-close、MCP|模拟空白、自定义、旧策略项目。按模板更新双语桩指纹，sync-consumers 不执行。真实升级 NOT VERIFIED|
 |发布 / ADR-0029|publish-package.yml|仅 tag 发布，不复用发布权限跑 PR 测试。正式发布 NOT_RUN|
 
 ## 验收记录与局限

@@ -182,3 +182,33 @@ describe('Worktree & .handoffs cancel/archive residue prevention', () => {
     assert.equal(rRecvProg.status, 0, rRecvProg.stderr);
   });
 });
+
+it('policy forwarding requires scope before transition and reuses the registered checkout', () => {
+  const root = createWorktreeTestRepo();
+  try {
+    const env = {BATON_SESSION_ID:'policy-creator'};
+    const run = (...args) => runBaton(root,args,env);
+    fs.mkdirSync(path.join(root,'.reasonweave'));
+    fs.writeFileSync(path.join(root,'.reasonweave','delivery.json'),JSON.stringify({
+      version:1,repository:'acme/app',base:'trunk',maxActive:1,gates:[],checks:['test'],
+    }));
+    fs.writeFileSync(path.join(root,'.gitignore'),'.worktrees/\n');
+    execSync('git remote add origin https://github.com/acme/app.git && git update-ref refs/remotes/origin/trunk HEAD',{cwd:root});
+    const id = ticketIdFrom(run('new','impl','task','policy','--from','coordinator','--workspace','worktree').stdout);
+    const ticket = () => fs.readFileSync(path.join(root,'.handoffs','handoffs',id+'.md'),'utf8');
+    const forward = (...flags) => run('forward',id,'--as','coordinator','--no-wait',...flags);
+    const bad = forward();
+    assert.equal(bad.status,1,bad.stdout);
+    assert.match(bad.stderr,/WORKSPACE_BLOCKED/);
+    assert.match(ticket(),/status: draft/);
+    for (let i=0;i<2;i++) {
+      const good = forward('--scope','src/**','--base','origin/trunk');
+      assert.equal(good.status,0,good.stderr);
+      assert.match(ticket(),/status: forwarded/);
+      assert.deepEqual(fs.readdirSync(path.join(root,'.worktrees')),[id]);
+    }
+    const wrong = forward('--scope','other/**','--base','origin/trunk');
+    assert.equal(wrong.status,1);
+    assert.match(wrong.stderr,/OWNER_OR_SCOPE_MISMATCH/);
+  } finally { fs.rmSync(root,{recursive:true,force:true}); }
+});

@@ -36,7 +36,7 @@ export function evaluate(p, branch, sha, prs, runs, checkedSha = sha) {
 // Only observes. No PR response, check or local flag grants merge or cleanup authority.
 export function inspectDelivery({root, scope, entries, matches, version}) {
   const out = {engine:'baton-worktree-delivery',version,fallback:false,ok:false,
-    mergeAuthorized:false,retireAuthorized:false,audit:'UNVERIFIED',blockers:[]};
+    ciPassed:false,deliveryReady:false,mergeAuthorized:false,retireAuthorized:false,audit:'UNVERIFIED',blockers:[]};
   const run = (exe,...args) => execFileSync(exe,args,{cwd:root,timeout:20000,
     stdio:['ignore','pipe','pipe'],encoding:'utf8'}).trim();
   const git = (...args) => run('git',...args);
@@ -57,6 +57,7 @@ export function inspectDelivery({root, scope, entries, matches, version}) {
     if (!branch || [p.base,'main','master'].includes(branch)) block('PROTECTED');
     if (!scope?.owner || !scope.include?.length || scope.branch !== branch ||
         scope.path !== root || !scope.ticketId) block('SCOPE');
+    if (scope?.paused) block('LEASE_PAUSED');
     if (!(scope?.ttlHours > 0 && Date.parse(scope.updatedAt)+scope.ttlHours*3600000 > Date.now())) block('LEASE');
     if (entries.length-1 > p.maxActive) block('QUOTA');
     if (git('status','--porcelain','--untracked-files=all')) block('DIRTY');
@@ -95,7 +96,8 @@ export function inspectDelivery({root, scope, entries, matches, version}) {
     const prs = api('pulls?state=all&per_page=100&head='+encodeURIComponent(p.repository.split('/')[0]+':'+branch));
     const pr = prs.length === 1 ? prs[0] : null;
     let target = sha;
-    if (pr?.merged_at) {
+    if (pr?.merged_at && pr.head.sha === sha && pr.head.ref === branch &&
+        pr.head.repo?.full_name === p.repository && pr.base.ref === p.base) {
       out.merged = true;
       const result = pr.merge_commit_sha;
       if (!/^[a-f0-9]{40}$/.test(result) || !['ahead','identical'].includes(api('compare/'+result+'...'+base).status))
@@ -117,7 +119,10 @@ export function inspectDelivery({root, scope, entries, matches, version}) {
           git('branch','--show-current') !== branch ||
           api('commits/'+encodeURIComponent(p.base)).sha !== base) block('HEAD_CHANGED');
     }
-    out.ok = !out.blockers.length && out.state === 'CI_PASSED';
+    out.ciPassed = out.state === 'CI_PASSED' && !out.blockers.includes('HEAD_CHANGED') &&
+      !out.blockers.includes('INCOMPLETE_CHECKS');
+    if (out.hookExecution === 'UNVERIFIED') block('HOOK_EXECUTION_UNVERIFIED');
+    out.ok = out.ciPassed && !out.blockers.length;
   } catch (e) {
     block(stage);
     out.state = 'BLOCKED';

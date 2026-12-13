@@ -1,5 +1,11 @@
 # ReasonWeave Release Notes
 
+## [Unreleased]
+
+- 中英文 Baton 受管桩加入可选交付策略指针。旧项目在隔离副本预览，再按项目授权使用 baton install --project。未启用策略的项目无需创建策略文件。
+- Worktree 工单在转递前验证分配、负责人和范围。增加租约操作，区分 CI 与交付就绪。MCP 新增只读 reasonweave_delivery_status，客户端更新后需刷新工具列表。
+- Gemini 和 Claude 发布指引统一到 ADR-0029。无正式发版、全局安装或消费方同步。
+
 ## [2.12.1] - 2026-12-12
 
 ### ① 版本摘要与升级影响
