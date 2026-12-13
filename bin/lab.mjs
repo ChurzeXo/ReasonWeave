@@ -29,7 +29,8 @@ ReasonWeave CLI · v${LAB_VERSION} (AEF v1.0 · alias: lab, rw)
   lab list [选项]             分级列出可用 Unit（--adopted / --pointers / --json）
   lab path [unit]             获取某个 Unit (或 lab 根目录) 的安装绝对路径
   lab doctor [--mcp] [--json] 检查 PATH 与引擎一致性（--mcp 体检本机 MCP 宿主配置重复挂载/失效路径）
-  lab sync-consumers [dir]    全自动批量同步并刷新所有下游消费方 (接入桩/配置/合规体检)
+  lab sync-consumers [dir]    只读清点指定目录下消费方
+  lab consumer inspect|plan|apply|recover
   lab release verify [ver]    核验发布四对象 (PR 合流/tag/npm/Release)，缺任一项非零退出
   lab baton [cmd]             调用工作流跨仓/仓内交接中枢 (别名: lab handoff)
   lab worktree [cmd]          Agent 物理工作树隔离与全景巡检 (allocate/prune/list/audit/scope; 别名: lab baton-worktree)
@@ -513,7 +514,9 @@ function doctor(doctorArgs = []) {
   }
 }
 
+import {bootstrapOnly,safePath} from './consumer.mjs';
 function migrate(targetDir, isDryRun) {
+  if (!isDryRun) throw Error('READ_ONLY: use lab migrate --dry-run and review changes');
   const root = path.resolve(process.cwd(), targetDir || '.');
   console.log(`\n🚀 开始扫描并迁移目录: ${root} ${isDryRun ? '(预览模式 --dry-run)' : ''}`);
 
@@ -613,6 +616,18 @@ function initProject(projectName, extraArgs = []) {
 
   console.log(`\n🚀 \x1b[1;36m[Lab AEF v1.0]\x1b[0m 正在一键初始化全套工程规范: \x1b[32m${name}\x1b[0m\n`);
 
+  bootstrapOnly(cwd);
+  if(/[\/\\:\x00-\x1f]/.test(name) || name==='.' || name==='..') throw Error('INVALID_PROJECT');
+  for (const file of [
+    '.gitignore','.handoffs/.handoff-hub.json','constitution.md','group/product/intent.md',
+    'group/architecture/dependency-graph.md','group/contracts/api.md','docs/adr/INDEX.md',
+    'docs/adr/templates/adr-template.md',`docs/adr/0001-${name}-bootstrap.md`,
+    'docs/backlogs/IRONRULES.md','docs/backlogs/template.md','scripts/preflight.sh',
+    'scripts/check-wrapup.sh','docs/templates/wrap-up.md','preflight.conf','GEMINI.md',
+    '.githooks/pre-commit','.githooks/pre-commit.d/20-preflight','.githooks/pre-commit.d/30-orphan-guard'
+  ]) safePath(cwd,file);
+  for(const file of ['AGENTS.md','CODEBUDDY.md','CLAUDE.md','README.md','.cursorrules','.github/copilot-instructions.md']) safePath(cwd,file);
+  for(const f of ['group/product','group/architecture','group/contracts','units','specs','docs/backlogs','docs/adr/templates','docs/templates','scripts','.githooks/pre-commit.d','.handoffs/handoffs','.handoffs/receipts','.handoffs/archive','.github']) safePath(cwd,f);
   // 1. 基础目录骨架
   const dirs = [
     'group/product',
@@ -787,38 +802,27 @@ BACKLOG_TYPE="类型"
   // 6. Git Pre-Commit 分发器与门禁自动挂载
   const hookDispatcherSrc = path.join(UNITS_DIR, 'preflight', 'templates', 'pre-commit');
   const hookDispatcherDest = path.join(cwd, '.githooks', 'pre-commit');
-  if (fs.existsSync(hookDispatcherSrc)) {
-    fs.copyFileSync(hookDispatcherSrc, hookDispatcherDest);
+  if (fs.existsSync(hookDispatcherSrc) && !fs.existsSync(hookDispatcherDest)) {
+    fs.copyFileSync(hookDispatcherSrc, hookDispatcherDest, fs.constants.COPYFILE_EXCL);
     try { fs.chmodSync(hookDispatcherDest, 0o755); } catch {}
     console.log('  ✅ 已就绪: .githooks/pre-commit (Git 门禁分发器)');
   }
 
   const hookPreflightSrc = path.join(UNITS_DIR, 'preflight', 'templates', 'pre-commit.d', '20-preflight');
   const hookPreflightDest = path.join(cwd, '.githooks', 'pre-commit.d', '20-preflight');
-  if (fs.existsSync(hookPreflightSrc)) {
-    fs.copyFileSync(hookPreflightSrc, hookPreflightDest);
+  if (fs.existsSync(hookPreflightSrc) && !fs.existsSync(hookPreflightDest)) {
+    fs.copyFileSync(hookPreflightSrc, hookPreflightDest, fs.constants.COPYFILE_EXCL);
     try { fs.chmodSync(hookPreflightDest, 0o755); } catch {}
   }
 
   const hookOrphanSrc = path.join(UNITS_DIR, 'orphan', 'templates', 'pre-commit.d', '30-orphan-guard');
   const hookOrphanDest = path.join(cwd, '.githooks', 'pre-commit.d', '30-orphan-guard');
-  if (fs.existsSync(hookOrphanSrc)) {
-    fs.copyFileSync(hookOrphanSrc, hookOrphanDest);
+  if (fs.existsSync(hookOrphanSrc) && !fs.existsSync(hookOrphanDest)) {
+    fs.copyFileSync(hookOrphanSrc, hookOrphanDest, fs.constants.COPYFILE_EXCL);
     try { fs.chmodSync(hookOrphanDest, 0o755); } catch {}
   }
 
-  // 自动激活 Git Hooks
-  const isGitRepo = fs.existsSync(path.join(cwd, '.git'));
-  if (isGitRepo) {
-    try {
-      execSync('git config core.hooksPath .githooks', { cwd, stdio: 'pipe' });
-      console.log('  ✅ 已自动激活 Git 门禁: git config core.hooksPath .githooks');
-    } catch {
-      console.warn('  ⚠️  激活 core.hooksPath 失败，请手工执行: git config core.hooksPath .githooks');
-    }
-  } else {
-    console.log('  ℹ️  提示: 当前目录尚未执行 git init，在 git init 后执行 "git config core.hooksPath .githooks" 即可激活门禁');
-  }
+  console.log('请审查已有 hooksPath 和项目 Hook 后由项目负责人激活。');
 
   // 7. .gitignore 智能维护
   const gitignoreDest = path.join(cwd, '.gitignore');
@@ -837,15 +841,6 @@ BACKLOG_TYPE="类型"
   if (!fs.existsSync(gitignoreDest)) {
     fs.writeFileSync(gitignoreDest, defaultIgnores.join('\n') + '\n', 'utf8');
     console.log('  ✅ 已创建: .gitignore');
-  } else {
-    try {
-      const curGitignore = fs.readFileSync(gitignoreDest, 'utf8');
-      const missing = defaultIgnores.filter(ig => !curGitignore.includes(ig.replace(/\/$/, '')));
-      if (missing.length > 0) {
-        fs.appendFileSync(gitignoreDest, '\n# Lab AEF runtime\n' + missing.join('\n') + '\n', 'utf8');
-        console.log('  ✅ 已在 .gitignore 中补充 AEF 运行时忽略项');
-      }
-    } catch {}
   }
 
   // 8. 全客户端载体一等公民 (AGENTS.md, CODEBUDDY.md, .cursorrules, .github/copilot-instructions.md)
@@ -926,7 +921,7 @@ docs/adr/            架构决策记录 (ADR)
       console.log('  ✅ 已自动注入: Agent Baton 接入桩 (覆盖 AGENTS/CODEBUDDY/.cursorrules/copilot)');
     }
   } catch (e) {
-    // Fail-open
+    throw e;
   }
 
   // 10. 小白友好开箱卡片输出
@@ -938,7 +933,7 @@ docs/adr/            架构决策记录 (ADR)
 📦 \x1b[1m已就绪工程机件清单 (All-in-One Capabilities Ready):\x1b[0m
   1. \x1b[36m任务交接中枢 (Baton)\x1b[0m       : .handoffs/ 与全客户端接入桩已就绪
   2. \x1b[36m提交前不变量探针 (Preflight)\x1b[0m  : scripts/preflight.sh 与 preflight.conf
-  3. \x1b[36mGit 提交物理门禁 (Fast Gate)\x1b[0m : .githooks/pre-commit (自动挂载)
+  3. \x1b[36mGit 提交物理门禁 (Fast Gate)\x1b[0m : .githooks/pre-commit (待审查)
   4. \x1b[36m死代码与孤儿防线 (Anti-Orphan)\x1b[0m: .githooks/pre-commit.d/30-orphan-guard
   5. \x1b[36m架构决策记忆 (ADR)\x1b[0m            : docs/adr/ (首篇决策已就绪)
   6. \x1b[36m待办捕获跟踪 (Backlog)\x1b[0m        : docs/backlogs/ (一任务一文件)
@@ -1055,6 +1050,9 @@ switch (command) {
   case 'doctor':
   case 'check':
     doctor(args.slice(1));
+    break;
+  case 'consumer':
+    forwardToBinary(path.join(UNITS_DIR,'handoffs','handoff.mjs'),args);
     break;
   case 'sync-consumers': {
     const scriptPath = path.join(PKG_ROOT, 'scripts', 'sync-all-consumers.mjs');

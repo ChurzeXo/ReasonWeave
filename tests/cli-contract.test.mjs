@@ -231,12 +231,14 @@ describe('CLI reachability during consumer sync', () => {
       }
       const synced = run([good, stale], 'sync-consumers', parent);
       assert.equal(synced.status, 0, synced.out);
-      assert.match(synced.out, /桩指纹一致/);
+      assert.match(synced.out, /READ_ONLY/);
+      assert.equal(fs.readFileSync(carrier,'utf8'),'# Local instructions\n');
+      assert.match(run([good],'consumer','--help').out,/consumer inspect/);
       assert.match(synced.out, /能力代差提示 .*ARCHITECTURE.md:1/);
       assert.doesNotMatch(synced.out, /刷新全局 npm link/);
       const again = run([good, stale], 'sync-consumers', parent);
       assert.equal(again.status, 0, again.out);
-      assert.match(again.out, /跳过 install/);
+      assert.match(again.out, /READ_ONLY/);
       const snapshot = fs.readFileSync(carrier, 'utf8');
       // Relative PATH entries can resolve differently after changing to a consumer.
       const shadow = path.join(repo, 'shadow-bin');
