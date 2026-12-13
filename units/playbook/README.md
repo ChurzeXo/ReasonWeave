@@ -1,5 +1,7 @@
 # AEF Playbook — 执行手册
 
+> [消费方安装与升级](../../docs/sop/01-installation-and-onboarding-sop.md) · 存量仓先运行 `lab consumer inspect --json` 和 `lab consumer plan --json`。详见[升级与恢复](docs/30-consumer-upgrade.md)。
+
 [§28 单一运行时与隔离验证](docs/28-runtime-ownership.md)
 
 **用途**：开一个多端、多智能体协作的新项目时，照这本手册从 0 搭目录、写宪法、装工具、跑生命周期。
@@ -39,7 +41,7 @@ Intent → Spec → Context → Agent → Evidence → Convergence
 
 | 当前痛点 | 优先接入 Unit | 起步动作（Mac / Linux / Windows 通用） | 属性 |
 |---|---|---|---|
-| 多 Agent / 多窗口交接丢上下文 | `handoffs` (Baton) | `baton init && baton install --project` | 按需可选 |
+| 多 Agent / 多窗口交接丢上下文 | `handoffs` (Baton) | `新项目用 lab init，存量先用 lab consumer inspect --json` | 按需可选 |
 | 依赖清单与源码脱节 / 死代码堆积 | `orphan` | `lab orphan check-deps --strict` | 按需可选 |
 | 提交前仓库不变量漂移（.gitignore/预算/SSOT） | `preflight` | 复制模板后用 `lab preflight inspect` 体检 | 按需可选 |
 | 静态安全漏洞基线防守 | `review-gate` | `lab review-gate install-opengrep && lab review-gate doctor` | 按需可选 |
