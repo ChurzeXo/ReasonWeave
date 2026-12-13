@@ -1,10 +1,25 @@
 # ReasonWeave Release Notes
 
-## [Unreleased]
+## [2.13.0] - 2026-12-13
 
-- 中英文 Baton 受管桩加入可选交付策略指针。旧项目在隔离副本预览，再按项目授权使用 baton install --project。未启用策略的项目无需创建策略文件。
-- Worktree 工单在转递前验证分配、负责人和范围。增加租约操作，区分 CI 与交付就绪。MCP 新增只读 reasonweave_delivery_status，客户端更新后需刷新工具列表。
-- Gemini 和 Claude 发布指引统一到 ADR-0029。无正式发版、全局安装或消费方同步。
+### ① 摘要与桩、MCP 影响
+
+新增按项目启用的工作区治理试点。中英文受管桩指纹分别更新为 `8f1709bd` 和 `53b27373`。升级后在授权范围内预览并运行 `baton install --project`。MCP 新增只读工具 `reasonweave_delivery_status`，已运行的客户端需刷新或重启并核对工具列表。
+
+### ② 按 Unit 变更
+
+- **worktree** 保护忽略文件、未知目录与已登记负责人。策略模式支持互斥分配、Scope 检查、暂停、恢复、续期及按 SHA 核验 GitHub CI。
+- **handoffs** 转递前核验工作树分配结果。策略工单使用 `baton forward ID --scope GLOB --base origin/BASE --wait`。
+- **mcp-server** 复用包内 Worktree CLI，分开报告 CI 与交付就绪状态。
+- **skills / playbook** 对齐 rw-start、rw-close 和 §29，移除主干直推指引，同步消费方安装与回退说明。
+
+### ③ E1 实测证据
+
+#36、#37、#38 已合流，三个 PR 的 governance 检查通过。#38 全量测试 506 项通过，独立审计 28 项通过。离线双 prefix 测试验证空白、定制和旧桩项目。真实 GitHub 检查从等待转为通过后，缺少必需 Hook 执行证据仍返回 1。
+
+### ④ 注意事项
+
+未配置策略的项目沿用兼容分配流程。策略模式保留工作树。CI 通过不授予合并、发布、自动接管或回收权限。自定义 Hook 执行证据和独立审计需另外核验。升级不会自动迁移消费方配置。
 
 ## [2.12.1] - 2026-12-12
 

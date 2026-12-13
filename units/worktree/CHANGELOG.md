@@ -1,5 +1,12 @@
 # Changelog — units/worktree
 
+## [2.13.0] - 2026-12-13
+
+- protect ignored files, unregistered paths and owner on reuse.
+- delivery v1, read-only local and GitHub evidence.
+- opt-in serialized allocation and zero-delimited staged paths.
+- protect lease state, separate verified CI from unverified local gates.
+
 ## [Unreleased]
 
 ## [2.10.0] - 2026-12-09
@@ -65,7 +72,3 @@
   - `status <id>`：一键检视指定隔离区内的未提交改动。
   - `clean-all`：清理由于异常中断残留的孤儿工作区。
 - **Handoff Workspace Driver 对接契约**：遵循 ADR-0003，作为 Handoff 微内核的标准外部驱动实现。
-Unreleased — protect ignored files, unregistered paths and owner on reuse.
-Unreleased — delivery v1, read-only local and GitHub evidence.
-Unreleased — opt-in serialized allocation and zero-delimited staged paths.
-Unreleased — protect lease state, separate verified CI from unverified local gates.
