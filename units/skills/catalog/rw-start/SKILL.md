@@ -5,6 +5,11 @@ description: Start a ReasonWeave work window from a user request. Read the proje
 
 # ReasonWeave Window Start
 
+## Consumer compatibility
+
+Run reasonweave_consumer_inspect with explicit cwd and session_id or lab consumer inspect --json on the selected project. Require engine=consumer. Record runtime paths, pin conflicts, policy, carrier state, worktree, unverified hooks and CI separately. On mismatch use isolated per-project prefixes and Playbook 30. Preserve existing work, never auto-install, relink or repair. Report unknown results explicitly. A matching stub or delivery status alone cannot certify compatibility.
+
+
 ## Iron Law
 
 **READ THE PROJECT STATE, DECLARE ONE GOAL, AND KEEP ITS ACCEPTANCE EVIDENCE IN THE PROJECT'S EXISTING SOURCE OF TRUTH.**

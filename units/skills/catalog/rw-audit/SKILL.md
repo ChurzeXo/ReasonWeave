@@ -5,6 +5,11 @@ description: Coordinates one independent blind audit ticket using the repository
 
 # ReasonWeave Single Audit
 
+## Consumer compatibility
+
+Run reasonweave_consumer_inspect with explicit cwd and session_id or lab consumer inspect --json on the selected project. Require engine=consumer. Record runtime paths, pin conflicts, policy, carrier state, worktree, unverified hooks and CI separately. On mismatch use isolated per-project prefixes and Playbook 30. Preserve existing work, never auto-install, relink or repair. Report unknown results explicitly. A matching stub or delivery status alone cannot certify compatibility.
+
+
 ## Iron Law
 
 **DISPATCH ONE BLIND AUDIT TICKET TO ONE SEPARATE NEW AUDIT WINDOW — NEVER AUDIT IN THE ORIGIN WINDOW, AND REQUIRE EMPIRICAL PROOF FOR BOTH GO AND NO-GO.**
