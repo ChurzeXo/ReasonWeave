@@ -1,5 +1,24 @@
 # ReasonWeave Release Notes
 
+## [2.14.0] - 2026-12-13
+
+### ① 摘要与桩、MCP 影响
+
+新增逐仓接入诊断与受控升级。中英文桩不变，无需刷新。MCP 新增只读 reasonweave_consumer_inspect，已启动的客户端需重启服务并重新发现工具。
+
+### ② 按 Unit 变更
+
+- global / handoffs 提供 lab consumer inspect、plan、apply、recover。保护手写内容、Hook、符号链接及非 UTF-8 文件。
+- mcp-server 与 CLI 共用诊断。skills / playbook 补充版本固定、独立前缀、真实提交和恢复流程。
+
+### ③ E1 实测证据
+
+PR #40 governance 通过，508 项本地测试通过。隔离安装历史包及候选包，验证双仓版本固定、真实 Hook、故障恢复、CLI 与 stdio MCP。独立审计通过。
+
+### ④ 注意事项
+
+行为变更：sync-consumers 仅清点显式指定的目录，migrate 仅预览。已有仓请按 INSTALL §4 和 Playbook 30 迁移。首次安装必须明确 --project 或 --global。自动升级只支持已核实的旧中文块，静态诊断不替代项目门禁。
+
 ## [2.13.0] - 2026-12-13
 
 ### ① 摘要与桩、MCP 影响
@@ -465,7 +484,3 @@
 - `reasonweave_session_brief` 的 schema 标识由 v4 升至 v5；原有投影字段保留，新增 `sources.git.worktrees`。
 - 消费方接入桩无需刷新。更新 MCP Server 包后重启该 Server 进程。
 - 2.8.2 已推送 `main` / `v2.8.2` 并发布至 npm；后续版本按本节记录的发布门禁执行。
-
-## Unreleased
-
-- Consumer inspection, explicit scoped updates and recovery. Batch discovery and migrate are read only. See INSTALL §4.
