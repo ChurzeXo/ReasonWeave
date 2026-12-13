@@ -1,5 +1,7 @@
 # ReasonWeave (formerly Lab Agent Toolkit) — 安装与升级指南 (Installation & Upgrade Guide)
 
+> [v2.17.0 本地候选验收](docs/consumer-candidate.md) · 未发布。下文涉及 npm 正式版的命令仍以 2.16.1 为准。
+
 > [消费方安装与升级](docs/sop/01-installation-and-onboarding-sop.md) · 存量仓先运行 `lab consumer inspect --json` 和 `lab consumer plan --json`。v2.16.1 支持[按仓验证 CI 证明](docs/consumer-trust.md)，私仓为试验支持。
 
 > 默认采用当前 Node 环境的 npm 正式安装。先运行 `lab doctor --json` 核对全部命令。源码模式须显式指定 `REASONWEAVE_DEV_ROOT`，仅在获得授权的稳定主检出手动链接。临时工作树使用 `npm test` 或 `node scripts/test-isolated.mjs doctor --json`。详见[隔离验证与恢复](units/playbook/docs/28-runtime-ownership.md)。
@@ -10,19 +12,19 @@
 
 ---
 
-## 0. 当前版本快照（2026-12-13 · ReasonWeave Lockstep v2.16.1）
+## 0. 当前版本快照（2026-12-13 · ReasonWeave Lockstep v2.17.0）
 
 | 组件 | 版本 | 备注 |
 |---|---|---|
-| **Agent Baton / handoffs** | **v2.16.1** | 全仓 Lockstep 统一版本 + 接入桩 `stub:sha256` 指纹解耦、MCP 双桥优先策略、声明式 Role-Action 权能矩阵、会话-工单互斥粘性锁 (ADR-0019)、Windows 文件锁指数退避自愈、动态角色权能锚定 Banner、防角色漂移物理白名单、确定性 FSM 授权 (ADR-0018)、宿主后台任务契约与自主续办协议、跨客户端交接角色锚定 (ADR-0016)、自主双盲审计分诊协议、`--profile readonly` 生产源码写保护物理硬门禁、密码学审计凭据防伪 |
-| **spec-guard / drift-gate** | **v2.16.1** | 架构规约与物理接线守卫（ADR-064 机器信任根验签、三维热力表、约定阈值解耦、增量感知门禁、Lockstep SSOT） |
-| **preflight** | **v2.16.1** | 仓库不变量探针（A1~A6 配置化对账防漂移、受保护 tracked 运行态/证据文件守卫、工程落地指引） |
-| **orphan** | **v2.16.1** | 全局死代码与孤儿资产清道夫（ADR-0009 / ADR-0011 / ADR-0013）：S1–S3 求解器、L1/L2/L3 正交解耦、`check-deps [--strict]`、`scan-secrets [--strict]` |
-| **worktree** | **v2.16.1** | 多 Agent 物理工作树隔离调度、跨来源全景巡检 (`audit` / `list --all`) 与 Scope 越界/热点重叠预警（ADR-0026） |
-| **mcp-server / rw-mcp** | **v2.16.1** | ReasonWeave MCP 2.0 智能体工程协议服务器 (ADR-0021 · Tasks / Skills over MCP / Elicitation / Evidence / Backlog / ToolAnnotations 交互门禁与双桥架构) |
-| **review-gate** | **v2.16.1** | SAST + 双盲审计独立重跑器（ADR-0011 / ADR-0012 / ADR-0013）：`scan.sh --no-suppress`、OpenGrep `engine: "opengrep"`、Ruff Bandit 诚实降级、macOS bash 3.2 兼容自愈 |
-| **specs / playbook** | **v2.16.1** | Spec Kit 活文档模板全集 (`specs/templates/` 01-research 到 05-evidence) 与 RePPIT 五步工程闭环手册 |
-| **adr / backlog** | **v2.16.1** | 架构决策记录 (ADR-0011 ~ ADR-0026 + `reserve`/`check` 并发防撞)、待办捕获跟踪 |
+| **Agent Baton / handoffs** | **v2.17.0** | 全仓 Lockstep 统一版本 + 接入桩 `stub:sha256` 指纹解耦、MCP 双桥优先策略、声明式 Role-Action 权能矩阵、会话-工单互斥粘性锁 (ADR-0019)、Windows 文件锁指数退避自愈、动态角色权能锚定 Banner、防角色漂移物理白名单、确定性 FSM 授权 (ADR-0018)、宿主后台任务契约与自主续办协议、跨客户端交接角色锚定 (ADR-0016)、自主双盲审计分诊协议、`--profile readonly` 生产源码写保护物理硬门禁、密码学审计凭据防伪 |
+| **spec-guard / drift-gate** | **v2.17.0** | 架构规约与物理接线守卫（ADR-064 机器信任根验签、三维热力表、约定阈值解耦、增量感知门禁、Lockstep SSOT） |
+| **preflight** | **v2.17.0** | 仓库不变量探针（A1~A6 配置化对账防漂移、受保护 tracked 运行态/证据文件守卫、工程落地指引） |
+| **orphan** | **v2.17.0** | 全局死代码与孤儿资产清道夫（ADR-0009 / ADR-0011 / ADR-0013）：S1–S3 求解器、L1/L2/L3 正交解耦、`check-deps [--strict]`、`scan-secrets [--strict]` |
+| **worktree** | **v2.17.0** | 多 Agent 物理工作树隔离调度、跨来源全景巡检 (`audit` / `list --all`) 与 Scope 越界/热点重叠预警（ADR-0026） |
+| **mcp-server / rw-mcp** | **v2.17.0** | ReasonWeave MCP 2.0 智能体工程协议服务器 (ADR-0021 · Tasks / Skills over MCP / Elicitation / Evidence / Backlog / ToolAnnotations 交互门禁与双桥架构) |
+| **review-gate** | **v2.17.0** | SAST + 双盲审计独立重跑器（ADR-0011 / ADR-0012 / ADR-0013）：`scan.sh --no-suppress`、OpenGrep `engine: "opengrep"`、Ruff Bandit 诚实降级、macOS bash 3.2 兼容自愈 |
+| **specs / playbook** | **v2.17.0** | Spec Kit 活文档模板全集 (`specs/templates/` 01-research 到 05-evidence) 与 RePPIT 五步工程闭环手册 |
+| **adr / backlog** | **v2.17.0** | 架构决策记录 (ADR-0011 ~ ADR-0026 + `reserve`/`check` 并发防撞)、待办捕获跟踪 |
 
 > **单一版本事实源（Lockstep SSOT）**：全仓所有 Unit 与 CLI 统一对齐根目录 `package.json`（当前 `2.16.1`，通过 `bin/version.mjs` 动态解析，各 `units/<unit>/VERSION.md` 同步保持一致）；接入桩漂移通过 `stub:sha256` 内容指纹解耦检测。本机仍是**单一 lab 仓 + 软链 / 动态指针**模型，没有 submodule 或 commit 钉值。
 

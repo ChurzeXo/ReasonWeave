@@ -1,5 +1,7 @@
 # 消费方项目接入与改造提示词手册 (ReasonWeave Consumer Prompts)
 
+> [v2.17.0 本地候选验收](consumer-candidate.md) · 未发布。下文涉及 npm 正式版的命令仍以 2.16.1 为准。
+
 > [消费方安装与升级](sop/01-installation-and-onboarding-sop.md) · 存量仓先运行 `lab consumer inspect --json` 和 `lab consumer plan --json`。v2.16.1 支持[按仓验证 CI 证明](consumer-trust.md)，私仓为试验支持。
 
 > 本文档汇总了为**新项目初始化**与**老项目平滑改造**定制的 AI Agent 提示词。  
