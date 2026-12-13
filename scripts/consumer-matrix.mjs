@@ -141,6 +141,31 @@ try{
   function delByPath(f){fs.unlinkSync(f);}
   const response=rpc('reasonweave_consumer_inspect');
   check('MCP',JSON.parse(response.content[0].text).plan===inspect().plan && snapshot()===afterHistorical);
+  // Two independent consumers stay pinned while the process-local PATH changes.
+  const pinned=[];
+  for(const [version,home] of [['2.12.1',old],['2.13.0',candidate]]){
+    cwd=tmp+'/consumer-'+version;
+    fs.mkdirSync(cwd);
+    git('init','-b','main');
+    write(conf,JSON.stringify({version}));
+    write('verify.cjs',`const {execFileSync}=require('node:child_process');
+      const version=require('./.reasonweave/consumer.json').version;
+      require('node:assert/strict').equal(execFileSync('lab',['--version'],{encoding:'utf8'}).trim(),'reasonweave v'+version);`);
+    git('add','.');
+    git('-c','user.email=a@example.invalid','-c','user.name=Fixture','commit','-m','pin');
+    pinned.push([cwd,home,snapshot()]);
+  }
+  for(const [dir,home,original] of [...pinned,pinned[0]]){
+    cwd=dir;
+    env.PATH=home+'/bin:'+normal;
+    run(process.execPath,['verify.cjs']);
+    env.PATH=(home===old?candidate:old)+'/bin:'+normal;
+    assert.notEqual(run(process.execPath,['verify.cjs'],true).status,0);
+    assert.equal(snapshot(),original);
+  }
+  cwd=project;
+  env.PATH=normal;
+  check('B09',snapshot()===afterHistorical);
   const wt=tmp+'/任务 树';
   git('worktree','add','-b','task/upgrade',wt,'HEAD');
   cwd=wt;
@@ -205,7 +230,7 @@ try{
   check('D01 D05',seed.status===0,seed.stderr);
   env.EXPECTED=candidate;env.PATH=normal;
   const drift=inspect();
-  check('F02 B09',drift.state==='INCOMPATIBLE' && drift.enforcement.custom.includes(hook));
+  check('F02',drift.state==='INCOMPATIBLE' && drift.enforcement.custom.includes(hook));
   const hooks=hash(read(hook)+read(hook+'.d/20-preflight'));
   pin('2.13.0');
   workflow('2.13.0');
