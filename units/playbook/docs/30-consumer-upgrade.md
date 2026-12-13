@@ -1,0 +1,29 @@
+# 消费方升级与恢复
+
+先在项目根以项目选定的运行时执行 `lab consumer inspect --json`。MCP 对应 `reasonweave_consumer_inspect(cwd, session_id)`。检查结果含本地路径，分享前脱敏。旧版命令可能只输出帮助，必须核对 engine=consumer 和 JSON 字段。桩一致仅表示载体正文一致。
+
+| 操作 | 权限和证据 |
+|---|---|
+| READ_ONLY | inspect 不跑业务脚本或 Hook。核对实际 CLI 命中、副本、根载体、静态版本线索、策略、Hook 路径与工作树。其他 MCP 进程、远端保护、CI 和 Hook 实际执行一律另验。 |
+| BATCH | lab sync-consumers 只清点显式父目录的直接子项目。没有目录不扫描。没有批量写模式。 |
+| PLAN | lab consumer plan --json 与 inspect 共用快照，展示路径、前后 SHA-256、模式和阻断项。审批前在弃用副本检查具体差异，实际任务树重新规划。 |
+| APPLY | 在已登记独立任务树以 lab consumer apply PLAN TICKET OWNER 授权这一份计划，参数来自工作树 Scope。只替换已核实的 2.12.1 中文管理块，逐文件验哈希。不得把可见的参数当成身份认证或代替人类授权。 |
+| REPAIR | lab consumer recover PLAN TICKET OWNER 只撤销同一任务尚未提交的写入。未知块、缺桩、手工增强、策略及脚本冲突按人工评审补丁处理。 |
+| BOOTSTRAP | 无历史无索引的新项目可用 lab init，或 baton init 加 baton install --project。手工审阅 Hook 后决定是否挂载。用户载体仅由显式 baton install --global 管理。 |
+
+## 固定版本的项目
+
+每个项目单独选取长期稳定的版本前缀。试迁时用临时 HOME、USERPROFILE、npm_config_cache、npm_config_userconfig 和独立 prefix 安装旧版与候选包。只在子进程 PATH 首位放对应 bin（Windows 用 prefix 本身），MCP 也用对应绝对入口并重启。分别运行 lab doctor --json 和项目原检查，核对全部命令物理来源。不要 npm link 到任务树。
+
+1. 从干净基准创建独立任务树。用 baton-worktree scope set 登记工单、负责人、期限和明确文件清单。保留未跟踪证据。用旧环境验证旧基准，用新环境验证旧固定版本确实拒绝。
+2. 保持严格校验，由项目维护者评审并同步修改精确 pin、CI、文档与必要政策。可选的 .reasonweave/consumer.json 示例为 `{"version":"2.13.0","deliveryRequired":true}`，字段见 bin/consumer.schema.json。版本范围、其他脚本和动态配置需人工核对。未要求 delivery 时缺失为 FEATURE_NOT_ENABLED，单独调用 delivery 仍会要求有效策略。
+3. 用新环境执行检查和正常 git commit，确保真实 Hook 及其子进程也命中新前缀。若 Hook 从 HEAD 读取旧 pin，在项目内评审两阶段过渡检查，分别对基准与候选强制精确版本。没有可证明的过渡路径就停止。严禁跳过门禁。
+4. 干净任务树重新规划，审查后执行。受管块外的手写区、换行、Hook、业务文件均由项目保有。再次检查 diff、link --check、项目负例、正常提交、PR CI 和独立审计。合并单独授权，合并后重验。未通过时保留任务树。
+
+## 裁决与恢复
+
+- 查询退出 0 表示完成静态检查。CURRENT 是单个载体匹配，PARTIALLY_ADOPTED 表示仍有可识别的历史块。VERIFICATION_REQUIRED 和 NOT_VERIFIED 均需另验。允许调查、开发及提交审查材料，提交业务变更与 PR 必须遵守原门禁。本工具永不批准合并。
+- INCOMPATIBLE 为精确约束冲突，RUNTIME_MISMATCH 为命令缺失或物理来源错误，REQUIRED_GATE_MISSING 和 POLICY_INVALID 为必需策略缺失或无效。上述退出 1，停止常规交付，先在专用任务树修复。自定义内容本身不构成故障。
+- WRITE_PROTECTED、SCOPE_REQUIRED、SCOPE_DENIED、UNSAFE_TO_APPLY、MANUAL_REVIEW_REQUIRED 等阻止自动写入。仅当 canApply=true 且获得该计划授权才能写。BLOCKED 或无法可靠读取退出 2，先核对现场。写命令退出 0 仅代表本次文件验证完成。
+- 身份、远端、分支、HEAD、Scope、载体或约束变化均重做计划。Git common dir 下 rw-consumer-PLAN 保存原件和计划，目录存在即不可重用。中断后先保全现场，核对 rw-consumer.lock 中的 PID 和计划，仅由负责人确认没有存活写者后移走残锁。恢复要求同一身份、Scope、文件模式及原始或本次目标哈希。第三种内容停止并逐文件三方比对。重跑 inspect 和项目门禁。提交后按项目流程用反向提交恢复。不要重置整仓。备份随仓库保留，按项目保密与留存规则处理。
+
