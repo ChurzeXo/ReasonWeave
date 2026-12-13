@@ -1,5 +1,9 @@
 # Changelog — units/worktree
 
+## [2.16.1] - 2026-12-13
+
+- 文档更新。说明逐工作树核对版本锁与交付状态。
+
 ## [2.15.0] - 2026-12-13
 
 - Share effective Git gate evidence with consumer diagnostics.

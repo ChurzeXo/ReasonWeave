@@ -1,5 +1,9 @@
 # units/skills 变更日志 (CHANGELOG)
 
+## [2.16.1] - 2026-12-13
+
+- 文档更新。修正版本指针，补充自定义技能保留说明。
+
 ## [2.16.0] - 2026-12-13
 
 - Distinguish consumer source review from execution authority.

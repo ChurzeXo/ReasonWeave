@@ -2,6 +2,10 @@
 
 All notable changes to this unit will be documented in this file.
 
+## [2.16.1] - 2026-12-13
+
+- 文档更新。补齐消费方工具与 ADR 匹配入口，按实际宿主发现工具。
+
 ## [2.16.0] - 2026-12-13
 
 - Expose reasonweave_consumer_verify for host-pinned online verification.
