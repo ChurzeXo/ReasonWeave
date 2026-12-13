@@ -1,6 +1,8 @@
 # units/skills — 微观工程原子技能库与分发引擎
 
-**版本**：v0.1.0  
+> [消费方安装与升级](../../docs/sop/01-installation-and-onboarding-sop.md) · 存量仓先运行 `lab consumer inspect --json` 和 `lab consumer plan --json`。检查当前运行时的技能清单，保留项目自定义技能。
+
+**版本**：[VERSION.md](VERSION.md)
 **定位**：为 AI Coding Agents（Claude Code, Cursor, Antigravity, WorkBuddy, OpenCode 等）提供开箱即用的微观工程认知规训、代码动作标准与上下文零污染切片原语。
 
 ---
