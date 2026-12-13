@@ -233,7 +233,10 @@ describe('CLI reachability during consumer sync', () => {
       assert.equal(synced.status, 0, synced.out);
       assert.match(synced.out, /READ_ONLY/);
       assert.equal(fs.readFileSync(carrier,'utf8'),'# Local instructions\n');
-      assert.match(run([good],'consumer','--help').out,/consumer inspect/);
+      const consumerHelp=run([good],'consumer','--help');
+      assert.equal(consumerHelp.status,0);
+      assert.match(consumerHelp.out,/consumer inspect/);
+      assert.match(consumerHelp.out,/--json/);
       assert.match(synced.out, /能力代差提示 .*ARCHITECTURE.md:1/);
       assert.doesNotMatch(synced.out, /刷新全局 npm link/);
       const again = run([good, stale], 'sync-consumers', parent);
