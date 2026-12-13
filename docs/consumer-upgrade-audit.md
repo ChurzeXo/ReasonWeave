@@ -31,3 +31,71 @@
 
 静态判断不执行项目自定义脚本，不能确认其全部语义、动态 CI、正在运行的其他 MCP 进程、管理员保护或旁路。仅支持明确的历史中文块。严格固定、未知块、动态约束需要消费方独立评审。锁用于协作进程，无法阻止非协作写者在校验和替换之间竞争。不能将计划摘要当身份凭证。候选测试不能证明未来正式发布物、Windows 文件锁或现场项目已通过。
 
+## 独立审计与样本证据
+
+独立审计 GO，审计代码 fa164af，独立 tarball 245cbaf2。先前发现的同名 Hook 覆盖、符号链接越界和 UTF-16 损坏已复验。额外实测在恢复前已存在的 Hook 摘要 23aaded7 保持，恢复后正常提交成功、清空载体提交退出 1。孤儿增量检查 4 个新符号，新增孤儿 0。影响图为 high，bin 下两个入口未匹配图谱，另用真实包实测。
+
+下表来自 03a8158 打包复验，包摘要 26c54c64。每行表示样本断言达到右列预期，负例的非零退出是预期拦截。共同前提、完整参数和顺序见 scripts/consumer-matrix.mjs。摘要为模拟项目内容与 Git 状态的 SHA-256 前十二位，记录在对应检查点，共用检查点的多项断言共用命令。全程不使用真实消费仓或长期安装。B09 由 ef49724 补跑，哈希列展示原项目，另两个项目均分别断言前后摘要不变。
+
+|编号|命令摘要与退出码|项目摘要|预期与实测|
+|---|---|---|---|
+|A01|npm install 2.12.1 + init + install [0]|3d3b930466b4|初始化旧桩|
+|A02|npm install 2.13.0 [0]|3d3b930466b4|仅更新前缀|
+|A03|snapshot [0]|3d3b930466b4|摘要一致|
+|A04|lab doctor [0]|3d3b930466b4|体检无项目写|
+|A05|baton link --check [1]|3d3b930466b4|旧桩拒绝且无项目写|
+|A06|rw-mcp start / session brief [0]|3d3b930466b4|真实 brief 无项目写|
+|A07|baton-worktree delivery [1]|3d3b930466b4|缺策略拒绝且无项目写|
+|A08|rw-mcp start [0]|3d3b930466b4|启动无项目写|
+|A09|lab sync-consumers $TMP [0] → git restore --worktree [0] → baton install --project [0] → npm install -g [0] → lab sync-consumers $TMP [0]|45a01826ffea|旧批量改六文件，候选清点不写|
+|A10|baton install --project [1] → lab consumer inspect [0]|45a01826ffea|旧 install 改六文件，候选拒写|
+|B01|git worktree add [0] → baton-worktree scope set [0] → lab consumer plan [0]|f3f5c6415644|新引擎识别六份旧桩|
+|B02|lab consumer inspect [1]|42a86a6f90e2|旧 CI pin 阻断|
+|B03|lab consumer inspect [1]|c6c1817cc919|旧脚本 pin 阻断|
+|B04|lab consumer inspect [0]|45a01826ffea|策略可选|
+|B05|lab consumer inspect [1]|d6fba7ebf891|要求却缺失|
+|B06|lab consumer inspect [1]|391ddd159efc|非法版本|
+|B07|lab consumer inspect [1]|45a01826ffea|异版本 MCP 入口|
+|B08|lab consumer inspect [1]|45a01826ffea|同版本异副本|
+|B09|node verify.cjs 正确前缀 [0] 错误前缀 [1]|45a01826ffea|双仓分别固定 2.12.1 和 2.13.0，旧→新→旧交替验证通过|
+|B10|lab consumer inspect [0]|72d8228f62cd|自定义脚本需人工核对|
+|C01|lab consumer apply [2]|afa0b4288cc4|保留 AGENTS 手写区|
+|C02|lab consumer apply [2]|afa0b4288cc4|保留 README 手写区|
+|C03|git worktree add [0] → baton-worktree scope set [0] → lab consumer plan [0]|f3f5c6415644|六份载体列入计划|
+|C04|lab consumer inspect [0] → lab consumer apply [2]|71f3f649733a|手改块不覆盖|
+|C05|lab consumer inspect [0] → lab consumer apply [2]|71f3f649733a|脏工作树拒写|
+|C06|git push origin [0] → lab consumer inspect [0]|ff28a3c7cea4|Hook 保留|
+|C07|git push origin [0] → lab consumer inspect [0]|ff28a3c7cea4|增强 preflight 保留|
+|C08|lab consumer inspect [1]|42a86a6f90e2|旧 CI 不改|
+|C09|git worktree add [0] → baton-worktree scope set [0] → lab consumer plan [0]|f3f5c6415644|中文空格路径|
+|C10|lab consumer apply [2]|250c73289d40|仓外链接拒绝|
+|D01|git commit -m [0]|0ff0bd772c8c|旧环境真实提交|
+|D02|git commit -m [0]|19bceb8cab21|新环境真实提交|
+|D03|git add . [0] → git commit -m [1]|91be0aa5fe48|新环境被旧 pin 拒绝|
+|D04|git commit -m [0]|19bceb8cab21|旧前缀移走后新提交成功|
+|D05|git commit -m [0]|0ff0bd772c8c|双前缀|
+|D06|git add .reasonweave/consumer.json [0] → git commit -m [1]|af8ecd8b180a|缺工具拒绝|
+|D07|git commit -m [0]|19bceb8cab21|Hook 真执行|
+|D08|git commit -m [0]|19bceb8cab21|正常提交无跳过参数|
+|D09|git commit -m [0]|19bceb8cab21|子进程检查同前缀|
+|D10|$TMP/prefix/bin/lab --version [0]|ff28a3c7cea4|隔离前缀仍可用|
+|E01|lab consumer inspect [0] → lab consumer apply [2]|71f3f649733a|预览后改动失效|
+|E02|lab consumer recover [0]|f3f5c6415644|第五次替换故障后恢复四份|
+|E03|lab consumer apply [2]|afa0b4288cc4|中断计划不可重放|
+|E04|git remote set-url [0] → lab consumer apply [2]|f3f5c6415644|持锁拒写|
+|E05|lab consumer plan [0] → lab consumer apply [2]|f3f5c6415644|只读模式拒写|
+|E06|lab consumer apply [2]|f3f5c6415644|断开工作树拒写，复原后采样|
+|E07|git remote set-url [0] → lab consumer apply [2]|f3f5c6415644|远端变化拒写|
+|E08|lab consumer recover [2]|3444cfb3abb5|恢复遇二次修改停止|
+|E09|lab consumer recover [0]|f3f5c6415644|恢复摘要与原始一致|
+|E10|git add . [0] → git commit -m [1]|91be0aa5fe48|恢复后门禁拦截错误版本，预置 Hook 另由独立审计验证|
+|F01|lab sync-consumers $TMP [0] → git restore --worktree [0] → baton install --project [0] → npm install -g [0] → lab sync-consumers $TMP [0]|45a01826ffea|安装候选无项目写|
+|F02|lab consumer inspect [1]|0ff0bd772c8c|识别定制与 pin|
+|F03|lab consumer inspect [1]|42a86a6f90e2|新桩旧 CI 冲突|
+|F04|baton install --project [1] → lab consumer inspect [0]|45a01826ffea|主干拒写|
+|F05|git worktree add [0] → baton-worktree scope set [0] → lab consumer plan [0]|f3f5c6415644|独立任务树|
+|F06|lab consumer apply [0] → git add AGENTS.md [0] → git commit -m [0]|1d7ac9da6448|升级提交通过|
+|F07|git commit --allow-empty [1] → lab consumer plan [0]|19bceb8cab21|合法策略与空载体反例|
+|F08|git push origin [0] → lab consumer inspect [0]|ff28a3c7cea4|保留门禁并推送本地 bare|
+|F09|inspect 同 F08 [0]|ff28a3c7cea4|未跟踪证据保留|
+|F10|inspect 同 F08 [0]|ff28a3c7cea4|当前桩与脏工作树分别报告|
