@@ -1,5 +1,7 @@
 # 消费方升级与恢复
 
+> [v2.17.0 本地候选验收](../../../docs/consumer-candidate.md) · 未发布。下文涉及 npm 正式版的命令仍以 2.16.1 为准。
+
 先在项目根以项目选定的运行时执行 `lab consumer inspect --json`。MCP 对应 `reasonweave_consumer_inspect(cwd, session_id)`。检查结果含本地路径，分享前脱敏。旧版命令可能只输出帮助，必须核对 engine=consumer 和 JSON 字段。桩一致仅表示载体正文一致。
 
 | 操作 | 权限和证据 |
