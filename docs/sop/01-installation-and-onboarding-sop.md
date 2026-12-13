@@ -9,7 +9,7 @@
 ```sh
 node --version
 npm prefix -g
-npm install -g reasonweave@2.17.1
+npm install -g reasonweave@2.17.2
 lab --version
 lab doctor --json
 baton link --check
