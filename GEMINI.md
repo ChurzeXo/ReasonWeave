@@ -1,5 +1,7 @@
 # ReasonWeave — Gemini / Antigravity 协同规则（指针版）
 
+> [消费方安装与升级](docs/sop/01-installation-and-onboarding-sop.md) · 存量仓先运行 `lab consumer inspect --json` 和 `lab consumer plan --json`。
+
 > **单一事实源**：本仓库完整工程规约、Branch/PR 决策矩阵、反未接线宪章与 **Release 发布及 Release Notes 规范** 全部集中于 [AGENTS.md](AGENTS.md) 与 [constitution.md](constitution.md)；本文件仅保留指针与关键红线，严禁内联大段细则或客户端 MCP JSON 配置。
 
 ## 关键红线速查

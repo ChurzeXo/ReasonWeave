@@ -1,5 +1,7 @@
 # units/mcp-server — ReasonWeave MCP 2.0 智能体工程协议服务器
 
+> [消费方安装与升级](../../docs/sop/01-installation-and-onboarding-sop.md) · 存量仓先运行 `lab consumer inspect --json` 和 `lab consumer plan --json`。升级后从实际客户端核对 `tools/list`。
+
 **版本**: Lockstep (动态读取根目录 `package.json`，见 [`VERSION.md`](VERSION.md))  
 **定位**: 将 ReasonWeave 研发纪律机件（Baton、Skills、Review-Gate、Orphan、Backlog、ADR）桥接为 MCP 服务的适配引擎。
 **关联合约**: ADR-0021 (ReasonWeave Dual-Bridge 架构与 MCP 2.0 演进)
@@ -92,7 +94,7 @@ units/mcp-server/
 │   │   ├── protocol.mjs          # MCP 协议常量、请求解析与响应编码
 │   │   ├── server.mjs            # StdioServer 实现，支持 Tools / Tasks / Skills / Elicitation
 │   │   └── elicitation-helper.mjs# Elicitation 交互授权核验与闭环辅助
-│   └── bridges/                  # 各 Unit 的工程桥梁 (26 项工具)
+│   └── bridges/                  # 各 Unit 的工程桥梁
 │       ├── task-bridge.mjs       # Baton 工单生命周期 ↔ MCP Tools & Tasks 映射
 │       ├── skills-bridge.mjs     # units/skills ↔ ReasonWeave Skills Bridge 动态下发
 │       ├── gate-bridge.mjs       # Elicitation 交互门禁 (accept / reject / cancel / orphan clean)
@@ -106,7 +108,7 @@ units/mcp-server/
 
 ---
 
-## 4. MCP 工具清单与使用要点（26 项工具 · 7 大 Bridge）
+## 4. MCP 工具清单与使用要点
 
 > 全局单实例挂载（不传固定 `--cwd`）时，建议**所有涉及仓库与会话的工具**均显式传入 `cwd`（目标仓绝对路径）和 `session_id`（当前对话 ID）。
 
@@ -137,8 +139,12 @@ units/mcp-server/
 | **Backlog** | `backlog_triage` | 带 Elicitation 确认的批量拍板（采纳/延后/废弃/转工单） | `backlog_id`, `decision`, `confirmed`, `elicitation_id`, `notes` |
 | **Skills** | `reasonweave_skills_list` | 列出官方微观工程原子技能摘要（兼容 Bridge） | 无（只读） |
 | **Skills** | `reasonweave_skills_get` | 按需动态拉取指定原子技能完整 Playbook | `name`（只读） |
+| **Consumer** | `reasonweave_consumer_inspect` | 只读检查项目接入 | `cwd`, `session_id` |
+| **Consumer** | `reasonweave_delivery_status` | 只读查询交付状态 | `cwd`, `session_id` |
+| **Consumer** | `reasonweave_consumer_verify` | 使用宿主策略在线验签，私仓试验支持 | `cwd`, `session_id` |
+| **ADR** | `adr_match` | 匹配相关决策记录 | `cwd`, `paths`, `limit`, `include_accepted` |
 
-> **升级提示**：升级 `reasonweave` 后，请重启 / Refresh 宿主客户端内的 MCP 服务进程，使客户端重新拉取最新 26 项工具的 Schema。
+> **升级提示**：升级 `reasonweave` 后，请重启 / Refresh 宿主客户端内的 MCP 服务进程，使客户端重新拉取最新工具的 Schema。
 
 > **Skills 兼容边界（ADR-0023）**：MCP `2026-07-28` 是无握手现代协议：客户端先用 `server/discover` 发现 `supportedVersions` 与能力，然后每个请求自带 `_meta`；旧协议仍通过 `initialize` 协商至 `2025-11-25`。现代发现结果声明 `io.modelcontextprotocol/skills` 扩展，并提供 URI 化完整资源清单、SHA-256 摘要/字节数、`skills/list`、`skills/get` 和 `resources/read`；旧版继续保留 `reasonweave_skills_list/get` 与旧 `skills/list/get` 路由。当前打包技能使用简单 YAML 标量 frontmatter；不支持的 frontmatter 语法或符号链接资源会 fail-closed，不发布不完整清单。原生扩展只提供可发现、可读取的 Skill 资源，宿主仍须按自己的加载与审批流程实际激活技能；`resources/read` 单独不能证明 Agent 已将内容作为 Skill 加载。SEP-2640 的扩展生命周期仍为 Beta；官方客户端矩阵当前将 ChatGPT 标为 Partial，且未单列 Codex Desktop，因此不能承诺任一未实测客户端会发现或激活 Skill，也不能承诺出现 `/rw-start` 命令。Codex 本地明确入口为 `$rw-start` 或 `/skills` 选择器。参考 [扩展规范](https://modelcontextprotocol.io/extensions/skills/overview)、[SEP-2640](https://modelcontextprotocol.io/seps/2640-skills-extension)、[客户端矩阵](https://modelcontextprotocol.io/extensions/client-matrix) 与 [OpenAI Skills 文档](https://developers.openai.com/plugins/concepts/skills)。
 

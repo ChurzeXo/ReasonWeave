@@ -52,5 +52,5 @@
 
 1. 固定策略后运行 `rw consumer review-inputs --json`。仅接收 UNVERIFIED 的 subject 作为待审材料。文件必须是已提交、无符号链接或硬链接的普通文件，路径只含 ASCII 字母数字、点、下划线、横线和目录分隔符。逐项独立核对内容、权限、工具及审批范围。
 2. 由独立审查方生成 UTF-8 JSON 字符串 payload，内容为 `{"decision":"approved","revoked":false,"subject":...}`，subject 使用上一步完整对象。用独立受管 Ed25519 密钥对 payload 原始字节签名。把 `{"payload":"原始字符串","signature":"标准 Base64 签名"}` 放入审查仓 reviews/消费方数字ID.json。不得把私钥交给实现方。复用已有 Baton Evidence 记录审查来源和摘要。
-3. 合流后将审查仓 main 完整 SHA 写入 review.revision 并更新宿主固定摘要。该字段不参与签名材料，避免循环依赖，其余配置内容和键顺序须保持原样。再次运行 verify，只有 sourceReview.state=REUSABLE 才能复用返回列表内文件的静态审查。未配置时为 NOT_REQUESTED。
+3. 合流后将审查仓 main 完整 SHA 写入 review.revision 并更新宿主固定摘要。将 revision 追加到 review 对象末尾。签名计算会将该字段归一为 null，避免循环依赖，其余配置内容和键顺序须保持原样。再次运行 verify，只有 sourceReview.state=REUSABLE 才能复用返回列表内文件的静态审查。未配置时为 NOT_REQUESTED。
 4. 在审查仓推进受保护 main 即使旧记录失效。撤销时移除记录或提交撤销决定，停用宿主授权。任何审查仓更新、签名损坏、文件变化、工具位置或版本变化、过期和断网均需复核。该方案保守地使同仓其他记录也失效，不提供离线放行或一次性操作授权。

@@ -1,5 +1,9 @@
 # Changelog — units/playbook
 
+## [2.16.1] - 2026-12-13
+
+- 文档更新。区分新项目初始化与已有项目清点。
+
 ## [2.16.0] - 2026-12-13
 
 - Document the consumer verification and review scope.

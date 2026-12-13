@@ -1,103 +1,42 @@
 # SOP-01: ReasonWeave 全仓初始化与业务仓接入标准作业程序
 
-**版本**：v1.0  
-**适用范围**：全新开发机配置、CI/CD 流水线构建、以及为下游业务项目（消费方仓库）接入 ReasonWeave 能力库。  
-**关联宪法**：[`constitution.md`](file:///Users/churze/Documents/lab/constitution.md) P1, P4, T1, T10
+## 1. 先确定安装范围
 
----
+在目标项目根核对 Node、npm 前缀、项目依赖、CI 安装命令和版本检查脚本。已有安装先记录 `lab --version` 与 `lab doctor --json`。若项目固定旧版，保留原锁，在独立前缀验证候选包，按[固定版本迁移清单](../consumer-upgrade-prompt.md)处理。不要用全局包覆盖源码链接。
 
-## 阶段一：能力库宿主仓就绪（Lab Host Setup）
+仅在获准更新当前 Node 全局安装时执行以下示例。Windows 同样通过 npm 创建命令入口。
 
-> 适用场景：在本地开发机或构建机上首次拉取 `ReasonWeave` 源码仓，建立全局能力中枢。
-
-### 1. 前置依赖检查 (Input Verification)
-在终端执行以下检查，确保基础环境达标：
-```bash
-node -v          # 要求 >= 18.0.0 (推荐 Node 20+)
-git --version    # 要求 >= 2.20.0
-```
-- **判定标准**：两项命令均正常打印版本且高于基线。
-- **异常自愈**：若版本过低，使用 `nvm install 20` 或包管理器升级。
-
-### 2. 初始化权限与环境准备 (Execution)
-进入 `ReasonWeave` 仓库根目录：
-```bash
-cd ~/Documents/lab   # 或你的克隆路径
-npm run postinstall  # 为 bin/ 及各 unit 脚本赋予物理执行权限 (+x)
+```sh
+node --version
+npm prefix -g
+npm install -g reasonweave@2.16.1
+lab --version
+lab doctor --json
+baton link --check
 ```
 
-### 3. 全局 CLI 软链注册 (Global Registration)
-选择以下模式之一：
-- **模式 A（本地源码开发模式 · 推荐）**：
-  ```bash
-  npm link
-  ```
-- **模式 B（NPM 官方包模式）**：
-  ```bash
-  npm install -g reasonweave
-  ```
+核对实际命中的版本、安装根和命令入口。如果仍指向旧版，检查 Node 选择器、项目本地依赖和 PATH 顺序。回退时在同一前缀重装记录的原版本，再重复检查。
 
-### 4. 宿主健康度核验 (DoD Verification)
-在任意空目录执行体检命令：
-```bash
-lab doctor
-```
-- **完成判定 (DoD)**：
-  - Node.js、Git 显示绿色对勾；
-  - 核心 CLI（`baton`, `lab-orphan`, `spec-guard`, `baton-worktree`, `lab-skills`）均处于就绪状态。
-- **异常自愈**：若提示某命令未找到，检查 `npm bin -g` 是否已加入系统 `PATH`。
+## 2. 按仓库状态选择操作
 
----
+| 项目状态 | 操作 |
+|---|---|
+| 无提交、无索引条目的新项目 | 确认允许生成文件后执行 `lab init`，逐项审查脚手架与 Hook 模板。 |
+| 已有提交、已暂存文件或已有接入桩 | 运行下方只读命令。保留手写段、自定义 Hook 和未提交工作。不要重跑初始化或批量刷新桩。 |
+| 多个项目 | `lab sync-consumers <父目录>` 只清点直接子项目。逐项查看未验证、版本冲突和自定义内容。 |
 
-## 阶段二：下游业务仓一键接入（Consumer Project Onboarding）
-
-> 适用场景：将 ReasonWeave 的研发纪律机件挂载到任意具体的业务项目（如 iOS / Android / Web / 后端仓）。
-
-### 1. 注入接入桩 (Stub Injection)
-进入目标业务仓库根目录，运行幂等安装命令：
-```bash
-cd /path/to/your-consumer-project
-baton install
-```
-- **生效机制**：自动将轻量韧性接入桩（`handoff-stub`）安全注入至 `AGENTS.md`、`CLAUDE.md`、`GEMINI.md` 与 `README.md`。
-- **判定标准**：输出 `🎉 baton 接入桩安装完成`，各载体均打上当前版本戳。
-
-### 2. 挂载物理提交门禁 (Pre-commit Hook)
-将本仓的标准 Git Hooks 模板软链或复制到业务仓：
-```bash
-# 检查业务仓是否已有 hook
-ls -la .git/hooks/pre-commit 2>/dev/null || true
-
-# 若无，软链 ReasonWeave 提供的标准门禁模板 (以 Node 项目为例)
-ln -sf "$(lab path orphan)/templates/wiring/pre-commit-node.sh.template" .git/hooks/pre-commit
-chmod +x .git/hooks/pre-commit
+```sh
+lab consumer inspect --json
+lab consumer plan --json
 ```
 
-### 3. 连通性与事实源对账 (Connection Probe)
-在业务仓根目录下执行一致性探针：
-```bash
-baton doctor   # 亦可执行 baton link --check
-```
-- **完成判定 (DoD)**：
-  - 输出 `[事实源对账] VERSION.md == 引擎版本`；
-  - 输出 `[桩版本一致] AGENTS.md / CLAUDE.md: 桩版本 == 引擎版本`；
-  - 最终判定：`🎉 判定结果: 桩版本 == 引擎版本`。
+上面的 inspect 和 plan 需要 Git HEAD。新仓尚无首次提交时会返回 BLOCKED（退出码 2）。先审查生成内容，完成正常的首次提交后再检查。
 
-### 4. 冒烟测试 (Smoke Test)
-在业务仓执行状态查看：
-```bash
-baton status
-```
-- **完成判定**：成功读取或提示空待办，无报错退出（Exit 0）。业务仓接入正式完成。
+核对 JSON 的 `engine=consumer`、项目路径、版本锁、载体和阻断项。只返回帮助文本时先确认实际版本。`CURRENT` 只说明对应桩一致。自定义内容先逐项评审。需要落地时在项目独立任务树中同步调整版本锁、CI、检查脚本和文档，复验后通过项目 PR 合入。按[升级与恢复手册](../../units/playbook/docs/30-consumer-upgrade.md)保留回退证据。
 
----
+## 3. 分别验收 CLI、宿主和 CI
 
-## 阶段三：常见异常与自愈速查 (Troubleshooting)
-
-| 异常现象 | 根因分析 | 一键自愈命令 |
-|---|---|---|
-| `command not found: baton` | NPM 全局 bin 路径未在系统环境变量 `$PATH` 中 | `export PATH="$(npm bin -g):$PATH"`（并写入 `~/.zshrc` 或 `~/.bashrc`） |
-| `baton doctor` 提示桩版本漂移 | 业务仓 `AGENTS.md` 中的接入桩为旧版本 | 在业务仓根目录重跑 `baton install` |
-| `npm link` 权限报错 EACCES | 本地 npm 全局目录权限受限 | 运行 `npm config set prefix ~/.npm-global` 并配置 PATH |
-
-消费方复验见 [专项记录](../consumer-integrity.md)。核对必要门禁、声明与线索，另验实际执行及 Host 工具发现。
+1. CLI 通过后，重启已挂载的 MCP 服务，从客户端读取 `tools/list` 并调用 `reasonweave_consumer_inspect` 核对目标仓。`rw-mcp inspect` 只能检查当前命令对应的服务能力。
+2. 需要 CI 证明时，按[消费方签发与验签](../consumer-trust.md)为每个仓配置独立环境、审批人和仓外策略。`rw consumer workflow` 仅输出模板。维护者审核工作流、目标 SHA 与两项真实门禁后亲自批准。公开仓的证明只覆盖对应仓和提交。私仓为试验支持，仅做过隔离模拟，禁止转用公开日志。
+3. 在可信宿主固定 `RW_TRUST_POLICY` 和独立审核的 `RW_TRUST_SHA256`，运行 `rw consumer verify --json` 或调用 `reasonweave_consumer_verify`。核对 `CI_VERIFIED`、`ciReportVerified=true` 和目标提交。缺策略、过期或验证失败时停止复用，基础清点仍可用。
+4. `rw consumer review-inputs --json` 只生成待审材料。独立密钥签署后，`sourceReview.state=REUSABLE` 仅适用于列出的静态文件。间接依赖、Hook 实际执行和合并权限须另验。撤销或轮换后重新核对审查仓版本和策略摘要。

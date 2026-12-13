@@ -1,5 +1,9 @@
 # Handoff Hub 契约变更历史
 
+## [2.16.1] - 2026-12-13
+
+- 文档更新。明确装桩目标并保留自定义载体。
+
 ## [2.14.0] - 2026-12-13
 
 - Require explicit stub targets and restrict project installation to bootstrap. Route consumer inspection and scoped upgrades through the shared engine.
