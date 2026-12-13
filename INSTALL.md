@@ -104,7 +104,7 @@ lab init
 2. **多 AI 客户端全覆盖**：自动生成 / 更新 `AGENTS.md`、`CODEBUDDY.md` (WorkBuddy)、`.cursorrules` (Cursor)、`.github/copilot-instructions.md` (Copilot) 并一键注入 Baton 接入桩。
 3. **工作流交接中枢**：自动初始化 `.handoffs/` 目录结构与 `.handoffs/.handoff-hub.json` 仓内配置。
 4. **仓库不变量探针**：自动安装 `scripts/preflight.sh` 与开箱即用的 `preflight.conf`。
-5. **Git 物理门禁自动激活**：自动生成 `.githooks/pre-commit` 分发器与 `20-preflight`、`30-orphan-guard`，并自动执行 `git config core.hooksPath .githooks`。
+5. 新项目生成缺失的 Hook 模板，已有同名文件保留。审阅现有 hooksPath 后由项目维护者决定激活方式。
 6. **架构决策记录 (ADR)**：自动初始化 `docs/adr/INDEX.md`、起步决策 `0001-bootstrap.md` 与规范模板。
 7. **待办捕获机制 (Backlog)**：自动就绪 `docs/backlogs/IRONRULES.md` 与单任务单文件模板。
 
@@ -247,7 +247,7 @@ baton link --check
 ### 4.4 升级注意事项（踩过的坑）
 
 - **不要覆盖消费方定制模板**：项目里 `review-gate/scan.sh`、`scripts/preflight.sh` 等副本多为项目定制（RULESETS、校准值），只要已用动态指针就**不要用 lab 源模板覆盖**。
-- **`lab migrate --help` 不是只读帮助**，会立即执行单向有损替换；查用法请读 `bin/lab.mjs`，预览只能用 `lab migrate <dir> --dry-run`，且不要在 lab 仓根执行。
+- lab migrate 只支持帮助和预览，迁移补丁须在任务树评审。
 - **字段归一化**：同跨仓数据模型统一为 `needs_change`，引擎对历史 `needs_iggle_change` 透明向下兼容；若消费方有脚本自行解析该字段，需自行核对。
 - **接入桩已切换为 `stub:sha256` 内容指纹校验**：不再受 `package.json` 版本递增牵连，但不要手工修改 `<!-- handoff-stub:v2.1 begin --> ... end` 区间内的正文。
 - **行为变化**：写操作全面支持 `--as <lane>` 显式身份；`reject` / `reopen` 享无条件下车通道；`receipt --deliver` 一步直达终态交付；审计工单须带 `--audit-nonce`（用 `baton show <id> --nonce` / `baton nonce <id>` 取令牌）；`baton check <id> --fix` 可修复历史 `needs_change` 漂移。细则以 `$(lab path handoffs)/README.md` 契约为准。
@@ -269,7 +269,7 @@ lab mcp <start|inspect>         # 启动或检视 MCP 2.0 协议服务器（等�
 lab board --lane impl           # 跨窗口冷启动只读投影（BLOCKED 时非零退出）
 lab orphan <cmd>                # 死代码与孤儿资产清道夫（等价 lab-orphan）
 lab spec-guard <cmd>            # 规约守卫（等价 spec-guard / drift-gate）
-lab migrate [dir] --dry-run     # 预览硬编码路径迁移（不带 --dry-run 即真写）
+lab migrate [dir] --dry-run     # 仅预览
 lab zspec init "<项目名>"        # 新项目初始化 ZSpec / AEF 架构骨架
 lab zspec add-unit <端名>       # 新增工程端
 lab zspec guide                 # 面向 Agent 的 ZSpec 实施规范

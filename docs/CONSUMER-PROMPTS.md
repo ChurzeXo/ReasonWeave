@@ -102,7 +102,7 @@ lab consumer inspect --json && baton link --check && lab doctor
 2. **全盘自动化无损迁移**：
    - 在本项目根目录直接运行迁移命令（内置规则会自动处理全部 21+ 处引用，包括 handoffs、playbook 及所有 unit 规范）：
      ```bash
-     lab migrate .
+     lab migrate . --dry-run
      ```
    - 该命令会自动完成：
      - 命令调用：`node ~/Documents/lab/handoffs/handoff.mjs` → `handoff`
@@ -135,7 +135,7 @@ lab consumer inspect --json && baton link --check && lab doctor
 
 #### 2. 检查 AGENTS.md 指针有效性与路径语法
 - 检查本项目根目录的 `AGENTS.md`（及其他说明文档）：
-  - **断言 A（无硬编码路径）**：全文绝不应包含 `~/Documents/lab/` 或 `/Users/.../Documents/lab/`。若发现残留，请立即在项目根目录运行 `lab migrate .` 一键转换。
+  - 断言 A 检查硬编码路径并在任务树中人工审阅修订。
   - **断言 B（动态路径可真实解析）**：测试以下核心路径是否全部能在本地终端中展开且真实存在：
     ```bash
     ls -l "$(lab path adr)/README.md"

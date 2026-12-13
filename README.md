@@ -109,7 +109,7 @@ lab init
 - 🤖 **全 AI 客户端支持与接入桩** (`AGENTS.md`, `CODEBUDDY.md`, `.cursorrules`, `.github/copilot-instructions.md`)
 - 🔄 **任务交接中枢** (`.handoffs/` 与 `.handoffs/.handoff-hub.json`)
 - 🛡️ **仓库不变量探针与配置** (`scripts/preflight.sh`, `preflight.conf`)
-- 🚪 **Git 提交物理门禁** (`.githooks/pre-commit` 分发器，自动挂载 `core.hooksPath`)
+- Git 提交门禁模板由项目审查后手动激活。
 - 🧹 **死代码与孤儿防线** (`30-orphan-guard`)
 - 📐 **架构决策记录** (`docs/adr/INDEX.md`, 起步 ADR-0001)
 - 📋 **待办捕获跟踪** (`docs/backlogs/IRONRULES.md`, 单条任务模板)
@@ -157,7 +157,7 @@ lab sync-consumers <parent>    # 只读清点，不更新项目
 lab zspec init "<项目名>"    # 为新项目一键初始化 ZSpec (AEF v1.0) 工业架构
 lab zspec add-unit <端名>   # 为多端项目添加工程单元 (如: ios, android, web)
 lab zspec guide             # 查看面向 AI Agent 的 ZSpec 实施指南
-lab migrate [项目路径]      # 将老项目中硬编码的路径一键平滑升级
+lab migrate [项目路径] --dry-run  # 只读预览
 ```
 
 ### 2. `baton` / `handoff` — 任务交割与注意力节流引擎 (v2.13.0)
