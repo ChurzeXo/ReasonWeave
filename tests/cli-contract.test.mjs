@@ -237,6 +237,7 @@ describe('CLI reachability during consumer sync', () => {
       assert.equal(consumerHelp.status,0);
       assert.match(consumerHelp.out,/consumer inspect/);
       assert.match(consumerHelp.out,/--json/);
+      assert.match(consumerHelp.out,/workflow.*review-inputs.*verify/);
       assert.match(synced.out, /能力代差提示 .*ARCHITECTURE.md:1/);
       assert.doesNotMatch(synced.out, /刷新全局 npm link/);
       const again = run([good, stale], 'sync-consumers', parent);

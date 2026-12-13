@@ -397,3 +397,5 @@ codex mcp add reasonweave -- rw-mcp start
 <!-- handoff-stub:v2.1 end -->
 
 [消费方验证与迁移](docs/consumer-integrity.md) · 查询成功不代表门禁执行通过。
+
+[消费方签发、在线验签与限定源文件审查](docs/consumer-trust.md) · 按项目启用，使用独立宿主策略。

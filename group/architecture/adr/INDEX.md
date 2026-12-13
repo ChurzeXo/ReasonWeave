@@ -40,6 +40,7 @@
 | 0032 | Runtime ownership and isolated verification | Proposed | 2026-12-12 | global | `0032-runtime-ownership-and-isolated-verification.md` |
 | 0033 | 任务树与交付证据投影 | Proposed | 2026-12-13 | global | `0033-workspace-delivery.md` |
 | 0035 | 消费方验证依据 | Proposed | 2026-12-13 | worktree / MCP | `0035-consumer-verification.md` |
+| 0036 | 消费方 CI 证明与限定源文件审查 | Proposed | 2026-12-13 | global / MCP | `0036-consumer-ci-evidence.md` |
 
 ## 状态说明
 - **Proposed** — 已起草，等待评审。不入 Agent 上下文。

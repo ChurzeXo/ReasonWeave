@@ -1,0 +1,95 @@
+name: Attest governance
+on:
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Reviewed main commit (full SHA)
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  checks:
+    if: github.repository_id == '@@REPOSITORY_ID@@' && github.repository == '@@REPOSITORY@@' && github.ref == 'refs/heads/@@BRANCH@@' && github.ref_protected && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Require exact reviewed revision
+        env:
+          EXPECTED: ${{ inputs.expected_sha }}
+        run: test "$EXPECTED" = "$GITHUB_SHA"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      # Supply reviewed project-specific checks. Missing scripts must fail.
+      - name: Worktree tests
+        run: bash .reasonweave/check-worktree.sh
+      - name: Repository tests
+        run: bash .reasonweave/check-repository.sh
+
+  issue:
+    needs: checks
+    if: github.run_attempt == 1 && needs.checks.result == 'success'
+    environment: governance-signing
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Resolve GitHub evidence without executing repository code
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPROVED: ${{ vars.RW_APPROVED_SIGNER_SHA }}
+        run: |
+          set -euo pipefail
+          test "$APPROVED" = "$GITHUB_SHA"
+          test "$GITHUB_REF" = refs/heads/@@BRANCH@@
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+          test "$GITHUB_REPOSITORY_ID" = @@REPOSITORY_ID@@
+          test "$GITHUB_REPOSITORY_OWNER_ID" = @@OWNER_ID@@
+          api="repos/$GITHUB_REPOSITORY"
+          gh api "$api" | jq -e '.id == @@REPOSITORY_ID@@ and .visibility == "@@VISIBILITY@@"' >/dev/null
+          gh api "$api/branches/@@BRANCH@@" | jq -e --arg sha "$GITHUB_SHA" '.protected and .commit.sha == $sha' >/dev/null
+          gh api "$api/actions/runs/$GITHUB_RUN_ID/approvals" | jq -e '
+            any(.[]; .state=="approved" and .user.id==@@REVIEWER_ID@@ and
+              any(.environments[]; .id==@@ENVIRONMENT_ID@@ and .name=="governance-signing"))' >/dev/null
+          tree=$(gh api "$api/git/commits/$GITHUB_SHA" --jq .tree.sha)
+          [[ "$tree" =~ ^[0-9a-f]{40}$ ]]
+          gh api "$api/actions/runs/$GITHUB_RUN_ID/attempts/1/jobs" > jobs.json
+          job=$(jq -er --arg sha "$GITHUB_SHA" '
+            [.jobs[] | select(.name=="checks" and .head_sha==$sha and .run_attempt==1 and
+              .runner_group_name=="GitHub Actions" and .status=="completed" and .conclusion=="success" and
+              ([.steps[]|select(.name=="Worktree tests" or .name=="Repository tests")|select(.conclusion=="success")|.name] == ["Worktree tests","Repository tests"]))]
+            | if length==1 then .[0].id else error("missing or ambiguous GitHub job") end' jobs.json)
+          [[ "$job" =~ ^[1-9][0-9]*$ ]]
+          jq -cnS --arg commit "$GITHUB_SHA" --arg tree "$tree" --arg run "$GITHUB_RUN_ID" --arg job "$job" '
+            {repositoryId:"@@REPOSITORY_ID@@",commit:$commit,tree:$tree,run:$run,attempt:1,job:$job,
+             scope:"github-actions-only",checks:["Worktree tests","Repository tests"],conclusion:"success"}' > governance.json
+      - name: Sign the CI report only
+        id: sign
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: governance.json
+          predicate-type: https://github.com/@@REPOSITORY@@/attestations/governance/v1
+          predicate-path: governance.json
+          create-storage-record: false
+      - name: Check signed bundle against the exact workflow and subject
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.sign.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          gh attestation verify ./governance.json --bundle "$BUNDLE" --repo "$GITHUB_REPOSITORY" \
+            --predicate-type https://github.com/@@REPOSITORY@@/attestations/governance/v1 \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/attest-governance.yml" \
+            --signer-digest "$GITHUB_SHA" --source-digest "$GITHUB_SHA" --source-ref refs/heads/@@BRANCH@@ \
+            --cert-oidc-issuer https://token.actions.githubusercontent.com --deny-self-hosted-runners \
+            --format json > verified.json
+          jq -e --slurpfile expected governance.json 'any(.[]; .verificationResult.statement.predicate == $expected[0])' verified.json >/dev/null

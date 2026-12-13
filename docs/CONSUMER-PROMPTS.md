@@ -570,3 +570,5 @@ lab consumer inspect --json && baton link --check && lab doctor
 
 
 
+
+[消费方签发、在线验签与限定源文件审查](consumer-trust.md) · 按项目启用，使用独立宿主策略。
