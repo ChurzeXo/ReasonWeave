@@ -452,10 +452,16 @@ Agent 发现待处理任务的规范行为：
 - 旧 45 份历史交接仍在 iggle `docs/`（legacy，暂不处理），本枢纽只管往后新的交接（新命名规范从今日起生效，legacy 旧格式 `SWOOP-260811-06` 不强制）。
 - 台账不常驻成文件：每次由 `handoff-status.mjs` 扫目录临时生成，目录里只有 `handoffs/` 与 `receipts/`。
 
+### Worktree 策略转递
+
+先核对主检出策略、origin 与远端 SHA，再执行 `baton forward ID --scope 'src/**,tests/**' --base origin/main --wait`。基准替换为项目策略指定分支，owner 取目标 lane。每张票据单独核验，范围不同请分开转递。WORKSPACE_BLOCKED 时核查票据状态、驱动输出及 scope show，保留现场，不可假设已派发。策略树用 workspace_id 延续首次登记，旧项目仍按轮次分配。
+
 <!-- handoff-stub:v2.1 begin -->
 <!-- generated — do not edit -->
-<!-- stub:sha256:a34afaba -->
+<!-- stub:sha256:8f1709bd -->
 ### Agent Baton (Handoff) 接入桩（轻量韧性版 · 细则以 $(lab path handoffs)/README.md 契约为准）
+
+**工作区治理（按项目启用）**：发现 .reasonweave/delivery.json 时，先核对任务、Scope、负责人和远端基准。worktree 票用 baton forward ID --scope GLOB --base origin/BASE --wait。交付前调用 reasonweave_delivery_status 或 baton-worktree delivery --json。CI 通过不授予合并、发布或回收权限。详见 ReasonWeave Playbook §29。
 
 **核心守卫与身份（强制）**
 - **物理工作区边界**：会话严格绑定当前宿主工作区，严禁跨仓 cd 操作外部代码；跨仓请输出交接提示词引导人类在目标仓 Agent 会话中派发。
@@ -503,7 +509,3 @@ Agent 发现待处理任务的规范行为：
 
 详见 `$(lab path handoffs)/AGENT-GUIDE.md` 获取完整版 Preflight。
 <!-- handoff-stub:v2.1 end -->
-
-### Worktree 策略转递
-
-先核对主检出策略、origin 与远端 SHA，再执行 `baton forward ID --scope 'src/**,tests/**' --base origin/main --wait`。基准替换为项目策略指定分支，owner 取目标 lane。每张票据单独核验，范围不同请分开转递。WORKSPACE_BLOCKED 时核查票据状态、驱动输出及 scope show，保留现场，不可假设已派发。策略树用 workspace_id 延续首次登记，旧项目仍按轮次分配。

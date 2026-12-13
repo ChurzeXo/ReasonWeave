@@ -4,10 +4,11 @@
 
 ## 关键红线速查
 1. **Lockstep 版本统一**：根目录 `package.json` 为全仓唯一版本事实源（经 `bin/version.mjs` 分发到全部 CLI），`units/*/VERSION.md` 必须与之同步一致（`tests/cli-contract.test.mjs` 常驻校验）。
-2. **Release 发布流水线与写法**：详见 `AGENTS.md` `## Release 发布与发布说明规范（Release Protocol）`——必须按「`main` 干净工作树 → 按 Unit 原子提交过 Pre-Commit → `npm test` + `npm pack --dry-run` + `baton link --check` 全绿 → `git tag` + `git push origin main --tags` + `npm publish --access public` → `lab sync-consumers`」执行，并在 Release Notes 中显式说明是否变动 `stub:sha256`、MCP 客户端是否需要 Refresh/Restart 及实测验证范围。
+2. **版本与发布（ADR-0029）**：版本以根 package.json 为准。仅经授权后推送单个版本 Tag 触发 CI 发布，禁止直推主干、手工发包或手建 Release。按 [AGENTS.md](AGENTS.md) 和 [SOP-05](docs/sop/05-release-pr-merge-github-release-sop.md) 核验。
 3. **接入桩轻量维护**：下方 Baton 接入桩由 `baton install` 自动生成并按 `stub:sha256` 校验，严禁手工编辑。
 4. **Windows 跨平台适配红线**：Windows 开发要求见下方「Windows 开发适配」及 [`INSTALL.md §2.4`](INSTALL.md)。
 5. **跨窗口续办（ADR-0022）**：只读投影含 worktree 发现；`rw-start` 在 `main` 上自动切到唯一匹配 worktree；同 lane progress 例外仅限 `continuation`；关窗按业务提交 → anchor →（tracked 时）单独提交 continuation 的顺序。BLOCKED 与完整 SOP 详见 [AGENTS.md §Agent Guidelines](AGENTS.md#agent-guidelines)；不新建 checkpoint。
+6. **工作区治理**：按 [AGENTS.md](AGENTS.md) 和 [Playbook §29](units/playbook/docs/29-delivery.md) 核对任务归属、交付证据与独立授权。
 
 ## Windows 开发适配
 
@@ -15,8 +16,10 @@
 
 <!-- handoff-stub:v2.1 begin -->
 <!-- generated — do not edit -->
-<!-- stub:sha256:a34afaba -->
+<!-- stub:sha256:8f1709bd -->
 ### Agent Baton (Handoff) 接入桩（轻量韧性版 · 细则以 $(lab path handoffs)/README.md 契约为准）
+
+**工作区治理（按项目启用）**：发现 .reasonweave/delivery.json 时，先核对任务、Scope、负责人和远端基准。worktree 票用 baton forward ID --scope GLOB --base origin/BASE --wait。交付前调用 reasonweave_delivery_status 或 baton-worktree delivery --json。CI 通过不授予合并、发布或回收权限。详见 ReasonWeave Playbook §29。
 
 **核心守卫与身份（强制）**
 - **物理工作区边界**：会话严格绑定当前宿主工作区，严禁跨仓 cd 操作外部代码；跨仓请输出交接提示词引导人类在目标仓 Agent 会话中派发。

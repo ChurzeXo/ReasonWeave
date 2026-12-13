@@ -4954,6 +4954,8 @@ const STUB_CANON = (s) => s
 
 const STUB_BODY_ZH = `### Agent Baton (Handoff) 接入桩（轻量韧性版 · 细则以 $(lab path handoffs)/README.md 契约为准）
 
+**工作区治理（按项目启用）**：发现 .reasonweave/delivery.json 时，先核对任务、Scope、负责人和远端基准。worktree 票用 baton forward ID --scope GLOB --base origin/BASE --wait。交付前调用 reasonweave_delivery_status 或 baton-worktree delivery --json。CI 通过不授予合并、发布或回收权限。详见 ReasonWeave Playbook §29。
+
 **核心守卫与身份（强制）**
 - **物理工作区边界**：会话严格绑定当前宿主工作区，严禁跨仓 cd 操作外部代码；跨仓请输出交接提示词引导人类在目标仓 Agent 会话中派发。
 - **一单到底与互斥粘性锁（强制 · v2.47.0）**：工单基础 ID 仅关联发起方会话（即 origin_session），接收方须用自身会话 ID；物理 ID 与文件名默认以 \`-R1\` 起步并随轮次原地演进（\`<conversation_id>-R<round>\`）。同一接单会话严格绑定同源工单家族（一单到底），严禁跨工单越界写操作（CROSS_TICKET_CONTAMINATION_BLOCKED）；任务主题全生命周期保持一致。
@@ -5003,6 +5005,8 @@ const STUB_SHA_ZH = crypto.createHash('sha256').update(STUB_BODY_ZH).digest('hex
 const STUB_BLOCK_ZH = `${STUB_BEGIN}\n<!-- generated — do not edit -->\n<!-- stub:sha256:${STUB_SHA_ZH} -->\n${STUB_BODY_ZH}\n${STUB_END}`;
 
 const STUB_BODY_EN = `### Agent Baton (Handoff) Guard Stub (Resilient & Slim · Details in $(lab path handoffs)/README.md)
+
+**Project workspace policy**. If .reasonweave/delivery.json exists, check task ownership, scope and remote base. For worktree tickets use baton forward ID --scope GLOB --base origin/BASE --wait. Check reasonweave_delivery_status or baton-worktree delivery --json before delivery. CI grants no merge, release or removal authority. See ReasonWeave Playbook §29.
 
 **Core Guards & Identity (Mandatory)**
 - **Workspace Boundary**: Pin session to active workspace; never cd to edit external repos (emit a Baton Pass Prompt for cross-repo tasks).
