@@ -96,6 +96,9 @@ try{
   const bin=candidate+'/bin';
   env.PATH=bin+':'+env.PATH;
   const pkg=candidate+'/lib/node_modules/reasonweave/';
+  const target=JSON.parse(fs.readFileSync(pkg+'package.json','utf8')).version;
+  const twin=tmp+'/twin';
+  install(tar,twin);
   for(const f of ['bin/consumer.mjs','scripts/consumer-matrix.mjs','units/mcp-server/mcp-server.mjs','units/skills/catalog/rw-start/SKILL.md','units/playbook/docs/30-consumer-upgrade.md','units/preflight/templates/preflight.sh','bin/consumer.schema.json'])
     assert.ok(fs.existsSync(pkg+f),f);
   const query=(...args)=>{
@@ -131,7 +134,7 @@ try{
   check('B06',blocked('POLICY_INVALID'));
   del(policy);del(conf);
   const normal=env.PATH;
-  for(const [id,p] of [['B07',old],['B08',prefix]]){
+  for(const [id,p] of [['B07',old],['B08',twin]]){
     fs.symlinkSync(p+'/bin/rw-mcp',tmp+'/rw-mcp');
     env.PATH=tmp+':'+normal;
     check(id,blocked('RUNTIME_MISMATCH'));
@@ -143,7 +146,7 @@ try{
   check('MCP',JSON.parse(response.content[0].text).plan===inspect().plan && snapshot()===afterHistorical);
   // Two independent consumers stay pinned while the process-local PATH changes.
   const pinned=[];
-  for(const [version,home] of [['2.12.1',old],['2.13.0',candidate]]){
+  for(const [version,home] of [['2.12.1',old],[target,candidate]]){
     cwd=tmp+'/consumer-'+version;
     fs.mkdirSync(cwd);
     git('init','-b','main');
@@ -232,8 +235,8 @@ try{
   const drift=inspect();
   check('F02',drift.state==='INCOMPATIBLE' && drift.enforcement.custom.includes(hook));
   const hooks=hash(read(hook)+read(hook+'.d/20-preflight'));
-  pin('2.13.0');
-  workflow('2.13.0');
+  pin(target);
+  workflow(target);
   write(policy,JSON.stringify({version:1,repository:'fixture/demo',base:'main',checks:['test'],gates:[],maxActive:1}));
   git('add',conf,policy,ci);
   env.PATH='/usr/bin:/bin';
@@ -241,7 +244,7 @@ try{
   env.PATH=normal;
   fs.renameSync(old,old+'-unavailable');
   const upgrade=commit();
-  check('D02 D04 D07 D08 D09',upgrade.status===0 && (upgrade.stdout+upgrade.stderr).includes('2.13.0'),upgrade);
+  check('D02 D04 D07 D08 D09',upgrade.status===0 && (upgrade.stdout+upgrade.stderr).includes('v'+target),upgrade);
   const pre=read('AGENTS.md');
   write('AGENTS.md','');
   assert.notEqual(run('git',['commit','--allow-empty','-m','must reject'],true).status,0);
