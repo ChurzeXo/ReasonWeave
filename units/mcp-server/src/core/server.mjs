@@ -3,6 +3,20 @@ import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 const packageRoot=new URL('../../../../',import.meta.url);
 const instance=randomUUID();
+const sha256=x=>createHash('sha256').update(x).digest('hex');
+function implementation(){
+  try {
+    return sha256(JSON.stringify(['units/mcp-server/src/core/server.mjs',
+      'units/mcp-server/src/bridges/session-brief-bridge.mjs','bin/consumer.mjs',
+      'bin/lab.mjs','bin/runtime.mjs','bin/version.mjs','units/mcp-server/mcp-server.mjs',
+      'units/mcp-server/src/core/bridge-utils.mjs','units/handoffs/handoff.mjs',
+      'units/handoffs/shim-resolver.mjs','units/worktree/worktree.mjs',
+      'bin/version-facts.mjs','bin/hook-probe.mjs','units/worktree/gate-facts.mjs',
+      'units/worktree/delivery.mjs','scripts/trust/consumer.mjs','scripts/trust/verify-governance.mjs']
+      .map(file=>[file,sha256(readFileSync(new URL(file,packageRoot)))])));
+  } catch {return 'UNKNOWN';}
+}
+const startup=implementation();
 // server.mjs — 轻量级原生 MCP Server 内核 (零重度第三方依赖)
 import readline from 'node:readline';
 import {
@@ -131,6 +145,30 @@ export class McpServer {
     if (typeof cursor !== 'string' || !/^(0|[1-9][0-9]*)$/.test(cursor)) return 0;
     const offset = Number(cursor);
     return Number.isSafeInteger(offset) ? offset : 0;
+  }
+
+  inventory() {
+    const list = Array.from(this.tools.values()).map((t) => ({
+      name: t.name,
+      description: t.description,
+      inputSchema: t.inputSchema,
+      ...(t.annotations ? { annotations: t.annotations } : {}),
+    }));
+    let diskVersion;
+    try {
+      diskVersion=JSON.parse(readFileSync(new URL('package.json',packageRoot),'utf8')).version;
+    } catch { diskVersion='UNKNOWN'; }
+    const disk=implementation();
+    const discovery={
+      startup,disk,node:process.execPath,nodeVersion:process.version,
+      runtimeState:disk==='UNKNOWN'||startup==='UNKNOWN'||diskVersion==='UNKNOWN'?'UNKNOWN':
+        disk!==startup||diskVersion!==this.version?'RESTART_REQUIRED':'MATCHED',
+      instance,serverVersion:this.version,diskVersion,root:fileURLToPath(packageRoot),
+      registered:[...this.tools.keys()].sort(),
+      listSha256:createHash('sha256').update(JSON.stringify(list)).digest('hex'),
+      hostDiscovery:'UNKNOWN',sessionCallable:'NOT_VERIFIED',
+    };
+    return {list,discovery};
   }
 
   /**
@@ -299,22 +337,7 @@ export class McpServer {
         }
 
         case 'tools/list': {
-          const list = Array.from(this.tools.values()).map((t) => ({
-            name: t.name,
-            description: t.description,
-            inputSchema: t.inputSchema,
-            ...(t.annotations ? { annotations: t.annotations } : {}),
-          }));
-          let diskVersion;
-          try {
-            diskVersion=JSON.parse(readFileSync(new URL('package.json',packageRoot),'utf8')).version;
-          } catch { diskVersion='UNKNOWN'; }
-          const discovery={
-            instance,serverVersion:this.version,diskVersion,root:fileURLToPath(packageRoot),
-            registered:[...this.tools.keys()].sort(),
-            listSha256:createHash('sha256').update(JSON.stringify(list)).digest('hex'),
-            hostDiscovery:'UNKNOWN',sessionCallable:'NOT_VERIFIED',
-          };
+          const {list,discovery}=this.inventory();
           return this.createProtocolResponse(id,{
             tools:list,...(isModern?{ttlMs:0,cacheScope:'private'}:{}),
             _meta:{'reasonweave/discovery':discovery},
@@ -331,7 +354,15 @@ export class McpServer {
           }
 
           try {
+            const consumerTool=/^reasonweave_(consumer_|delivery_)/.test(params.name);
+            const snapshot=consumerTool?this.inventory().discovery:null;
+            if(snapshot && snapshot.runtimeState!=='MATCHED')
+              return this.createProtocolResponse(id,{isError:true,content:[{type:'text',text:JSON.stringify({
+                state:'BLOCKED',reason:'RESTART_REQUIRED',discovery:snapshot})}]},isModern);
             const output = await tool.handler(toolArgs, { ...context, server: this });
+            if(snapshot && this.inventory().discovery.runtimeState!=='MATCHED')
+              return this.createProtocolResponse(id,{isError:true,content:[{type:'text',text:JSON.stringify({
+                state:'BLOCKED',reason:'RESTART_REQUIRED'})}]},isModern);
             // 标准化 content 格式
             let content;
             if (Array.isArray(output?.content)) {
@@ -344,6 +375,7 @@ export class McpServer {
 
             return this.createProtocolResponse(id, {
               content,
+              ...(snapshot?{_meta:{'reasonweave/discovery':snapshot}}:{}),
               isError: Boolean(output?.isError),
             }, isModern);
           } catch (handlerErr) {

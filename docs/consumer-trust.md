@@ -54,3 +54,18 @@
 2. 由独立审查方生成 UTF-8 JSON 字符串 payload，内容为 `{"decision":"approved","revoked":false,"subject":...}`，subject 使用上一步完整对象。用独立受管 Ed25519 密钥对 payload 原始字节签名。把 `{"payload":"原始字符串","signature":"标准 Base64 签名"}` 放入审查仓 reviews/消费方数字ID.json。不得把私钥交给实现方。复用已有 Baton Evidence 记录审查来源和摘要。
 3. 合流后将审查仓 main 完整 SHA 写入 review.revision 并更新宿主固定摘要。将 revision 追加到 review 对象末尾。签名计算会将该字段归一为 null，避免循环依赖，其余配置内容和键顺序须保持原样。再次运行 verify，只有 sourceReview.state=REUSABLE 才能复用返回列表内文件的静态审查。未配置时为 NOT_REQUESTED。
 4. 在审查仓推进受保护 main 即使旧记录失效。撤销时移除记录或提交撤销决定，停用宿主授权。任何审查仓更新、签名损坏、文件变化、工具位置或版本变化、过期和断网均需复核。该方案保守地使同仓其他记录也失效，不提供离线放行或一次性操作授权。
+
+## 2.17.0 的信任边界
+
+策略文件必须只有一个硬链接，POSIX 上不得允许组或其他用户写入。维护者应把它置于消费方及全部关联工作树之外的受保护目录，使用独立账户和受控 PATH。文件权限检查无法隔离同一用户的恶意进程。审查对象另绑定 Git tree、平台、架构、PATH 摘要与显式 review.dependencies 列表。示例片段如下。
+
+```json
+{
+  "files": [".githooks/pre-commit", ".githooks/pre-commit.d/05-protect-main", ".githooks/pre-commit.d/20-preflight", ".githooks/pre-commit.d/30-orphan-guard", "scripts/check-toolchain.mjs", ".github/workflows/governance.yml"],
+  "dependencies": ["scripts/preflight.sh", "scripts/lib/check.mjs", "package-lock.json", ".reasonweave/consumer.json", ".reasonweave/delivery.json"]
+}
+```
+
+按实际调用把直接、间接依赖、配置和锁文件加入清单，不能重复。外部程序、动态载入和未列工作区内容继续人工核验。新增绑定会使旧签名失效，重新审查后签发。verify.local 与 inspect 共用事实，远程证明通过仍可能因本地硬阻断退出非零。
+
+GitHub Free、Pro、Team 在公开仓支持[部署环境指定审查人](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)及[制品证明](https://docs.github.com/en/enterprise-cloud%40latest/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations)。私有仓使用此组合需 Enterprise Cloud，仍须逐仓检查权限与审批设置。本工具只接受 public 和 private。缺能力时保留阻断。

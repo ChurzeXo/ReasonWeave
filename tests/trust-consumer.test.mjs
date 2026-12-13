@@ -20,6 +20,7 @@ test('external host pin, public/private witnesses and independent source review'
     git('init','-q','-b','stable');
     git('remote','add','origin','https://github.com/example/client.git');
     fs.writeFileSync(path.join(root,'custom.js'),'// original');
+    fs.writeFileSync(path.join(root,'nested.js'),'// dependency');
     git('add','.');
     git('-c','user.name=Test','-c','user.email=test@example.invalid','commit','-qm','fixture');
     const sha=git('rev-parse','HEAD'),tree=git('rev-parse','HEAD^{tree}');
@@ -78,7 +79,7 @@ test('external host pin, public/private witnesses and independent source review'
     assert.equal(run().reason,'ATTESTATION');
     privateWitness=false;
     const pair=generateKeyPairSync('ed25519');
-    p.review={authority:'example/audit',authorityId:107,sequence:1,files:['custom.js'],
+    p.review={authority:'example/audit',authorityId:107,sequence:1,files:['custom.js'],dependencies:['nested.js'],
       publicKey:pair.publicKey.export({type:'spki',format:'pem'})};
     pin();
     const {subject}=run('review-inputs');
@@ -92,6 +93,14 @@ test('external host pin, public/private witnesses and independent source review'
     const approved=run();
     assert.equal(approved.sourceReview.state,'REUSABLE');
     for(const k of ['customizationReusable','mergeAuthorized','releaseAuthorized','localHookVerified'])assert.equal(approved[k],false);
+    fs.appendFileSync(path.join(root,'nested.js'),' changed');
+    assert.equal(run('review-inputs').reason,'REVIEW_FILE_CHANGED');
+    fs.writeFileSync(path.join(root,'nested.js'),'// dependency');
+    if(process.platform!=='win32'){
+      fs.chmodSync(config,0o666);
+      assert.equal(run().reason,'POLICY_PERMISSIONS');
+      fs.chmodSync(config,0o600);
+    }
     live='a'.repeat(40);
     assert.equal(run().reason,'REVIEW_REVOKED');
     live=revision;

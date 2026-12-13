@@ -1,5 +1,7 @@
 # units/worktree — Agent 物理隔离调度与全景巡检引擎
 
+> [v2.17.0 接入与验收](../../docs/consumer-candidate.md)
+
 > [消费方安装与升级](../../docs/sop/01-installation-and-onboarding-sop.md) · 存量仓先运行 `lab consumer inspect --json` 和 `lab consumer plan --json`。逐工作树核对版本锁，交付状态与 CI 证明分别验收。
 
 **版本**：[VERSION.md](VERSION.md)

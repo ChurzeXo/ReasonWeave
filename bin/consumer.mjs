@@ -1,3 +1,5 @@
+import {dispatch,probeHooks} from './hook-probe.mjs';
+import {versionFacts} from './version-facts.mjs';
 import {consumerTrust} from '../scripts/trust/consumer.mjs';
 import {gateFacts} from '../units/worktree/gate-facts.mjs';
 import fs from 'node:fs';
@@ -112,18 +114,23 @@ function inspect(blocks) {
   }
   const ciHints=[], hints=[];
   const pkg=JSON.parse(read('package.json')??'{}');
-  for(const deps of [pkg.dependencies,pkg.devDependencies]) if(deps?.reasonweave)
-    pins.push({file:'package.json',pin:deps.reasonweave});
-  for(const f of ['scripts/check-toolchain.mjs',...list('.github/workflows').filter(x=>/\.ya?ml$/.test(x)).map(x=>'.github/workflows/'+x)]) {
+  for(const section of ['dependencies','devDependencies','optionalDependencies','peerDependencies']){
+    const pin=pkg?.[section]?.reasonweave;
+    if(pin!==undefined) pins.push({file:'package.json',section,pin:typeof pin==='string'?pin:'UNKNOWN'});
+  }
+  for(const file of ['package-lock.json','npm-shrinkwrap.json']){
+    const lock=JSON.parse(read(file)??'{}');
+    const pin=lock?.packages?.['node_modules/reasonweave']?.version??lock?.dependencies?.reasonweave?.version;
+    if(pin!==undefined)pins.push({file,pin:typeof pin==='string'?pin:'UNKNOWN'});
+  }
+  const scripts=list('scripts').filter(x=>/\.(?:[cm]?js|sh|bash)$/.test(x)).map(x=>'scripts/'+x);
+  for(const f of [...scripts,...list('.github/workflows').filter(x=>/\.ya?ml$/.test(x)).map(x=>'.github/workflows/'+x)]) {
     const text=read(f);
     if(text===null) continue;
     if(f.startsWith('.github/')) ciHints.push({file:f,mentions:requiredChecks.filter(x=>text.includes(x))});
-    for(const [index,line] of text.split(/\r?\n/).entries()) {
-      for(const match of line.matchAll(/\b\d+\.\d+\.\d+\b/g)) {
-        hints.push({file:f,line:index+1,value:match[0],type:'INFERRED',confidence:'LOW'});
-      }
-    }
-    if(f.startsWith('scripts/') || /reasonweave/i.test(text)) reasons.push('MANUAL_REVIEW_REQUIRED');
+    const inferred=versionFacts(f,text);
+    hints.push(...inferred);
+    if(f==='scripts/check-toolchain.mjs'||inferred.length||/reasonweave/i.test(text)) reasons.push('MANUAL_REVIEW_REQUIRED');
   }
   for(const {pin} of pins) if(pin!==version)
     reasons.push(/^\d+\.\d+\.\d+$/.test(pin)?'INCOMPATIBLE':'MANUAL_REVIEW_REQUIRED');
@@ -171,7 +178,7 @@ function inspect(blocks) {
   const blockers=[...new Set(reasons)];
   const report={engine:'consumer',version,fallback:false,runtime:{node:process.execPath,nodeVersion:process.version,...runtime.expected,ok:runtime.ok,issues:runtime.issues,
     commands:runtime.commands.map(({name,hit,severity})=>({name,file:hit?.file,root:hit?.root,severity})),liveMcp:'NOT_VERIFIED'},
-    integration,policy:status,querySucceeded:true,compatibility:{pins,hints,declared:pins.map(p=>({...p,type:'DECLARED'})),
+    integration,policy:status,querySucceeded:true,compatibility:{pins,hints,staticResolution:pins.length && pins.every(p=>p.pin===version)?version:'UNKNOWN',conflict:new Set(pins.map(p=>p.pin).filter(v=>/^\d+\.\d+\.\d+$/.test(v))).size>1,declared:pins.map(p=>({...p,type:'DECLARED'})),
       resolved:{type:'RESOLVED',version,root:runtime.expected.root},execution:'NOT_VERIFIED',state:reasons.includes('INCOMPATIBLE')?'INCOMPATIBLE':'NOT_VERIFIED'},
     enforcement:{requiredGates,hooks,custom,hookFiles,requiredChecks,ciHints,execution:'NOT_VERIFIED'},workspace,evidence,blockers,
     state:reasons.includes('INCOMPATIBLE')?'INCOMPATIBLE':changes.length?'PARTIALLY_ADOPTED':blockers[0]??'VERIFICATION_REQUIRED',
@@ -193,7 +200,13 @@ function transaction(op,id,ticket,owner,blocks) {
   const dir=safePath(here.common,'rw-consumer-'+id);
   if(op==='recover' && !fs.existsSync(dir)) throw Error('NO_JOURNAL');
   const lock=safePath(here.common,'rw-consumer.lock');
-  const fd=fs.openSync(lock,'wx',0o600);
+  let fd;
+  try {fd=fs.openSync(lock,'wx',0o600);}
+  catch(e){
+    if(e.code!=='EEXIST') throw e;
+    const holder=JSON.parse(fs.readFileSync(lock,'utf8'));
+    throw Error('LOCK_HELD pid='+holder.pid+' plan='+holder.id+' path='+lock);
+  }
   try {
     fs.writeFileSync(fd,JSON.stringify({pid:process.pid,id}));
     const {report,changes}=inspect(blocks);
@@ -245,13 +258,24 @@ function transaction(op,id,ticket,owner,blocks) {
 export function consumer(args,blocks) {
   const [op='inspect',id,ticket,owner,...extra]=args.filter(a=>a!=='--json');
   if(args.includes('--help') || args.includes('-h')){
-    console.log('lab consumer inspect|plan|workflow|review-inputs|verify [--json] | apply|recover <plan> <ticket> <owner> [--json]');
+    console.log('lab consumer inspect|plan|dispatch|probe-hooks <ticket> <owner>|workflow|review-inputs|verify [--json] | apply|recover <plan> <ticket> <owner> [--json]');
     return;
   }
   try{
+    if(op==='dispatch' && id===undefined)return dispatch(git,safePath);
+    if(op==='probe-hooks' && owner===undefined && !extra.length){
+      console.log(JSON.stringify(probeHooks(git,safePath,identity,id,ticket)));
+      return;
+    }
     if(['workflow','review-inputs','verify'].includes(op)){
       if(id!==undefined) throw Error('INVALID_ARGUMENTS');
+      identity();
       const report=consumerTrust(op,(...args)=>git('--no-replace-objects',...args),safePath);
+      if(op==='verify'){
+        const {enforcement,compatibility,blockers}=inspect(blocks).report;
+        report.local={enforcement,compatibility,blockers};
+        if(blockers.some(b=>['REQUIRED_GATE_MISSING','INCOMPATIBLE','POLICY_INVALID','RUNTIME_MISMATCH'].includes(b)))process.exitCode=1;
+      }
       if(report.state==='BLOCKED') process.exitCode=1;
       console.log(report.workflow && !args.includes('--json')?report.workflow:JSON.stringify(report));
       return;

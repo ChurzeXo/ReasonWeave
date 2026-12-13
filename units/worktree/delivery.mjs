@@ -26,11 +26,13 @@ export function evaluate(p, branch, sha, prs, runs, checkedSha = sha) {
   const checks = p.checks.map(name => {
     const matches = runs.filter(r => r.name === name && r.head_sha === checkedSha && r.app?.slug === 'github-actions');
     const [r] = matches;
+    const age=Date.now()-Date.parse(r?.completed_at);
     const result = !matches.length ? 'MISSING' : matches.length > 1 ? 'AMBIGUOUS' :
-      r.status !== 'completed' ? 'PENDING' : r.conclusion === 'success' ? 'PASSED' : 'FAILED';
+      r.status !== 'completed' ? 'PENDING' : r.conclusion !== 'success' ? 'FAILED' :
+      age>=0 && age<=86400000 ? 'PASSED' : 'STALE';
     return {name,result,url:r?.html_url};
   });
-  const failure = ['FAILED','AMBIGUOUS','MISSING','PENDING'].find(x => checks.some(c => c.result === x));
+  const failure = ['FAILED','AMBIGUOUS','MISSING','PENDING','STALE'].find(x => checks.some(c => c.result === x));
   return {number:pr.number,checks,state:'CI_' + (failure || 'PASSED')};
 }
 
@@ -44,6 +46,7 @@ export function inspectDelivery({root, scope, entries, matches, version}) {
   const block = code => out.blockers.push(code);
   let stage = 'POLICY';
   try {
+    if(Object.keys(process.env).some(k=>/^GIT_(DIR|WORK_TREE|COMMON_DIR|INDEX_FILE|OBJECT_DIRECTORY)$/.test(k))) throw Error('GIT_OVERRIDE');
     const p = policy(JSON.parse(fs.readFileSync(path.join(root,'.reasonweave/delivery.json'),'utf8')));
     out.policy = p;
     stage = 'HOOKS';

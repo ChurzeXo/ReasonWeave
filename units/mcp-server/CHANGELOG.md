@@ -2,6 +2,10 @@
 
 All notable changes to this unit will be documented in this file.
 
+## [2.17.0] - Unreleased
+
+- 发现和消费方调用返回同一实例及清单摘要，检测旧进程。
+
 ## [2.16.1] - 2026-12-13
 
 - 文档更新。补齐消费方工具与 ADR 匹配入口，按实际宿主发现工具。
