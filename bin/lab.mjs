@@ -43,7 +43,7 @@ ReasonWeave CLI · v${LAB_VERSION} (AEF v1.0 · alias: lab, rw)
   lab adr [cmd]               架构决策初始化、召回、并发占号与撞号预检 (init/match/reserve/check/reservations)
   lab backlog [cmd]           待办捕获与活决策管理 (list/ready/status/show/add/close)
   lab preflight [cmd]         仓库不变量探针与模板漂移检查 (inspect/update --dry-run/run)
-  lab migrate [dir]           将老项目中的硬编码路径 (~/Documents/lab/...) 一键迁移为动态规范
+  lab migrate [dir] --dry-run  只读预览硬编码路径迁移
   lab zspec init [name]       按 ZSpec 工业标准为新项目一键初始化架构骨架与规范文档
   lab zspec add-unit <name>   为新项目新增一个自治工程端 (Unit: 如 web, ios, backend)
   lab zspec guide             查看面向 AI Agent 的 ZSpec 实战操作规范指南

@@ -237,4 +237,3 @@ export function consumer(args,blocks) {
     process.exitCode=2;
   }
 }
-
