@@ -2,7 +2,7 @@
 
 All notable changes to this unit will be documented in this file.
 
-## [Unreleased]
+## [2.16.0] - 2026-12-13
 
 - Expose reasonweave_consumer_verify for host-pinned online verification.
 
