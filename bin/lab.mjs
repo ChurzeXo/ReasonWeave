@@ -603,7 +603,7 @@ function migrate(targetDir, isDryRun) {
 
   console.log(`\n✨ 迁移${isDryRun ? '预览' : '完成'}! 共扫描 ${filesToScan.length} 个文件，命中 ${fileCount} 个文件，处理 ${totalReplaced} 处路径。`);
   if (isDryRun) {
-    console.log(`如需真正写入，请运行: lab migrate ${targetDir || '.'}\n`);
+    console.log(`仅供预览。请在任务树逐项审阅并手工迁移。\n`);
   } else {
     console.log(`请运行 git diff 确认改动并执行门禁验证。\n`);
   }

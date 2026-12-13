@@ -84,7 +84,7 @@ function inspect(blocks) {
     const text=read(file);
     if(text===null && !['AGENTS.md','CLAUDE.md'].includes(file)) continue;
     const state=blockState(text??'',blocks);
-    integration.push({file,state,ownership:state==='CUSTOMIZED'?'UNKNOWN':'SHARED_CONTRACT'});
+    integration.push({file,state,fingerprint:text?.match(/stub:sha256:([a-f0-9]+)/)?.[1],ownership:state==='CUSTOMIZED'?'UNKNOWN':'SHARED_CONTRACT'});
     if(state==='UPGRADE_AVAILABLE') {
       const after=text.replace(marker,b=>blocks[0].replaceAll('\n',b.includes('\r\n')?'\r\n':'\n'));
       changes.push({file,before:evidence[file].hash,after:digest(after),mode:evidence[file].mode,content:after});
@@ -99,17 +99,19 @@ function inspect(blocks) {
      ('deliveryRequired' in config && typeof config.deliveryRequired!=='boolean')) reasons.push('POLICY_INVALID');
   if(config?.version) pins.push({file:'.reasonweave/consumer.json',pin:config.version});
   const delivery=read('.reasonweave/delivery.json');
-  let base='main', status='FEATURE_NOT_ENABLED';
+  let base='main', status='FEATURE_NOT_ENABLED', requiredChecks=[];
   if(delivery!==null) {
-    try { base=policy(JSON.parse(delivery)).base; status='VALID'; }
+    try { const parsed=policy(JSON.parse(delivery)); base=parsed.base; requiredChecks=parsed.checks; status='VALID'; }
     catch { status='POLICY_INVALID'; reasons.push(status); }
   } else if(config?.deliveryRequired) { status='REQUIRED_GATE_MISSING'; reasons.push(status); }
+  const ciHints=[];
   const pkg=JSON.parse(read('package.json')??'{}');
   for(const deps of [pkg.dependencies,pkg.devDependencies]) if(deps?.reasonweave)
     pins.push({file:'package.json',pin:deps.reasonweave});
   for(const f of ['scripts/check-toolchain.mjs',...list('.github/workflows').filter(x=>/\.ya?ml$/.test(x)).map(x=>'.github/workflows/'+x)]) {
     const text=read(f);
     if(text===null) continue;
+    if(f.startsWith('.github/')) ciHints.push({file:f,mentions:requiredChecks.filter(x=>text.includes(x))});
     const found=[...text.matchAll(/reasonweave(?:@|[_A-Z -]*VERSION\s*[:=]\s*['"]?)(\d+\.\d+\.\d+)(?=$|[\s'"])/gi)];
     for(const m of found) pins.push({file:f,pin:m[1]});
     if(f.startsWith('scripts/') || (!found.length && /reasonweave/i.test(text))) reasons.push('MANUAL_REVIEW_REQUIRED');
@@ -120,6 +122,10 @@ function inspect(blocks) {
   const custom=[...list('.githooks').filter(x=>x!=='pre-commit.d').map(x=>'.githooks/'+x),
     ...list('.githooks/pre-commit.d').map(x=>'.githooks/pre-commit.d/'+x)];
   for(const f of custom) if(fs.statSync(safePath(root,f)).isFile()) read(f);
+  const hookFiles=custom.filter(f=>evidence[f]).map(file=>({file,executable:Boolean(evidence[file].mode&0o111),nonempty:fs.statSync(safePath(root,file)).size>0}));
+  if(hooks && !/^core.hookspath=(?:\.\/)?\.githooks\/?$/i.test(hooks)) reasons.push('MANUAL_REVIEW_REQUIRED');
+  else if(hooks && !hookFiles.some(h=>h.file==='.githooks/pre-commit' && h.nonempty && (process.platform==='win32'||h.executable))) reasons.push('REQUIRED_GATE_MISSING');
+  workspace.worktrees=git('worktree','list','--porcelain').split('\n').filter(x=>x.startsWith('worktree '));
   if(!branch || dir===common || ['main','master',base].includes(branch) ||
       path.dirname(dir)!==path.join(common,'worktrees') ||
       fs.realpathSync(path.join(root,'.git'))!==path.join(root,'.git') ||
@@ -143,13 +149,15 @@ function inspect(blocks) {
     catch { reasons.push('SCOPE_DENIED'); }
   }
   if(changes.some(c=>!(c.mode&0o200))) reasons.push('READ_ONLY_FILE');
-  if(changes.length && git('ls-files','--',...changes.map(c=>c.file)).split('\n').length!==changes.length)
-    reasons.push('UNTRACKED_TARGET');
+  if(changes.length){
+    const tracked=new Set(git('ls-files','-z','--',...changes.map(c=>c.file)).split('\0').filter(Boolean));
+    if(changes.some(c=>!tracked.has(c.file))) reasons.push('UNTRACKED_TARGET');
+  }
   const blockers=[...new Set(reasons)];
-  const report={engine:'consumer',version,fallback:false,runtime:{...runtime.expected,ok:runtime.ok,issues:runtime.issues,
+  const report={engine:'consumer',version,fallback:false,runtime:{node:process.execPath,nodeVersion:process.version,...runtime.expected,ok:runtime.ok,issues:runtime.issues,
     commands:runtime.commands.map(({name,hit,severity})=>({name,file:hit?.file,root:hit?.root,severity})),liveMcp:'NOT_VERIFIED'},
     integration,policy:status,compatibility:{pins,state:reasons.includes('INCOMPATIBLE')?'INCOMPATIBLE':'NOT_VERIFIED'},
-    enforcement:{hooks,custom,execution:'NOT_VERIFIED'},workspace,evidence,blockers,
+    enforcement:{hooks,custom,hookFiles,requiredChecks,ciHints,execution:'NOT_VERIFIED'},workspace,evidence,blockers,
     state:reasons.includes('INCOMPATIBLE')?'INCOMPATIBLE':changes.length?'PARTIALLY_ADOPTED':blockers[0]??'VERIFICATION_REQUIRED',
     changes:changes.map(({content,...rest})=>rest),canApply:!blockers.length&&changes.length>0,
     verify:'lab consumer inspect + project hooks + CI',recover:'lab consumer recover <plan> <ticket> <owner>'};
