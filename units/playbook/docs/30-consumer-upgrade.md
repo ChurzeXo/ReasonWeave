@@ -26,3 +26,17 @@
 - INCOMPATIBLE 为精确约束冲突，RUNTIME_MISMATCH 为命令缺失或物理来源错误，REQUIRED_GATE_MISSING 和 POLICY_INVALID 为必需策略缺失或无效。上述退出 1，停止常规交付，先在专用任务树修复。自定义内容本身不构成故障。
 - WRITE_PROTECTED、SCOPE_REQUIRED、SCOPE_DENIED、UNSAFE_TO_APPLY、MANUAL_REVIEW_REQUIRED 等阻止自动写入。仅当 canApply=true 且获得该计划授权才能写。BLOCKED 或无法可靠读取退出 2，先核对现场。写命令退出 0 仅代表本次文件验证完成。
 - 身份、远端、分支、HEAD、Scope、载体或约束变化均重做计划。Git common dir 下 rw-consumer-PLAN 保存原件和计划，目录存在即不可重用。中断后先保全现场，核对 rw-consumer.lock 中的 PID 和计划，仅由负责人确认没有存活写者后移走残锁。恢复要求同一身份、Scope、文件模式及原始或本次目标哈希。第三种内容停止并逐文件三方比对。重跑 inspect 和项目门禁。提交后按项目流程用反向提交恢复。不要重置整仓。备份随仓库保留，按项目保密与留存规则处理。
+
+## 必要检查与版本证据
+
+比较 consumer 的 enforcement.requiredGates 与 delivery 的 requiredGates。先看 dir、overridden、items、blockers，再验证真实分发。PRESENT 只说明静态条件，不能证明 bash 分发器引用了子脚本。空 gates 阻断，未启用 delivery 的旧项目无需补配置。compatibility.pins 仅保留结构化声明，脚本和工作流命中移入 hints。将严格校验的执行结果独立附在审计回执中，失败即停止升级。旧计划需重新生成。
+
+对照 tools/list 的 reasonweave/discovery、调用结果和宿主可用清单。旧会话未发现时先记录 UNKNOWN，获准后另启隔离进程对照。禁止擅自修改宿主配置。
+
+## 复用定制审查前的验证顺序（ADR-0035 提案）
+
+1. 先确定证明对象。开发机的 pre-commit、受管执行器的暂存树检查和 CI 对提交的复跑分开记账。CI 只能证明自己的运行。记录提交、树、父提交及仓库身份。
+2. 从项目外的受保护策略取得签发者、工作流版本和信任根。用受支持的验证器核对签名、身份、对象摘要和声明类型。缺少独立验证器或私仓服务不可用时保留人工复核。
+3. 重新获取签名撤销策略，核对版本与有效期。检查挑战是否已经消费，任何撤销、回滚、状态未知或超时均停止复用。查询不消费挑战。
+4. 比对全部输入摘要，包含解释器、间接脚本、工具、锁文件和实际依赖。只有可证明输入封闭、独立审查仍有效且逐项相同，才可复用定制审查。每次提交仍须重新执行门禁。
+5. 将验证报告摘要附到既有 Baton Evidence。缺少任一前提，在回执中记录未验证项，保持 reusable=false。不得通过本地配置启用自动信任。

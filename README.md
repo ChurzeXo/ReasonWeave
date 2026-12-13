@@ -395,3 +395,5 @@ codex mcp add reasonweave -- rw-mcp start
 
 详见 `$(lab path handoffs)/AGENT-GUIDE.md` 获取完整版 Preflight。
 <!-- handoff-stub:v2.1 end -->
+
+[消费方验证与迁移](docs/consumer-integrity.md) · 查询成功不代表门禁执行通过。

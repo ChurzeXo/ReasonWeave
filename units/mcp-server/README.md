@@ -206,3 +206,5 @@ reasonweave_delivery_status(cwd, session_id) delegates to packaged baton-worktre
 ## Consumer inspection
 
 Use reasonweave_consumer_inspect with cwd and session_id for the same static report as lab consumer inspect --json. No write tool is exposed.
+
+Inspect tools/list result._meta["reasonweave/discovery"] for the running instance, package root, startup version, disk manifest version, registered names and SHA-256 of JSON.stringify(result.tools). Compare with the actual Host list and call both consumer and delivery tools. Missing metadata means unknown. Matching versions alone cannot identify a copy or prove Host availability.

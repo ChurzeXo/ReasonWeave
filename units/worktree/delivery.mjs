@@ -1,3 +1,4 @@
+import {gateFacts} from './gate-facts.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
@@ -39,18 +40,27 @@ export function inspectDelivery({root, scope, entries, matches, version}) {
     ciPassed:false,deliveryReady:false,mergeAuthorized:false,retireAuthorized:false,audit:'UNVERIFIED',blockers:[]};
   const run = (exe,...args) => execFileSync(exe,args,{cwd:root,timeout:20000,
     stdio:['ignore','pipe','pipe'],encoding:'utf8'}).trim();
-  const git = (...args) => run('git',...args);
+  const git = (...args) => run('git','--no-optional-locks','-c','core.fsmonitor=false',...args);
   const block = code => out.blockers.push(code);
   let stage = 'POLICY';
   try {
     const p = policy(JSON.parse(fs.readFileSync(path.join(root,'.reasonweave/delivery.json'),'utf8')));
     out.policy = p;
+    stage = 'HOOKS';
+    out.requiredGates=gateFacts(root,p.gates,git);
+    out.requiredGates.blockers.forEach(block);
+    out.hookExecution='UNVERIFIED';
     stage = 'GIT';
     const branch = git('branch','--show-current');
     const sha = git('rev-parse','HEAD');
     const entry = entries.find(e => e.path === root);
     out.branch = branch;
     out.sha = sha;
+    // Committed objects only. Never run write-tree or infer execution from a clean checkout.
+    const [tree,...parents]=git('show','-s','--format=%T %P',sha).split(' ');
+    out.hookEvidence={commit:sha,tree,parents,worktree:root,repository:p.repository,
+      ticket:scope?.ticketId,owner:scope?.owner,valid:false,execution:'NOT_VERIFIED'};
+    out.releaseAuthorized=false;
     out.root = root;
     out.scope = scope;
     if (!entry || entry.locked || entry.fullHead !== sha || entry === entries[0]) block('WORKSPACE');
@@ -60,7 +70,8 @@ export function inspectDelivery({root, scope, entries, matches, version}) {
     if (scope?.paused) block('LEASE_PAUSED');
     if (!(scope?.ttlHours > 0 && Date.parse(scope.updatedAt)+scope.ttlHours*3600000 > Date.now())) block('LEASE');
     if (entries.length-1 > p.maxActive) block('QUOTA');
-    if (git('status','--porcelain','--untracked-files=all')) block('DIRTY');
+    if (/^filter\..*\.(clean|process)=/im.test(git('config','--list'))) block('FILTER_REVIEW_REQUIRED');
+    else if (git('status','--ignore-submodules=all','--porcelain','--untracked-files=all')) block('DIRTY');
     const urls = ['https://github.com/'+p.repository,'git@github.com:'+p.repository];
     for (const args of [[],['--push']]) {
       if (!urls.includes(git('remote','get-url',...args,'--all','origin').replace(/\.git$/,''))) block('REMOTE');
@@ -70,18 +81,6 @@ export function inspectDelivery({root, scope, entries, matches, version}) {
     out.runtime = {root:rt.expected.root,node:process.execPath,ok:rt.ok,
       errors:rt.commands.filter(c=>c.severity==='error').map(c=>c.name)};
     if (!rt.ok) block('RUNTIME');
-    stage = 'HOOKS';
-    if (p.gates.length) {
-      const dir = path.resolve(root,git('rev-parse','--git-path','hooks'));
-      if (process.env.PRECOMMIT_D !== undefined) block('HOOK_OVERRIDE');
-      for (const gate of ['pre-commit',...p.gates.map(g=>'pre-commit.d/'+g)]) {
-        const file = path.join(dir,gate);
-        const stat = fs.lstatSync(file,{throwIfNoEntry:false});
-        if (!stat?.isFile() || !stat.size || (gate==='pre-commit' && process.platform!=='win32' && !(stat.mode&0o111)))
-          block('HOOK_MISSING:'+gate);
-      }
-    }
-    out.hookExecution = p.gates.length ? 'UNVERIFIED' : 'NOT_APPLICABLE';
     if (out.blockers.includes('REMOTE') || !branch) return {...out,state:'BLOCKED'};
     stage = 'GITHUB';
     const api = suffix => JSON.parse(run('gh','api','--hostname','github.com','repos/'+p.repository+'/'+suffix));

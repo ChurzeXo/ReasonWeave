@@ -111,3 +111,5 @@ Place the reviewed example beside the primary checkout's .git as .reasonweave/de
 使用 `baton-worktree scope pause ID --owner LANE` 暂停，`scope resume ID --owner LANE` 恢复，`scope renew ID --owner LANE --ttl-hours 72` 续期。外部树附加 --path。先核对 Baton 身份和正式交接，owner 是角色标签，不能证明会话身份。已暂停的树不能用 renew 解锁。受策略保护的登记禁止通过 set/clear 覆盖。策略树禁止 prune，保留到独立复核。
 
 delivery 的 ciPassed 只针对 checkedSha，ok 只覆盖本命令可验证的检查。声明了必需本地 gates 时，文件存在也不能证明执行，返回 HOOK_EXECUTION_UNVERIFIED 和退出码 1。保留 gates 清单，独立核对真实门禁日志及审计回执。deliveryReady、mergeAuthorized、retireAuthorized 均保持 false，禁止据此合并或清理。
+
+Delivery reports requiredGates for Git's effective hooks directory. A present file has no execution authority. hookEvidence describes committed objects only. Empty policy gates, PRECOMMIT_D and missing or unusable files block verification.

@@ -1,3 +1,8 @@
+import {createHash,randomUUID} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
+const packageRoot=new URL('../../../../',import.meta.url);
+const instance=randomUUID();
 // server.mjs — 轻量级原生 MCP Server 内核 (零重度第三方依赖)
 import readline from 'node:readline';
 import {
@@ -300,9 +305,20 @@ export class McpServer {
             inputSchema: t.inputSchema,
             ...(t.annotations ? { annotations: t.annotations } : {}),
           }));
-          return this.createProtocolResponse(id, isModern
-            ? { tools: list, ttlMs: 0, cacheScope: 'private' }
-            : { tools: list }, isModern);
+          let diskVersion;
+          try {
+            diskVersion=JSON.parse(readFileSync(new URL('package.json',packageRoot),'utf8')).version;
+          } catch { diskVersion='UNKNOWN'; }
+          const discovery={
+            instance,serverVersion:this.version,diskVersion,root:fileURLToPath(packageRoot),
+            registered:[...this.tools.keys()].sort(),
+            listSha256:createHash('sha256').update(JSON.stringify(list)).digest('hex'),
+            hostDiscovery:'UNKNOWN',sessionCallable:'NOT_VERIFIED',
+          };
+          return this.createProtocolResponse(id,{
+            tools:list,...(isModern?{ttlMs:0,cacheScope:'private'}:{}),
+            _meta:{'reasonweave/discovery':discovery},
+          },isModern);
         }
 
         case 'tools/call': {

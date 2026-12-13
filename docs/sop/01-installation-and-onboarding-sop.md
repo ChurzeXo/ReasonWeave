@@ -99,3 +99,5 @@ baton status
 | `command not found: baton` | NPM 全局 bin 路径未在系统环境变量 `$PATH` 中 | `export PATH="$(npm bin -g):$PATH"`（并写入 `~/.zshrc` 或 `~/.bashrc`） |
 | `baton doctor` 提示桩版本漂移 | 业务仓 `AGENTS.md` 中的接入桩为旧版本 | 在业务仓根目录重跑 `baton install` |
 | `npm link` 权限报错 EACCES | 本地 npm 全局目录权限受限 | 运行 `npm config set prefix ~/.npm-global` 并配置 PATH |
+
+消费方复验见 [专项记录](../consumer-integrity.md)。核对必要门禁、声明与线索，另验实际执行及 Host 工具发现。
