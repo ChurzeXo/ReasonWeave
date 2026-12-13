@@ -1,6 +1,6 @@
 # Changelog — units/playbook
 
-## [Unreleased]
+## [2.16.0] - 2026-12-13
 
 - Document the consumer verification and review scope.
 

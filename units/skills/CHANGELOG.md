@@ -1,6 +1,6 @@
 # units/skills 变更日志 (CHANGELOG)
 
-## [Unreleased]
+## [2.16.0] - 2026-12-13
 
 - Distinguish consumer source review from execution authority.
 

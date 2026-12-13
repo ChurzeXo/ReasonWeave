@@ -151,7 +151,7 @@ lab consumer inspect --json && baton link --check && lab doctor
   - [ ] `backlog`（待办捕获，`docs/backlogs/`）
   - [ ] `preflight`（不变量探针与提交门禁）
   - [ ] `review-gate`（代码静态扫描与评审防线）
-  - [ ] `handoffs`（工作流交接中枢，`baton` / `handoff` 命令，ReasonWeave v2.15.0）
+  - [ ] `handoffs`（工作流交接中枢，`baton` / `handoff` 命令，ReasonWeave v2.16.0）
   - [ ] `worktree`（物理工作树隔离，`baton-worktree`）
   - [ ] `orphan`（死代码与孤儿资产清道夫，`lab orphan`）
   - [ ] `spec-guard` / `drift-gate`（架构规约与漂移守卫）
@@ -196,7 +196,7 @@ lab consumer inspect --json && baton link --check && lab doctor
 
 ### 场景五：已接入消费方升级到最新版能力库
 
-> 📋 **适用场景**：本项目已接入 lab 能力库，lab 仓刚发布功能更新（当前 **ReasonWeave Lockstep v2.15.0**，包含 **全仓统一版本号与接入桩 `stub:sha256` 指纹解耦、MCP 双桥优先策略与 `ToolAnnotations`、声明式 Role-Action 权能矩阵与会话-工单互斥粘性锁 (ADR-0019)、Windows 文件锁指数退避自愈、动态角色权能锚定 Banner、防角色漂移物理白名单、确定性 FSM 授权 (ADR-0018)、宿主后台任务契约与自主续办协议、跨客户端交接角色锚定 (ADR-0016)、双会话模型（工单基础 ID 关联发起方 origin_session，接收方使用自身会话 ID）、严禁跨会话处理工单硬门禁 (`CROSS_SESSION_MUTATION_BLOCKED`)、自主双盲审计分诊协议、密码学审计凭据与 `--auto-nonce` 自动绑定**，以及 `orphan`、`spec-guard`、`worktree`、`mcp-server`、`skills` 等全部 CLI）。
+> 📋 **适用场景**：本项目已接入 lab 能力库，lab 仓刚发布功能更新（当前 **ReasonWeave Lockstep v2.16.0**，包含 **全仓统一版本号与接入桩 `stub:sha256` 指纹解耦、MCP 双桥优先策略与 `ToolAnnotations`、声明式 Role-Action 权能矩阵与会话-工单互斥粘性锁 (ADR-0019)、Windows 文件锁指数退避自愈、动态角色权能锚定 Banner、防角色漂移物理白名单、确定性 FSM 授权 (ADR-0018)、宿主后台任务契约与自主续办协议、跨客户端交接角色锚定 (ADR-0016)、双会话模型（工单基础 ID 关联发起方 origin_session，接收方使用自身会话 ID）、严禁跨会话处理工单硬门禁 (`CROSS_SESSION_MUTATION_BLOCKED`)、自主双盲审计分诊协议、密码学审计凭据与 `--auto-nonce` 自动绑定**，以及 `orphan`、`spec-guard`、`worktree`、`mcp-server`、`skills` 等全部 CLI）。
 > 📋 **使用方式**：复制下方整块 Markdown，发给**本项目**的 AI Agent 会话；每个消费方仓各发一次。上游细节见 [INSTALL.md §4](../INSTALL.md)。
 >
 > **WorkBuddy 专用**：设备首次安装和已有设备升级，并逐项目检查 WorkBuddy Scope Hook 时，使用 [WorkBuddy 安装与升级提示词](WORKBUDDY-INSTALL-UPGRADE-PROMPTS.md)。
@@ -237,7 +237,7 @@ lab consumer inspect --json && baton link --check && lab doctor
 ### 验收判据（全部实测满足才算完成）
 - [ ] `baton link --check` RC=0，输出「桩指纹一致」及 `stub:sha256` 一致（`baton doctor` 仅体检，无桩也 RC=0，不作验收依据）
 - [ ] `lab doctor` 检查 PATH。若发现多套命令混用，先统一安装路径并复测，不要从临时工作树重建全局链接。
-- [ ] `lab doctor` RC=0（全部内部 CLI 均统一显示 `v2.15.0`）；`baton check` RC=0
+- [ ] `lab doctor` RC=0（全部内部 CLI 均统一显示 `v2.16.0`）；`baton check` RC=0
 - [ ] `lab path orphan`、`lab path spec-guard`、`lab path mcp-server` 可解析且对应 README.md 存在
 - [ ] 各载体接入桩唯一且携带最新 `stub:sha256`
 - [ ] `git status --porcelain` 只有接入桩刷新带来的预期改动，无意外文件
