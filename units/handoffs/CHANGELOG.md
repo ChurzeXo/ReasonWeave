@@ -1,5 +1,10 @@
 # Handoff Hub 契约变更历史
 
+## [2.13.0] - 2026-12-13
+
+- validate workspace allocation before changing ticket state. Forward accepts --scope and --base.
+- 更新中英文受管桩，加入按项目发现工作区策略与交付核验入口。
+
 ## [2.12.0] - 2026-12-12
 
 - 共享 PATH 候选和 shim 目标解析。link 支持 --dry-run，仅管理可验真的用户入口，移除时不再扫描 PATH，不再顺带修改项目桩。
@@ -832,6 +837,3 @@
 >     - **文档**：README（头部版本 + v2.12.5 变更段 + 状态机「forward 可选」注 + 「进行中/待办」唯一定义引块 + Source of Truth 链注 + 冷启动协议补「**lane 是可分饰标签，不是另一个 Agent**」+ op 表 status/receipt/forward/brief 四行）、`AGENT-GUIDE.md`（铁律下加唯一定义引块；preflight / 入站 / 出站 / 失败兜底「进行中」→「待办」措辞并列明 received/closed 处置）、`COMMANDS.md`（版本 + forward/receipt/status 三行 + 脚注）、`DESIGN.md`（基线 + 版本表行）。**桩拉黑条措辞仅存于 README v2.12.5 变更段的历史描述里，活规则处零残留（grep 实测）。**
 >     - **边界**：不改状态机（仍 draft/forwarded/received/closed）、不改命名、`--json` schema 不动、evidence / 回执内容门禁不动；`forward` 命令本身不改（仍写 forwarded，仅标注可选）；跨仓行为除 receipt-draft / reject 文案 / brief 收集范围外逐字保留；存量交接与回执不回改；`accepted`/`rejected` 仅从桩与文档措辞删除（代码中本就不存在）；滞留提示只打印不改 exit code。
 >     - **验收**：`node --check` 两文件 OK。**沙箱 intra**（`init` → `new` → status 出「待执行」桶 + 动作化 nextStep → `--for audit` → **draft 直收 receipt exit 0（ℹ️ + draft→received）** → `reject` 返工后回「待执行」桶 → draft 直接 `reject` 出新文案 exit 1 → backdate 后 `check` exit 0 + ⏳ 1 项）全 PASS；**沙箱 cross**（复制引擎到临时目录：`new` → `brief` 收 draft → `forward` 后 `brief` 仍收 → **draft 直收 receipt exit 0** → `-n` 合规回执 `check` exit 0 + ⏳ 1 项 → draft `reject` 新文案 → status 标签仍「待转递/已转递」）全 PASS。**真实 lab Hub**：`install` 刷新 5 载体（`STUB_SHA f7ee154b`、v2.12.5 落位、拉黑条清除）+ **`check` exit 0（118/115；⏳ 滞留真实命中 3 项：`SWOOP-20260922-01-bug` 29 天 draft、`COREML-20261012-01-question` 与 `IGGLE-20261012-01-feature` 9 天，非阻断）** + 跨仓 status 5 视图（status / --for swoop / --for tappy / --json / --json=v2）与改动前基线**逐字节 IDENTICAL**。
-
-
-Unreleased — validate workspace allocation before changing ticket state. Forward accepts --scope and --base.

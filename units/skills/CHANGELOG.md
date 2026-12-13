@@ -1,5 +1,9 @@
 # units/skills 变更日志 (CHANGELOG)
 
+## [2.13.0] - 2026-12-13
+
+- activate project delivery policy from rw-start and rw-close.
+
 ## [2.12.1] - 2026-12-12
 
 - `rw-start` 按交付物判断完成，取消固定尾注。同步 `session-window-sop` 与 `rw-close`，等待外部条件默认留在本窗，仅跨窗续办时输出接力提示。
@@ -114,4 +118,3 @@
   - `review-package.mjs`：审查 diff、commit log 与统计摘要打包工具，大 Diff 绝不进入主控上下文；
 - **CLI 引擎 (`skills.mjs`)**：
   - 支持 `list`、`install`、`check` 等子命令，无缝对接 `lab skills` 与 `lab-skills`。
-Unreleased — activate project delivery policy from rw-start and rw-close.

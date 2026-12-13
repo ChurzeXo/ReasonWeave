@@ -1,5 +1,10 @@
 # Changelog — units/playbook
 
+## [2.13.0] - 2026-12-13
+
+- remove main fast path, document delivery pilot.
+- align Baton forwarding and lease recovery with the delivery pilot.
+
 ## [2.12.0] - 2026-12-12
 
 - 新增 §28，覆盖安装、验证、同步和恢复。
@@ -29,5 +34,3 @@
 ### Added
 - Added a four-lock workspace-management and Scope usage walkthrough to the package README.
 - Added the repository workspace-management SOP and consumer adoption matrix (ADR-0027).
-Unreleased — remove main fast path, document delivery pilot.
-Unreleased — align Baton forwarding and lease recovery with the delivery pilot.
