@@ -869,7 +869,7 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
       assert.equal(lines[0].id, 1);
       assert.equal(lines[0].result.serverInfo.name, 'reasonweave-mcp-server');
       assert.equal(lines[1].id, 2);
-      assert.equal(lines[1].result.tools.length, 26);
+      assert.equal(lines[1].result.tools.length, 27);
       assert.equal(lines[2].result.supportedVersions[0], '2026-07-28');
       assert.equal(lines[2].result.capabilities.extensions['io.modelcontextprotocol/skills'] !== undefined, true);
       assert.ok(lines[3].result.skills.some((skill) => skill.frontmatter?.name === 'rw-start'));
@@ -1065,13 +1065,18 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
     }
   });
 
-  it('Test 17: tools/list 为全部 26 个工具暴露准确的 MCP ToolAnnotations (readOnlyHint/destructiveHint)', async () => {
+  it('Test 17: tools/list 为全部 27 个工具暴露准确的 MCP ToolAnnotations (readOnlyHint/destructiveHint)', async () => {
     const server = createReasonWeaveMcpServer({ version: '0.2.4' });
     const listResp = await server.handleMessage({ jsonrpc: '2.0', id: 201, method: 'tools/list' });
     const tools = listResp.result.tools;
-    assert.equal(tools.length, 26);
+    assert.equal(tools.length, 27);
 
     const byName = new Map(tools.map((t) => [t.name, t]));
+    const delivery = byName.get('reasonweave_delivery_status');
+    assert.equal(delivery.annotations.openWorldHint,true);
+    assert.equal(delivery.annotations.readOnlyHint,true);
+    assert.equal(delivery.annotations.destructiveHint,false);
+    assert.deepEqual(delivery.inputSchema.required,['cwd','session_id']);
     const expectedReadOnly = [
       'baton_status',
       'baton_show',
@@ -1535,6 +1540,13 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
       assert.equal(ready.status, 'READY');
       assert.equal(ready.ready_count, 2);
       assert.equal(ready.blocked_count, 1);
+
+      const delivery = await server.handleMessage({
+        jsonrpc:'2.0',id:499,method:'tools/call',
+        params:{name:'reasonweave_delivery_status',arguments:{cwd:sandbox.dir,session_id:'delivery-test'}},
+      });
+      assert.equal(delivery.result.isError,true);
+      assert.deepEqual(JSON.parse(delivery.result.content[0].text).blockers,['POLICY']);
 
       const briefResp = await server.handleMessage({
         jsonrpc: '2.0', id: 402, method: 'tools/call',

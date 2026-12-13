@@ -5,6 +5,7 @@
  * AEF / Lab Agent Engineering Toolkit
  */
 
+import { inspectDelivery, policy } from './delivery.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -200,6 +201,7 @@ function writeScopeForWorktree(commonDir, wtPath, scopeData) {
     include: scopeData.include ?? prev.include ?? [],
     exclude: scopeData.exclude ?? prev.exclude ?? [],
     ttlHours: scopeData.ttlHours !== undefined ? scopeData.ttlHours : (prev.ttlHours ?? null),
+    baseSha: scopeData.baseSha ?? prev.baseSha ?? null,
     createdAt: prev.createdAt || nowIso,
     updatedAt: nowIso,
   };
@@ -462,6 +464,48 @@ function inspectWorktreeDetails(entry, { repoRoot, commonDir, baseRef, ttlHours,
   };
 }
 
+function allocationGuard(id, options, commonDir, repoRoot) {
+  const current = runGit(['rev-parse','--show-toplevel']);
+  const config = path.join(repoRoot,'.reasonweave','delivery.json');
+  if (!fs.existsSync(config)) {
+    if (fs.existsSync(path.join(current,'.reasonweave','delivery.json'))) throw Error('PRIMARY_POLICY_REQUIRED');
+    return null;
+  }
+  const p = policy(JSON.parse(fs.readFileSync(config,'utf8')));
+  const git = (...args) => runGit(args,{cwd:repoRoot});
+  for (const flags of [[],['--push']]) {
+    const url = git('remote','get-url',...flags,'--all','origin').replace(/\.git$/,'');
+    if (!['https://github.com/'+p.repository,'git@github.com:'+p.repository].includes(url))
+      throw Error('REMOTE');
+  }
+  if (!options.owner || !options.include.length || options.base !== 'origin/'+p.base ||
+      !(options.ttlHours === undefined || options.ttlHours > 0)) throw Error('OWNER_SCOPE_BASE');
+  const base = git('rev-parse','--verify','refs/remotes/'+options.base+'^{commit}');
+  const lock = path.join(commonDir,'reasonweave-allocate.lock');
+  fs.writeFileSync(lock,JSON.stringify({pid:process.pid,id,started:new Date()}),{flag:'wx'});
+  process.once('exit',()=>fs.unlinkSync(lock));
+  const entries = parsePorcelainWorktrees(repoRoot);
+  if (!entries.length) throw Error('WORKTREE_LIST');
+  const target = path.join(repoRoot,'.worktrees',id);
+  const existing = entries.find(e=>e.path === target);
+  if (!existing && entries.length > p.maxActive) throw Error('QUOTA');
+  if (!existing && runGitOk(['show-ref','--verify','refs/heads/ticket/'+id])) throw Error('BRANCH_EXISTS');
+  for (const e of entries) {
+    const scope = readScopeForWorktree(commonDir,e.path);
+    if (e === existing) {
+      if (!scope || scope.owner !== options.owner ||
+          !(Date.parse(scope.updatedAt)+scope.ttlHours*3600000 > Date.now())) throw Error('OWNER_OR_LEASE');
+      continue;
+    }
+    if (!scope) continue;
+    const prefix = pattern => pattern.split(/[?*]/)[0];
+    if (scope.ticketId === id || scope.include.some(a=>options.include.some(b=>
+      prefix(a).startsWith(prefix(b)) || prefix(b).startsWith(prefix(a))))) throw Error('COLLISION');
+  }
+  options.ttlHours ??= DEFAULT_TTL_HOURS;
+  return base;
+}
+
 function allocate(ticketId, options = {}) {
   const cleanId = sanitizeId(ticketId);
   if (!cleanId || cleanId === '.' || cleanId === '..' || cleanId !== ticketId) {
@@ -474,7 +518,10 @@ function allocate(ticketId, options = {}) {
     console.error('IDENTITY: linked workspace root');
     process.exit(1);
   }
-  ensureGitignore(repoRoot);
+  const pinnedBase = allocationGuard(cleanId, options, commonDir, repoRoot);
+  if (!pinnedBase) ensureGitignore(repoRoot);
+  else if (!runGitOk(['check-ignore','-q','.worktrees/'+cleanId+'/'],{cwd:repoRoot}))
+    throw Error('IGNORE_REQUIRED');
 
   const worktreesDir = path.join(repoRoot, '.worktrees');
   if (!fs.existsSync(worktreesDir)) {
@@ -483,13 +530,14 @@ function allocate(ticketId, options = {}) {
 
   const targetPath = path.join(worktreesDir, cleanId);
   const branchName = `ticket/${cleanId}`;
-  const baseBranch = options.base || 'HEAD';
+  const baseBranch = pinnedBase || options.base || 'HEAD';
 
   const entries = parsePorcelainWorktrees(repoRoot);
   const normTarget = normalizePathKey(targetPath);
   const isAlreadyAllocated = entries.find((e) => normalizePathKey(e.path) === normTarget);
 
   const registerScope = () => writeScopeForWorktree(commonDir, targetPath, {
+        baseSha: pinnedBase,
         ticketId: cleanId,
         branch: branchName,
         owner: options.owner || '',
@@ -529,7 +577,7 @@ function allocate(ticketId, options = {}) {
     process.exit(1);
   }
 
-  const mounted = setupSharedCaches(repoRoot, targetPath);
+  const mounted = pinnedBase ? [] : setupSharedCaches(repoRoot, targetPath);
   const savedScope = registerScope();
 
   if (options.json) {
@@ -558,6 +606,10 @@ function prune(ticketId, options = {}) {
   }
 
   const { repoRoot, commonDir } = getGitContext();
+  if (fs.existsSync(path.join(repoRoot,'.reasonweave','delivery.json'))) {
+    console.error('RETIRE_UNVERIFIED: keep policy-managed tree pending independent review');
+    process.exit(1);
+  }
   const targetPath = path.join(repoRoot, '.worktrees', cleanId);
   const branchName = `ticket/${cleanId}`;
 
@@ -1037,14 +1089,11 @@ function normalizeCheckFilePath(rawFile, worktreeRoot) {
 
 function getStagedFiles(worktreeRoot) {
   const out = runGit(
-    ['-C', worktreeRoot, '-c', 'core.quotepath=false', 'diff', '--cached', '--name-only'],
-    { ignoreError: true }
+    ['-C', worktreeRoot, 'diff', '--cached', '--no-renames', '--name-only', '-z'],
+    { raw: true }
   );
   if (!out) return [];
-  return out
-    .split(/\r?\n/)
-    .map((s) => s.trim().replace(/\\/g, '/'))
-    .filter(Boolean);
+  return out.split('\0').filter(Boolean);
 }
 
 function runScopeCheck(opts = {}) {
@@ -1251,6 +1300,7 @@ Baton Worktree CLI — Agent 物理隔离调度引擎 (units/worktree v${WORKTRE
   baton-worktree clean-all [--force]
       清理当前仓库所有的 Agent 隔离区。
 
+  baton-worktree delivery --json    只读核对策略、工作树、运行时、PR 与 CI
   baton-worktree help
       显示帮助信息。
 `);
@@ -1327,9 +1377,22 @@ const command = args[0];
 const parsedOpts = command === 'scope' ? null : parseCliArgsStrict(args.slice(1));
 
 switch (command) {
+  case 'delivery': {
+    const {repoRoot,commonDir} = getGitContext();
+    const root = fs.realpathSync(runGit(['rev-parse','--show-toplevel']));
+    const result = inspectDelivery({root,scope:readScopeForWorktree(commonDir,root),
+      entries:parsePorcelainWorktrees(repoRoot),matches:matchesAnyPattern,version:WORKTREE_VERSION});
+    console.log(JSON.stringify(result));
+    process.exitCode = result.ok ? 0 : 1;
+    break;
+  }
   case 'allocate':
   case 'alloc':
-    allocate(parsedOpts.positionals[0], parsedOpts);
+    try { allocate(parsedOpts.positionals[0], parsedOpts); }
+    catch (e) {
+      console.error(JSON.stringify({ok:false,error:e.code || e.message}));
+      process.exitCode = 1;
+    }
     break;
   case 'prune':
   case 'rm':

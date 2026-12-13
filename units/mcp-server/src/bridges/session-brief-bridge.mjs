@@ -1,13 +1,29 @@
 // session-brief-bridge.mjs — 跨窗口只读投影的 MCP 桥 (ADR-0022 P1/P3)
 // 聚合逻辑复用 src/core/session-projection.mjs，与 CLI 入口共用单一实现。
+import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { resolveBridgeCwd, TOOL_ANNOTATIONS } from '../core/bridge-utils.mjs';
+import { assertSessionId, SESSION_PROP, execUnitCli, resolveBridgeCwd, TOOL_ANNOTATIONS } from '../core/bridge-utils.mjs';
 import { buildSessionBrief } from '../core/session-projection.mjs';
 
 /**
  * 注册跨窗口只读投影工具（cwd + lane 必填，失败显式 BLOCKED，不写任何状态）
  */
 export function registerSessionBriefBridge(server, bridgeOptions = {}) {
+  server.registerTool(
+    'reasonweave_delivery_status',
+    '只读核对当前任务树与 GitHub CI。结果不授予合并或回收权限。',
+    { type:'object', required:['cwd','session_id'], additionalProperties:false,
+      properties:{cwd:{type:'string',minLength:1},session_id:SESSION_PROP} },
+    async args => {
+      assertSessionId(args);
+      const bin = fileURLToPath(new URL('../../../worktree/worktree.mjs',import.meta.url));
+      const result = execUnitCli(bin,['delivery','--json'],{
+        cwd:resolveBridgeCwd(args,bridgeOptions),timeout:150000,
+      });
+      return {content:[{type:'text',text:result.stdout}],isError:result.exitCode !== 0};
+    },
+    {annotations:{...TOOL_ANNOTATIONS.READ_ONLY,openWorldHint:true}}
+  );
   server.registerTool(
     'reasonweave_session_brief',
     '新窗口冷启动只读投影：汇总本仓 backlog ready、指定 lane 的 handoff/continuation 与 Git 增量；失败显式 BLOCKED，不写状态、不认领工单',

@@ -94,3 +94,13 @@ WorkBuddy 在新设备安装 ReasonWeave 或升级既有设备时，可复制仓
 ### 安全兼容说明
 
 allocate 使用原样的合法任务 ID，始终登记 Scope。重入不覆盖已有登记，指定不同 owner 或范围时先协调。外部树用 scope set ID --path PATH 显式绑定。prune 要求登记、分支和路径一致，即使 --force 也保留锁定、含忽略文件及未知目录。旧树先人工核验再补登记。--force 仍可丢弃已登记分支的普通脏改动和提交，仅限明确授权的手工操作。自动化不得调用强删或 clean-all。
+
+### Delivery v1 (opt-in)
+
+Run `baton-worktree delivery --json` from a registered task checkout. Read-only GitHub.com adapter using gh. Install the following as .reasonweave/delivery.json through project review, adjusting all six mandatory fields. Extra keys, unknown versions, duplicate names and empty check lists fail validation. The executable validator is policy() in delivery.mjs.
+
+    {"version":1,"repository":"owner/project","base":"main","checks":["governance"],"gates":["15-worktree-scope"],"maxActive":3}
+
+checks are exact GitHub Actions job names. gates are required children of the Git pre-commit dispatcher (empty list means not applicable). maxActive counts linked checkouts. Exit 0 covers local prerequisites and CI only. Exit 1 requires inspection of state and blockers. Exit 2 indicates invalid arguments. Fetch missing history before retrying BASE_FETCH_REQUIRED. Requery after transient GITHUB errors. A missing policy or unsupported host does not authorize delivery. Hook file presence does not prove execution. Never infer approval, audit, release or retirement from ok.
+
+Place the reviewed example beside the primary checkout's .git as .reasonweave/delivery.json and commit it. With policy enabled run git fetch origin main and verify the remote SHA before baton-worktree allocate ID --owner LANE --base origin/main --scope 'src/**' --json. Ignore .worktrees/ in advance. No cache sharing. Conservative prefix collisions require coordination. EEXIST means wait and inspect the PID in the common Git directory's reasonweave-allocate.lock. After a crash, verify no allocator remains and preserve the lock for investigation before manually moving it aside. Reconcile with worktree list and scope show. Policy blocks automated prune. Legacy Baton automatic worktree forwarding supplies no scope. Use a preallocated checkout and workspace same for this pilot.

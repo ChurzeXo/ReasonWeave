@@ -302,3 +302,15 @@ it('worktree refuses ambiguous task paths before touching Git', () => {
   assert.equal(r.status,1);
   assert.match(r.stderr,/ticket-id/);
 });
+
+it('delivery reports missing project policy as blocked JSON', () => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(),'rw-delivery-'));
+  try {
+    execSync('git init -q',{cwd});
+    const r = spawnSync(process.execPath,[path.join(REPO_ROOT,PKG.bin['baton-worktree']),'delivery','--json'],{cwd,encoding:'utf8'});
+    assert.equal(r.status,1,r.stderr);
+    const result = JSON.parse(r.stdout);
+    assert.deepEqual(result.blockers,['POLICY']);
+    assert.equal(result.mergeAuthorized,false);
+  } finally { fs.rmSync(cwd,{recursive:true,force:true}); }
+});

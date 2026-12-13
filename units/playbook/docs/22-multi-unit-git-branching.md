@@ -12,7 +12,7 @@ ReasonWeave 作为微内核 + 多 Unit 架构的能力库，工程单元具有�
    - 所有的正式 Tag、npm 发布（`npm publish`）均在 `main` 分支执行；
    - 生产环境或消费方拉取的基线必须对应 `main` 分支的构建结果。
 2. **免受污染保护**：
-   - 禁止在未经本地或 CI 门禁（`npm test` 100% 绿灯、`node bin/lab.mjs doctor` 正常、Anti-Orphan 增量检查通过）验证前向 `main` 强推或直接合入未成熟改动。
+   - 禁止直推、强推 main。所有变更经任务分支和 PR/MR，执行 §25 与 §29。
 
 ---
 
@@ -28,13 +28,13 @@ flowchart TD
     CheckSize -- 是 --> FeatBranch["开特性分支: feat/<unit>/<desc><br>本地开发自测 -> 呈批 PR 合流"]
     CheckSize -- 否 --> CheckParallel{"是否属于并发多任务 / 耗时压测 / 方案对比？"}
     CheckParallel -- 是 --> WorktreeAlloc["强制 Git Worktree 物理隔离:<br>baton-worktree allocate <id>"]
-    CheckParallel -- 否 --> FastPath["主干快速通道 (Trunk Fast-Path):<br>单 Unit 内部非破坏性实现 / 文档勘误<br>测试全绿后直接原子 commit 并推送 main"]
+    CheckParallel -- 否 --> FastPath["单 Unit 小改动也走任务分支与 PR"]
 ```
 
 ### 决策矩阵详细说明：
-1. **主干快速通道 (Trunk Fast-Path)**：
+1. **单 Unit 小改动**：
    - **适用**：单 Unit 内部实现微调、文档勘误、新增单元测试、或人类明确指示的即时修补；
-   - **执行**：在 `main` 编写测试与代码 $\to$ Fast Gate 检查 $\to$ `npm test` 绿灯 $\to$ 原子提交推送。
+   - **执行**：任务分支开发，Fast Gate 和全量验证后推送任务分支并开 PR。
 2. **特性分支与独立 PR (Feature Branch & PR)**：
    - **适用**：新增 CLI 入口、重大状态机改造、涉及 API 签名变更等中型任务；
    - **执行**：`git checkout -b feat/<unit>/<desc>` $\to$ 开发与单测 $\to$ 呈批 PR（或通过 `gh pr create`）。

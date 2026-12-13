@@ -441,3 +441,33 @@ it('A02/A09/E03/E08 refuses takeover, ignored data loss and unknown directories'
     assert.match(unknown.stderr,/IDENTITY/);
   } finally { fs.rmSync(root,{recursive:true,force:true}); }
 });
+
+it('A01 A03 A04 A12 B01 B04 policy checkout from bare remote, no cache aliases', async () => {
+  const root = initRepo('rw policy ');
+  try {
+    const git = (...args) => execFileSync('git',args,{cwd:root,stdio:'pipe'});
+    const file = path.join(root,'.reasonweave','delivery.json');
+    fs.mkdirSync(path.dirname(file));
+    fs.mkdirSync(path.join(root,'node_modules'));
+    fs.writeFileSync(file,JSON.stringify({version:1,base:'main',repository:'acme/app',checks:['test'],gates:[],maxActive:3}));
+    fs.writeFileSync(path.join(root,'.gitignore'),'.worktrees/\n');
+    git('init','--bare','remote.git');
+    git('remote','add','origin',path.join(root,'remote.git'));
+    git('push','origin','main');
+    const args = ['allocate','demo','--owner','alice','--scope','src/**','--base','origin/main','--json'];
+    const denied = runWt(root,args);
+    assert.equal(denied.status,1);
+    assert.match(denied.stderr,/REMOTE/);
+    git('remote','set-url','origin','https://github.com/acme/app.git');
+    const {execFile} = await import('node:child_process');
+    const race = () => new Promise(resolve => execFile(process.execPath,[WORKTREE_BIN,...args],{cwd:root},
+      (err,out,stderr)=>resolve(err ? stderr : JSON.parse(out).status)));
+    const results = await Promise.all([race(),race()]);
+    assert.equal(results.filter(x=>x==='allocated').length,1,JSON.stringify(results));
+    assert.equal(JSON.parse(runWt(root,args).stdout).status,'existing');
+    assert.equal(fs.existsSync(path.join(root,'.worktrees','demo','node_modules')),false);
+    const clash = runWt(root,args.map(a=>a==='demo'?'other':a));
+    assert.equal(clash.status,1);
+    assert.match(clash.stderr,/COLLISION/);
+  } finally { fs.rmSync(root,{recursive:true,force:true}); }
+});

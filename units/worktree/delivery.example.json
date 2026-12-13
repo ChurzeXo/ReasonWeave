@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "repository": "ChurzeXo/ReasonWeave",
+  "base": "main",
+  "checks": ["governance"],
+  "gates": ["10-review-gate", "15-worktree-scope", "30-orphan-guard"],
+  "maxActive": 12
+}
