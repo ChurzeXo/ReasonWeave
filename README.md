@@ -1,5 +1,7 @@
 # ReasonWeave — Agent 工程能力库 (Agent Engineering Framework & Toolkit)
 
+> [消费方安装与升级](docs/sop/01-installation-and-onboarding-sop.md) · 存量仓先运行 `lab consumer inspect --json` 和 `lab consumer plan --json`。v2.16.0 支持[按仓验证 CI 证明](docs/consumer-trust.md)，私仓为试验支持。
+
 > 工作区治理试点（v2.16.0，按项目启用）。参见 [安装与升级](INSTALL.md) 和 [工作区交付流程](units/playbook/docs/29-delivery.md)。先确认项目策略和运行时归属，再分配工作树。使用 `baton-worktree delivery --json` 核对当前 SHA 的 CI，另行复核门禁日志、签章与合并授权。
 
 > 默认采用当前 Node 环境的 npm 正式安装。先运行 `lab doctor --json` 核对全部命令。源码模式须显式指定 `REASONWEAVE_DEV_ROOT`，仅在获得授权的稳定主检出手动链接。临时工作树使用 `npm test` 或 `node scripts/test-isolated.mjs doctor --json`。详见[隔离验证与恢复](units/playbook/docs/28-runtime-ownership.md)。
@@ -97,9 +99,9 @@ Codex 目前不提供受支持的根级自定义 `/rw-*` 注册方式；其旧 [
 
 ---
 
-### 3. 在新老项目中一键引入 AEF 全套规范 (10 秒闭环)
+### 3. 初始化全新项目
 
-进入任意项目根目录执行：
+仅在无提交且无索引条目的新项目根目录执行：
 ```bash
 cd /path/to/my-project
 lab init
@@ -223,7 +225,7 @@ adr-init <目标目录> <档位: light|standard|frozen> "<项目名>"
 
 ### 6. `rw-mcp` — MCP 2.0 智能体工程协议服务器 (v2.16.0)
 ```bash
-rw-mcp inspect [--cwd <项目路径>]   # 检视已挂载的 26 项 MCP 工具、Tasks 与 Skills 能力
+rw-mcp inspect [--cwd <项目路径>]   # 检视当前服务的 MCP 工具、Tasks 与 Skills 能力
 rw-mcp start [--cwd <项目路径>]     # 启动 stdio MCP 2.0 服务端（等价 lab mcp start）
 ```
 
@@ -305,7 +307,7 @@ ln -sf ~/dev-templates/hooks/pre-commit-miniprogram .git/hooks/pre-commit
 - **紧急豁免机制**：生产紧急 Hotfix 支持通过 `SKIP_WIRING_GATE=1 git commit -m "..."` 临时跳过。
 
 ### 场景 F：在 AI 客户端安装与重载 ReasonWeave MCP 2.0（ADR-0021）
-完成全局安装（`npm install -g reasonweave` 或源码仓 `npm link`）后，只需**全局单实例挂载一次 `reasonweave` MCP Server**——所有 23 个工具均原生支持显式传入 `cwd` 与 `session_id`，可在同一客户端中无缝跨仓操作全部消费方仓库：
+安装后按宿主配置挂载 MCP 服务。参数以各工具 Schema 为准。启用 CI 验签时，每个进程只使用一个项目的可信策略。
 
 ```bash
 # 1. Claude Code CLI 一键用户级注册
@@ -328,7 +330,7 @@ codex mcp add reasonweave -- rw-mcp start
 ```
 > **桌面 GUI 客户端必读提示 & 常见坑位**：
 > 1. **未全局安装或 GUI 找不到 `PATH`**：若桌面端未继承 nvm / Homebrew `PATH`，请将 `"command"` 改为 `node` 绝对路径（如 `/Users/<you>/.nvm/versions/node/v26.8.1/bin/node`），`"args"` 改为 `["/path/to/lab/units/mcp-server/mcp-server.mjs", "start"]`（或全局包对应路径），并在 `"env"` 中显式补充 `PATH` 与 `BATON_BIN`。
-> 2. **安装后验真**：终端运行 `rw-mcp inspect --cwd .` 确认 26 项工具、MCP `ToolAnnotations`、Tasks 与 Skills over MCP 均已就绪。
+> 2. **安装后验真**：终端运行 `rw-mcp inspect --cwd .` 确认工具、MCP `ToolAnnotations`、Tasks 与 Skills over MCP 均已就绪。
 > 3. **升级后必须重载客户端**：每次升级 `reasonweave` 后，请在对应桌面端（Antigravity / WorkBuddy / Cursor）的 MCP 面板点击 **Refresh / Restart** 重启服务进程，使客户端刷新最新工具 Schema。完整说明见 [units/mcp-server/README.md](units/mcp-server/README.md)。
 
 ---

@@ -1,5 +1,7 @@
 # ReasonWeave — Agent Engineering Toolkit
 
+> [消费方安装与升级](docs/sop/01-installation-and-onboarding-sop.md) · 存量仓先运行 `lab consumer inspect --json` 和 `lab consumer plan --json`。全局升级须单独授权。`lab sync-consumers` 只读。验签使用仓外固定策略，静态审查复用不授权执行。
+
 > 本仓库是可复用的 Agent 工程能力库（ReasonWeave）。阅读顺序：**本文件 → `constitution.md` → 目标 Unit 的 `AGENTS.md` 与 `README.md`**。
 
 ## 核心指针（Key Documents）

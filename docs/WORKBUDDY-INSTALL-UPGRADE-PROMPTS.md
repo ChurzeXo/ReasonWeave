@@ -39,9 +39,9 @@
 请将本设备已安装的 ReasonWeave 升级到 npm 最新版，并核验当前消费项目的接入与 WorkBuddy Scope Hook。
 
 按以下顺序操作：
-1. 读取 `lab --version`、`lab doctor`、`npm ls -g reasonweave --depth=0`，确认当前安装来源。若是 npm 全局安装，运行 `npm update -g reasonweave`；若是源码仓 `npm link`，不要改用 npm 包覆盖源码链接，先报告并按该仓现有升级流程处理。
+1. 读取 `lab --version`、`lab doctor`、`npm ls -g reasonweave --depth=0`，确认当前安装来源。先检查项目锁与 CI。若无冲突且获准升级 npm 全局安装，运行 `npm update -g reasonweave`；若是源码仓 `npm link`，不要改用 npm 包覆盖源码链接，先报告并按该仓现有升级流程处理。
 2. 升级后重新运行版本、`lab doctor` 与 `lab path worktree` 检查，并确认 `$(lab path worktree)/hooks/scope-hook.mjs` 存在。若升级失败或安装来源不明，停止，不要重置或覆盖本机配置。
-3. 读取 `$(lab path)/INSTALL.md` §4 与 `$(lab path)/docs/WORKBUDDY-INSTALL-UPGRADE-PROMPTS.md`。在当前消费项目按已有接入状态执行必要的 `baton install`、`baton link --check`、`baton check`；不要把源码开发仓专用的 `lab sync-consumers` 当作 npm 消费方的必需步骤。
+3. 读取 `$(lab path)/INSTALL.md` §4 与 `$(lab path)/docs/WORKBUDDY-INSTALL-UPGRADE-PROMPTS.md`。在当前消费项目先只读运行 `lab consumer inspect --json`、`lab consumer plan --json`、`baton link --check`、`baton check`；不要把源码开发仓专用的 `lab sync-consumers` 当作 npm 消费方的必需步骤。
 4. 检查当前项目 `.codebuddy/settings.json` 中已有 WorkBuddy Hook 是否仍引用可用的全局适配器。若没有 Hook，或命令仍指向失效路径，读取 `$(lab path worktree)/hooks/examples/workbuddy.settings.json` 并合并修复；保留其它配置，不覆盖整文件、不重复添加 Hook。默认仅修改当前项目，不写用户级 `~/.workbuddy/settings.json`。
 5. 按 WorkBuddy 当前版本要求重载设置，并从客户端入口实测允许和越界阻断。仅在客户端确认加载且阻断实测通过后，才能报告“已启用”；否则标记具体待核验项。
 

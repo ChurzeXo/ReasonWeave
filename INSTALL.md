@@ -1,5 +1,7 @@
 # ReasonWeave (formerly Lab Agent Toolkit) — 安装与升级指南 (Installation & Upgrade Guide)
 
+> [消费方安装与升级](docs/sop/01-installation-and-onboarding-sop.md) · 存量仓先运行 `lab consumer inspect --json` 和 `lab consumer plan --json`。v2.16.0 支持[按仓验证 CI 证明](docs/consumer-trust.md)，私仓为试验支持。
+
 > 默认采用当前 Node 环境的 npm 正式安装。先运行 `lab doctor --json` 核对全部命令。源码模式须显式指定 `REASONWEAVE_DEV_ROOT`，仅在获得授权的稳定主检出手动链接。临时工作树使用 `npm test` 或 `node scripts/test-isolated.mjs doctor --json`。详见[隔离验证与恢复](units/playbook/docs/28-runtime-ownership.md)。
 
 > 面向拿到源码压缩包 / Git 仓库的使用者与消费方 Agent：首次安装约 1 分钟（§2）；**已装过旧版本请先读 §4「升级」**，本次有一步必做且容易漏。
@@ -92,7 +94,7 @@ node scripts/test-isolated.mjs doctor --json
 
 ## 2.3 新项目引入 AEF 规范（面向小白 · 10 秒一键初始化）
 
-在任意新老业务项目根目录中，只需运行一条命令：
+仅在无提交且无索引条目的新项目根目录执行：
 
 ```bash
 cd /path/to/your-project
@@ -221,7 +223,7 @@ lab doctor        # Node / Git / OpenGrep 环境体检
 baton doctor      # 体检：引擎版本 + shim 指向 + 接入桩版本（无桩不失败；验收用 baton link --check）
 baton --help      # 确认交接引擎可用
 baton check       # 交接 / 回执合规自检（exit 0 = 合规）
-rw-mcp inspect    # 检视 26 项 MCP 工具、Tasks、Skills over MCP 与 Elicitation 能力清单
+rw-mcp inspect    # 检视 MCP 工具、Tasks、Skills over MCP 与 Elicitation 能力清单
 ```
 
 `baton doctor` 期望输出：`✅ [桩指纹一致] ... 🎉 判定结果: 桩指纹一致 (...) · 桩版本 == 引擎版本 (v2.16.0)`。
@@ -242,7 +244,7 @@ lab consumer plan --json
 baton link --check
 ```
 
-候选版 `lab sync-consumers <parent>` 只清点直接子项目。初建项目用 `lab init`，审查后自行配置 hooksPath。单独装桩必须指定 `--project` 或 `--global`。已有历史的仓库须在独立任务树评审迁移。禁用旧的自动批量写、无参安装和 migrate 写模式。
+`lab sync-consumers <parent>` 只清点直接子项目。初建项目用 `lab init`，审查后自行配置 hooksPath。单独装桩必须指定 `--project` 或 `--global`。已有历史的仓库须在独立任务树评审迁移。禁用旧的自动批量写、无参安装和 migrate 写模式。
 
 ### 4.4 升级注意事项（踩过的坑）
 
@@ -314,7 +316,7 @@ spec-guard verify-evidence [ADR-ID]    # 校验实测数据机器签名与凭据
 spec-guard check-wiring [ADR-ID]       # 探测决策在生产代码中的真实接线（拦截孤儿决策）
 spec-guard audit-adr ADR-060 [--out report.md]
 spec-guard mutate --file <file> --cmd "<test-command>"
-rw-mcp inspect [--cwd <path>]           # 检视 26 项 MCP 2.0 工具、Tasks 与 Skills 清单
+rw-mcp inspect [--cwd <path>]           # 检视 MCP 2.0 工具、Tasks 与 Skills 清单
 rw-mcp start [--cwd <path>]             # 启动 stdio MCP 2.0 服务端
 adr-init <项目目录> <light|standard|frozen> "<项目名>"
 ```

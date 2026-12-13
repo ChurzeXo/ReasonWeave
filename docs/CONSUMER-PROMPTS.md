@@ -1,5 +1,7 @@
 # 消费方项目接入与改造提示词手册 (ReasonWeave Consumer Prompts)
 
+> [消费方安装与升级](sop/01-installation-and-onboarding-sop.md) · 存量仓先运行 `lab consumer inspect --json` 和 `lab consumer plan --json`。v2.16.0 支持[按仓验证 CI 证明](consumer-trust.md)，私仓为试验支持。
+
 > 本文档汇总了为**新项目初始化**与**老项目平滑改造**定制的 AI Agent 提示词。  
 > 后续在任何消费方项目的 Agent 会话中，直接按场景**复制对应小节的 Markdown 提示词**发送即可。
 
@@ -12,7 +14,7 @@
 ## 目录
 1. [前置环境就绪声明（必读）](#0-前置环境就绪声明必读)
 2. [场景一：全新项目 ZSpec 架构初始化与规范挂载（推荐）](#场景一全新项目-zspec-架构初始化与规范挂载推荐)
-3. [场景二：老项目全自动平滑升级（一键干掉硬编码路径）](#场景二老项目全自动平滑升级一键干掉硬编码路径)
+3. [场景二：存量项目只读接入评估](#场景二存量项目只读接入评估)
 4. [场景三：新/老项目接入健康排查与自动治愈](#场景三新老项目接入健康排查与自动治愈)
 5. [场景四：轻量项目仅接入纪律机件（不做 ZSpec 宏观重构）](#场景四轻量项目仅接入纪律机件不做-zspec-宏观重构)
 6. [场景五：已接入消费方升级到最新版能力库](#场景五已接入消费方升级到最新版能力库)
@@ -85,39 +87,14 @@ lab consumer inspect --json && baton link --check && lab doctor
 
 ---
 
-### 场景二：老项目全自动平滑升级（一键干掉硬编码路径）
+### 场景二：存量项目只读接入评估
 
-> 📋 **适用场景**：已接入过 lab 的老项目，代码中散落有 `~/Documents/lab/...` 路径，希望全盘自动化升级为动态规范。  
-> 📋 **使用方式**：复制以下内容发送给老项目的 AI Agent 会话：
-
-```markdown
-请帮我把本项目中引用的 Agent 工程能力库规范，从旧的本地绝对路径（~/Documents/lab/）平滑升级到全局 npm/lab 标准。
-
-### 执行步骤（由 lab CLI 自动化保证 100% 覆盖）：
-
-1. **环境自检**：
-   - 终端运行 `lab doctor`，确认全局环境已就绪（Node >=18, Git, OpenGrep）。
-   - 运行 `lab path`，确认能正确解析出能力库根路径。
-
-2. **全盘自动化无损迁移**：
-   - 在本项目根目录直接运行迁移命令（内置规则会自动处理全部 21+ 处引用，包括 handoffs、playbook 及所有 unit 规范）：
-     ```bash
-     lab migrate . --dry-run
-     ```
-   - 该命令会自动完成：
-     - 命令调用：`node ~/Documents/lab/handoffs/handoff.mjs` → `handoff`
-     - 脚本调用：`bash ~/Documents/lab/adr/scripts/adr-init.sh` → `adr-init`
-     - 6 大 Unit 规范路径（handoffs、playbook、preflight、review-gate、adr、backlog）：统一转为 `$(lab path <unit>)/...`
-     - 根目录文件引用：统一转为 `$(lab path)/...`
-
-3. **校验与验收**：
-   - 运行 `git diff` 检查所有被修改的文件清单（重点确认 AGENTS.md、.githooks/、scripts/）。
-   - 确认工作区内不再存在写死的 `~/Documents/lab/` 或绝对路径。
-   - 触发一次项目的预检探针或提交门禁（如 `scripts/preflight.sh` 或 `git status`），确认门禁正常生效。
-   - 汇报修改的文件列表及替换处数。
+```text
+请在当前项目根记录 Git 状态、实际 CLI 来源、项目锁和 CI 安装版本。
+运行 lab consumer inspect --json 和 lab consumer plan --json，核对 engine=consumer。
+逐文件列出缺失、定制、待升级内容和阻断原因。旧路径仅用 lab migrate . --dry-run 预览。
+保留手写内容，禁止自动安装、修改 Hook 或覆盖版本锁。给出任务分支、验证和回退方案。
 ```
-
----
 
 ### 场景三：新/老项目接入健康排查与自动治愈
 
@@ -145,8 +122,10 @@ lab consumer inspect --json && baton link --check && lab doctor
     ls -l "$(lab path playbook)/README.md"
     ```
 
-#### 3. 检查能力单元引用（`lab list` 全集 9 个 · 按项目实际需要挑，不强求全接）
+#### 3. 检查能力单元引用（`lab list` 实时清单 · 按项目实际需要挑，不强求全接）
 - 运行 `lab list` 取当前全集，核对 AGENTS.md 中实际使用的单元指针是否可解析：
+  - [ ] `skills`（技能清单）
+  - [ ] `mcp-server`（宿主工具）
   - [ ] `adr`（架构决策记录，配套 `adr-init`）
   - [ ] `backlog`（待办捕获，`docs/backlogs/`）
   - [ ] `preflight`（不变量探针与提交门禁）
@@ -196,59 +175,17 @@ lab consumer inspect --json && baton link --check && lab doctor
 
 ### 场景五：已接入消费方升级到最新版能力库
 
-> 📋 **适用场景**：本项目已接入 lab 能力库，lab 仓刚发布功能更新（当前 **ReasonWeave Lockstep v2.16.0**，包含 **全仓统一版本号与接入桩 `stub:sha256` 指纹解耦、MCP 双桥优先策略与 `ToolAnnotations`、声明式 Role-Action 权能矩阵与会话-工单互斥粘性锁 (ADR-0019)、Windows 文件锁指数退避自愈、动态角色权能锚定 Banner、防角色漂移物理白名单、确定性 FSM 授权 (ADR-0018)、宿主后台任务契约与自主续办协议、跨客户端交接角色锚定 (ADR-0016)、双会话模型（工单基础 ID 关联发起方 origin_session，接收方使用自身会话 ID）、严禁跨会话处理工单硬门禁 (`CROSS_SESSION_MUTATION_BLOCKED`)、自主双盲审计分诊协议、密码学审计凭据与 `--auto-nonce` 自动绑定**，以及 `orphan`、`spec-guard`、`worktree`、`mcp-server`、`skills` 等全部 CLI）。
-> 📋 **使用方式**：复制下方整块 Markdown，发给**本项目**的 AI Agent 会话；每个消费方仓各发一次。上游细节见 [INSTALL.md §4](../INSTALL.md)。
->
-> **WorkBuddy 专用**：设备首次安装和已有设备升级，并逐项目检查 WorkBuddy Scope Hook 时，使用 [WorkBuddy 安装与升级提示词](WORKBUDDY-INSTALL-UPGRADE-PROMPTS.md)。
-
-````markdown
-请把本项目已接入的 ReasonWeave 工程能力库（原 lab-agent-toolkit）升级到最新版并实测验证生效。
-
-背景：本机是「单一 lab 仓 + 软链 / 动态指针」模型，没有 submodule、npm 版本依赖或 commit 钉值，因此不需要逐仓 bump 版本号。但有两样东西不会自动刷新，必须显式处理：
-① 全局 CLI 的 bin shim（含 lab-orphan / spec-guard / drift-gate / agent-baton / rw-mcp / lab-skills 等）只在 npm link / npm install -g 时生成；
-② 版本与桩分开验证，先核对项目固定、CI 和实际运行路径。
-
-### 执行工序（按顺序，全部在终端真实运行，不要只静态读码）
-1. 定位并更新 lab / reasonweave：
-   - 已单独获得全局升级授权才执行 `npm update -g reasonweave`，否则只检查。
-   - 显式开发环境只核对 REASONWEAVE_DEV_ROOT 与实际引擎。
-   - pull 因本地改动失败时不要 reset / force，如实报告并停下来。
-2. 体检：`lab doctor` 与 `baton doctor`。
-3. 在**本项目根目录**刷新接入桩并自检：
-   ```bash
-   lab consumer plan --json
-   baton link --check
-   baton check               # 本仓交接 / 回执合规自检；历史存量工单告警不阻断当前工单
-   ```
-4. 核对新能力可达（只读）：
-   ```bash
-   lab list
-   for u in handoffs orphan spec-guard worktree mcp-server; do test -f "$(lab path $u)/README.md" || echo "MISSING: $u"; done
-   which lab-orphan spec-guard drift-gate rw-mcp 2>/dev/null || where.exe lab-orphan spec-guard drift-gate rw-mcp
-   ```
-5. 检查载体唯一性与手写差异，未知块人工评审。
-
-### 禁止事项（踩过的坑）
-- 不要用 lab 源模板覆盖本项目定制的 `review-gate/scan.sh`、`scripts/preflight.sh`、`.githooks/` 等副本（多为项目校准值）。
-- lab migrate 仅可使用 --dry-run。
-- 不要手工编辑接入桩正文，不要把规则全文复制进 AGENTS.md（只留动态指针 + 一句指令）。
-- 不要修改 lab 仓内任何文件；本项目之外的仓库一律不动。
-
-### 验收判据（全部实测满足才算完成）
-- [ ] `baton link --check` RC=0，输出「桩指纹一致」及 `stub:sha256` 一致（`baton doctor` 仅体检，无桩也 RC=0，不作验收依据）
-- [ ] `lab doctor` 检查 PATH。若发现多套命令混用，先统一安装路径并复测，不要从临时工作树重建全局链接。
-- [ ] `lab doctor` RC=0（全部内部 CLI 均统一显示 `v2.16.0`）；`baton check` RC=0
-- [ ] `lab path orphan`、`lab path spec-guard`、`lab path mcp-server` 可解析且对应 README.md 存在
-- [ ] 各载体接入桩唯一且携带最新 `stub:sha256`
-- [ ] `git status --porcelain` 只有接入桩刷新带来的预期改动，无意外文件
-
-### 汇报
-3 句话内说明：①本项目升级了哪些载体文件；②上述 5 条判据的实测结果（贴关键输出行）；③`baton status --for <本方 lane|target>` 当前待办有无变化。`orphan` / `spec-guard` 的门禁模板属可选增强，本次不必接入，也不要擅自改动既有门禁配置。
-````
-
-> 正式安装升级需单独授权，消费仓只负责项目验证。
-
----
+```text
+本次目标为 ReasonWeave v2.16.0。按 SOP-01 先清点当前 Node、npm 前缀、项目依赖、
+版本检查脚本、CI 和实际 MCP 进程。发现固定版本时保留原锁，分前缀对照验证。
+只在明确授权范围内升级，保留项目自定义内容。全局安装不自动迁移项目。
+复跑 lab doctor --json、baton link --check、lab consumer inspect --json 和
+lab consumer plan --json。核对退出码、实际版本、阻断项及升级前后的文件差异。
+从实际宿主读取 tools/list 并调用 reasonweave_consumer_inspect。
+若已配置本仓独立信任策略，再执行 rw consumer verify --json，记录目标 SHA 和结果。
+私仓仅试验支持。不得代批、自动签发或把未验证项计为通过。
+分别汇报 CLI、项目、MCP、CI 的证据和回退步骤，分享前脱敏。
+```
 
 ### 场景六：消费方接入与升级 spec-guard v2.0 机器信任根与接线守卫
 
@@ -565,7 +502,7 @@ lab consumer inspect --json && baton link --check && lab doctor
 3. **生成/检查项目级 MCP 配置**：
    - 按宿主客户端类型写入标准 stdio 配置（如 `.mcp.json` 或 `.cursor/mcp.json`），设置 `"command": "rw-mcp"`, `"args": ["start", "--cwd", "<本项目根目录>"]`（若未全局安装则用 `node` 启动 `mcp-server.mjs`）。
 4. **验证与回报**：
-   - 运行 `rw-mcp inspect --cwd .` 确认 26 项工具、Tasks、Skills over MCP 与 Elicitation 就绪，汇报配置路径与校验输出。
+   - 运行 `rw-mcp inspect --cwd .` 确认工具、Tasks、Skills over MCP 与 Elicitation 就绪，汇报配置路径与校验输出。
 ```
 
 
