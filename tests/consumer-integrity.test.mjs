@@ -120,6 +120,26 @@ test('isolated consumer integrity',()=>{
     });
     assert.deepEqual(checked.workspace.dirty,expected);
     assert.deepEqual(verification.local.blockers,big.blockers);
+    // Exercise the public batch route, including an inspect failure with a large report.
+    const carrier=path.join(cwd,'AGENTS.md');
+    write(carrier,'# Local rules');
+    const batch=()=>spawnSync(process.execPath,[path.join(pkg,'bin/lab.mjs'),'sync-consumers',tmp],
+      {cwd,env,encoding:'utf8',maxBuffer:16*1024*1024,timeout:60000});
+    const blocked=batch();
+    assert.equal(blocked.status,1);
+    assert.match(blocked.stdout,/READ_ONLY 0\/1/);
+    assert.ok(JSON.parse(blocked.stderr.trim()).blockers.includes('REQUIRED_GATE_MISSING'));
+    write(target,ok);
+    const synced=batch();
+    assert.equal(synced.status,0,synced.stderr.slice(0,200));
+    assert.match(synced.stdout,/READ_ONLY 1\/1/);
+    const listed=JSON.parse(synced.stdout.split('\n').find(l=>l.startsWith('{')));
+    const full=git('status','--porcelain=v1','--ignore-submodules=all','-uall').split('\n').filter(Boolean);
+    assert.deepEqual(listed.workspace.dirty,full);
+    assert.equal(listed.workspace.dirty.at(-1),'?? '+tail);
+    assert.equal(listed.canApply,false);
+    fs.unlinkSync(carrier);
+    fs.unlinkSync(target);
     const scope=(args,status)=>run(process.execPath,[path.join(pkg,'units/worktree/worktree.mjs'),'scope',...args,'--json'],status);
     scope(['set','fixture','--path',cwd,'--include','large/**','--owner','fixture'],0);
     const report=JSON.parse(scope(['check','--require-scope'],1));
