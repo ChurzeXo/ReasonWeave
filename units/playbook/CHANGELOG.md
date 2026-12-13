@@ -1,5 +1,9 @@
 # Changelog — units/playbook
 
+## [2.14.0] - 2026-12-13
+
+- Document static consumer diagnostics, isolated pin migration and recovery.
+
 ## [2.13.0] - 2026-12-13
 
 - remove main fast path, document delivery pilot.
@@ -34,7 +38,3 @@
 ### Added
 - Added a four-lock workspace-management and Scope usage walkthrough to the package README.
 - Added the repository workspace-management SOP and consumer adoption matrix (ADR-0027).
-
-## Unreleased
-
-- Document static consumer diagnostics, isolated pin migration and recovery.
