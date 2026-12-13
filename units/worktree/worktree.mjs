@@ -464,12 +464,16 @@ function inspectWorktreeDetails(entry, { repoRoot, commonDir, baseRef, ttlHours,
 
 function allocate(ticketId, options = {}) {
   const cleanId = sanitizeId(ticketId);
-  if (!cleanId) {
+  if (!cleanId || cleanId === '.' || cleanId === '..' || cleanId !== ticketId) {
     console.error('❌ 错误: 必须指定工单 ID (ticket-id)。');
     process.exit(1);
   }
 
   const { repoRoot, commonDir } = getGitContext();
+  if (fs.lstatSync(path.join(repoRoot, '.worktrees'), {throwIfNoEntry:false})?.isSymbolicLink()) {
+    console.error('IDENTITY: linked workspace root');
+    process.exit(1);
+  }
   ensureGitignore(repoRoot);
 
   const worktreesDir = path.join(repoRoot, '.worktrees');
@@ -483,11 +487,9 @@ function allocate(ticketId, options = {}) {
 
   const entries = parsePorcelainWorktrees(repoRoot);
   const normTarget = normalizePathKey(targetPath);
-  const isAlreadyAllocated = entries.some((e) => normalizePathKey(e.path) === normTarget);
+  const isAlreadyAllocated = entries.find((e) => normalizePathKey(e.path) === normTarget);
 
-  const saveOptionalScope = () => {
-    if (options.include?.length || options.exclude?.length || options.owner || options.ttlHours !== undefined) {
-      return writeScopeForWorktree(commonDir, targetPath, {
+  const registerScope = () => writeScopeForWorktree(commonDir, targetPath, {
         ticketId: cleanId,
         branch: branchName,
         owner: options.owner || '',
@@ -495,13 +497,17 @@ function allocate(ticketId, options = {}) {
         exclude: options.exclude || [],
         ttlHours: options.ttlHours,
       });
-    }
-    return null;
-  };
 
   if (isAlreadyAllocated && fs.existsSync(targetPath)) {
-    const mounted = setupSharedCaches(repoRoot, targetPath);
-    const savedScope = saveOptionalScope();
+    const savedScope = readScopeForWorktree(commonDir, targetPath);
+    if (isAlreadyAllocated.shortBranch !== branchName || isAlreadyAllocated.locked ||
+        savedScope?.branch !== branchName || savedScope.ticketId !== cleanId ||
+        (options.owner && savedScope.owner !== options.owner) ||
+        ['include', 'exclude'].some(k => options[k]?.length && JSON.stringify(options[k]) !== JSON.stringify(savedScope[k]))) {
+      console.error('OWNER_OR_SCOPE_MISMATCH: inspect scope before resuming');
+      process.exit(1);
+    }
+    const mounted = [];
     if (options.json) {
       console.log(JSON.stringify({ status: 'existing', path: targetPath, branch: branchName, mounted, scope: savedScope }));
     } else {
@@ -524,7 +530,7 @@ function allocate(ticketId, options = {}) {
   }
 
   const mounted = setupSharedCaches(repoRoot, targetPath);
-  const savedScope = saveOptionalScope();
+  const savedScope = registerScope();
 
   if (options.json) {
     console.log(JSON.stringify({ status: 'allocated', path: targetPath, branch: branchName, mounted, scope: savedScope }));
@@ -546,7 +552,7 @@ function allocate(ticketId, options = {}) {
 
 function prune(ticketId, options = {}) {
   const cleanId = sanitizeId(ticketId);
-  if (!cleanId) {
+  if (!cleanId || cleanId === '.' || cleanId === '..' || cleanId !== ticketId) {
     console.error('❌ 错误: 必须指定工单 ID (ticket-id)。');
     process.exit(1);
   }
@@ -557,27 +563,33 @@ function prune(ticketId, options = {}) {
 
   const entries = parsePorcelainWorktrees(repoRoot);
   const normTarget = normalizePathKey(targetPath);
-  const existsInList = entries.some((e) => normalizePathKey(e.path) === normTarget);
-
-  if (existsInList || fs.existsSync(targetPath)) {
-    const rmArgs = ['worktree', 'remove'];
-    if (options.force) rmArgs.push('--force');
-    rmArgs.push(targetPath);
-    try {
-      runGit(rmArgs, { cwd: repoRoot });
-    } catch (err) {
-      if (options.force) {
-        fs.rmSync(targetPath, { recursive: true, force: true });
-        runGit(['worktree', 'prune'], { cwd: repoRoot, ignoreError: true });
-      } else {
-        console.error(`❌ 回收失败 (存在未提交改动): ${err.message}\n若确认丢弃，请加 --force 强制回收。`);
-        process.exit(1);
-      }
+  const entry = entries.find(e => normalizePathKey(e.path) === normTarget);
+  const scope = readScopeForWorktree(commonDir, targetPath);
+  if (entry || fs.existsSync(targetPath)) {
+    if (!entry || entry.locked || entry.shortBranch !== branchName ||
+        scope?.ticketId !== cleanId || scope.branch !== branchName ||
+        !fs.existsSync(getScopeFilePath(commonDir, targetPath)) ||
+        fs.realpathSync(targetPath) !== targetPath ||
+        runGit(['rev-parse','--show-toplevel'], {cwd: targetPath}) !== targetPath) {
+      console.error('IDENTITY_OR_LOCK: keep worktree');
+      process.exit(1);
     }
+    const dirty = runGit(['status', '--porcelain=v1', '--ignored', '--untracked-files=all',
+      '--ignore-submodules=none'], {cwd: targetPath});
+    const ignored = runGit(['ls-files','--others','--ignored','--exclude-standard','-z'], {cwd:targetPath});
+    if (ignored || (dirty && !options.force)) {
+      console.error('DATA_PRESENT: keep worktree');
+      process.exit(1);
+    }
+    runGit(['worktree', 'remove', ...(dirty && options.force ? ['--force'] : []), targetPath], {cwd: repoRoot});
   }
 
-  removeScopeForWorktree(commonDir, targetPath);
-
+  if (!entry && runGitOk(['rev-parse','--verify', 'refs/heads/' + branchName], {cwd:repoRoot}) &&
+      (!fs.existsSync(getScopeFilePath(commonDir, targetPath)) || scope?.retainedHead !==
+        runGit(['rev-parse','refs/heads/' + branchName], {cwd:repoRoot}))) {
+    console.error('IDENTITY: unregistered or changed branch');
+    process.exit(1);
+  }
   let branchPruned = true;
   let branchPruneError = null;
   const branchExists = runGitOk(['rev-parse', '--verify', `refs/heads/${branchName}`], { cwd: repoRoot });
@@ -595,7 +607,11 @@ function prune(ticketId, options = {}) {
     }
   }
 
-  runGit(['worktree', 'prune'], { cwd: repoRoot, ignoreError: true });
+
+
+  if (branchPruned) removeScopeForWorktree(commonDir, targetPath);
+  else if (entry) fs.writeFileSync(getScopeFilePath(commonDir, targetPath),
+    JSON.stringify({...scope, retainedHead: entry.fullHead}));
 
   if (options.json) {
     console.log(JSON.stringify({
@@ -866,7 +882,7 @@ function handleScopeCommand(subArgs) {
     const entries = parsePorcelainWorktrees(repoRoot);
     const matched = entries.find((e) => normalizePathKey(e.path) === normalizePathKey(targetPath));
     const saved = writeScopeForWorktree(commonDir, targetPath, {
-      ticketId: matched?.ticketId || sanitizeId(opts.positionals[0]) || path.basename(targetPath),
+      ticketId: sanitizeId(opts.positionals[0]) || matched?.ticketId || path.basename(targetPath),
       branch: matched?.shortBranch || '',
       owner: opts.owner || '',
       include: opts.include || [],
