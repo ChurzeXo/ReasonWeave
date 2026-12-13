@@ -30,6 +30,8 @@ lab consumer inspect --json
 lab consumer plan --json
 ```
 
+上面的 inspect 和 plan 需要 Git HEAD。新仓尚无首次提交时会返回 BLOCKED（退出码 2）。先审查生成内容，完成正常的首次提交后再检查。
+
 核对 JSON 的 `engine=consumer`、项目路径、版本锁、载体和阻断项。只返回帮助文本时先确认实际版本。`CURRENT` 只说明对应桩一致。自定义内容先逐项评审。需要落地时在项目独立任务树中同步调整版本锁、CI、检查脚本和文档，复验后通过项目 PR 合入。按[升级与恢复手册](../../units/playbook/docs/30-consumer-upgrade.md)保留回退证据。
 
 ## 3. 分别验收 CLI、宿主和 CI
