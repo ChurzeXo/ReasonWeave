@@ -1,5 +1,9 @@
 # units/skills 变更日志 (CHANGELOG)
 
+## [2.15.0] - 2026-12-13
+
+- Separate consumer gate facts, hints and Host discovery.
+
 ## [2.14.0] - 2026-12-13
 
 - Document static consumer diagnostics, isolated pin migration and recovery.
@@ -122,5 +126,3 @@
   - `review-package.mjs`：审查 diff、commit log 与统计摘要打包工具，大 Diff 绝不进入主控上下文；
 - **CLI 引擎 (`skills.mjs`)**：
   - 支持 `list`、`install`、`check` 等子命令，无缝对接 `lab skills` 与 `lab-skills`。
-
-- Unreleased — Separate consumer gate facts, hints and Host discovery.
