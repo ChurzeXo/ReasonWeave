@@ -153,7 +153,7 @@ lab --version               # 查看能力库版本 (ADR-0013)
 lab list                    # 列出所有可用的工程单元 (Units)
 lab path [unit]             # 动态获取 Unit 绝对路径 (如: lab path handoffs)
 lab doctor                  # 本地前置环境健康自检（支持物理文件与 PATH 状态区分）
-lab sync-consumers [dir]    # 一键全自动批量同步与体检所有下游消费仓（核验 PATH、刷新接入桩、架构配置就绪与合规自检）
+lab sync-consumers <parent>    # 只读清点，不更新项目
 lab zspec init "<项目名>"    # 为新项目一键初始化 ZSpec (AEF v1.0) 工业架构
 lab zspec add-unit <端名>   # 为多端项目添加工程单元 (如: ios, android, web)
 lab zspec guide             # 查看面向 AI Agent 的 ZSpec 实施指南
@@ -177,7 +177,7 @@ baton deliver <ID> --as <lane>      # 执行方终态交付并翻 delivered（�
 baton reject <ID> -n "<理由>" --as <lane>   # 实测未过 / 受阻：直接退回整改（轮次唯一自增点）
 baton accept <ID> -n "<结论>" --as <lane>   # 发起方独立实测后闭环（close 为同义别名）
 baton check [ID] [--fix]            # 闭环状态、回执证据与 needs_change 漂移核验
-baton install / baton link --check  # 刷新接入桩 / 严格校验桩指纹与引擎版本 (v2.13.0，无桩 exit 1)
+lab consumer inspect --json  # 配合 baton link --check 验证 v2.13.0 接入
 ```
 
 ### 3. `baton-worktree` — 多工作区与 Scope 管理
@@ -276,27 +276,7 @@ lab zspec init "My Project"
 多个 Agent 各自独立工作，不直接修改对方代码，通过 `handoff` 离线派发与证据回执闭环。详见 [units/handoffs/AGENT-GUIDE.md](units/handoffs/AGENT-GUIDE.md)。
 
 ### 场景 D：消费方如何接入、维护与升级接入桩（Baton Stub）
-本能力库更新后动态指针会自动指向最新引擎，但消费方项目根目录与全局载体内的接入桩（`AGENTS.md` / `CLAUDE.md` / `GEMINI.md` / `README.md`）按以下规则维护：
-
-1. **首次接入**：
-   - 全新或完整规范接入：在消费方根目录运行 `lab init`；
-   - 仅刷新或补充任务交接接入桩：运行 `baton install --project`（如需固定英文桩加 `--lang en`，连同全局载体一起刷则省略 `--project`）。
-2. **消费方维护禁忌与手写载体对齐**：
-   - **禁止手工修改** `handoff-stub:v2.1`（HTML 注释 `begin` ~ `end`）区间内的正文，也**禁止在同一文件内保留两份重复桩**；
-   - 若老载体原本是手写指针（缺少标准 `handoff-stub:v2.1` 标记导致 `baton install` 提示跳过），请移除手写的旧版 Baton 规则段或用 `$(lab path handoffs)/README.md` 「接入桩」段占位替换后，再重跑 `baton install`；
-   - `baton install` 默认只写/刷新接入桩区块，**不会覆写**消费方自己定制的业务规则、`.githooks/`、`scripts/preflight.sh` 或 `review-gate/scan.sh`。
-3. **基于 `stub:sha256` 的升级与自愈（v2.0.0+ 解耦）**：
-   - 自 ReasonWeave `v2.0.0` 起，`baton link --check` / `baton doctor` 通过 `<!-- stub:sha256:... -->` 内容指纹校验接入桩：**后续仅发包升级（未改桩正文规则）时，消费方无需重刷接入桩**；
-   - 当桩正文规则有更新、或提示「桩内容漂移」时，更新包后在消费方仓根目录执行一次自愈对齐即可：
-
-```bash
-# 1. 升级能力库（二选一）
-npm update -g reasonweave                                  # NPM 全局安装模式
-node scripts/test-isolated.mjs doctor --json               # 源码根目录验证
-
-# 2. 刷新消费方接入桩并验真（在各消费方仓根目录运行；或用 lab sync-consumers 一键批量同步）
-baton link --check && baton check  # 缺桩或内容漂移时先执行 baton install --project
-```
+新项目使用 `lab init`，审查 Hook 后再激活。存量项目先运行 `lab consumer inspect --json`，按[升级与恢复手册](units/playbook/docs/30-consumer-upgrade.md)逐项目授权。`lab sync-consumers <parent>` 只读，`baton link --check` 仅检查局部接入。旧工具不含这些保护。
 
 可直接复制给消费方 Agent 的完整升级提示词见 [docs/CONSUMER-PROMPTS.md 场景五](docs/CONSUMER-PROMPTS.md)；升级坑位与命令差异见 [INSTALL.md §4](INSTALL.md)。
 

@@ -43,10 +43,10 @@ lab doctor
 挂载后系统全局拥有 `reasonweave`（别名 `lab`, `rw`）、`baton` / `agent-baton` / `handoff`、`baton-worktree`、`baton-audit-runner`、`lab-orphan`、`spec-guard` / `drift-gate`、`lab-skills` / `skills`、`rw-mcp` / `reasonweave-mcp`、`adr-init`。
 **为什么更新后必须重跑**：新增 CLI 的 bin shim 只在 npm install/link 时生成；老软链不会凭空多出新命令。
 
-本项目另需执行一次接入桩刷新（幂等）并验证：
+存量项目先只读核对。候选命令须输出 engine=consumer。升级遵守 Playbook 30。
 
 ```bash
-baton install && baton link --check && lab doctor && baton check
+lab consumer inspect --json && baton link --check && lab doctor
 ```
 
 完整升级工序与坑位见 [INSTALL.md §4](../INSTALL.md)，逐场景可执行提示词见下方**场景五**；若需在已有真实代码的下游业务仓接入 `orphan v1.4.2` 的 `AGENTS.md`/`GEMINI.md` 本地路径映射（由消费方 Agent 在业务仓创建，全局安装或空仓不执行），见**场景七**。
@@ -188,7 +188,7 @@ baton install && baton link --check && lab doctor && baton check
    - 待办捕获：按 `$(lab path backlog)/README.md` 将待办记录至 `docs/backlogs/`。
    - 提交门禁：按 `$(lab path preflight)/README.md` 将 `$(lab path preflight)/templates/preflight.sh` 接入为提交前检查。
    - 代码质量：按 `$(lab path review-gate)/README.md` 接入本地扫描。
-   - 任务交接：运行 `baton install` 注入标准接入桩（ReasonWeave v2.13.0，双会话模型：工单基础 ID 关联发起方 origin_session，接收方使用自身会话 ID，严禁跨会话处理工单）。
+   - 任务交接先运行 lab consumer inspect，保留现有定制。
 3. **铁律**：严禁复制规则全文，只保留动态指针。接入后运行一次 `git status` 汇报。
 ```
 
@@ -206,7 +206,7 @@ baton install && baton link --check && lab doctor && baton check
 
 背景：本机是「单一 lab 仓 + 软链 / 动态指针」模型，没有 submodule、npm 版本依赖或 commit 钉值，因此不需要逐仓 bump 版本号。但有两样东西不会自动刷新，必须显式处理：
 ① 全局 CLI 的 bin shim（含 lab-orphan / spec-guard / drift-gate / agent-baton / rw-mcp / lab-skills 等）只在 npm link / npm install -g 时生成；
-② 全仓已升级为 **ReasonWeave v2.13.0 Lockstep 统一版本**，接入桩已改用 `stub:sha256` 内容指纹校验（与具体小版本号解耦），旧桩留在各载体里会被 `baton link --check` 判「桩内容漂移」并 exit 1，需要重跑 `baton install` 对齐。
+② 版本与桩分开验证，先核对项目固定、CI 和实际运行路径。
 
 ### 执行工序（按顺序，全部在终端真实运行，不要只静态读码）
 1. 定位并更新 lab / reasonweave：
@@ -216,8 +216,8 @@ baton install && baton link --check && lab doctor && baton check
 2. 体检：`lab doctor` 与 `baton doctor`。
 3. 在**本项目根目录**刷新接入桩并自检：
    ```bash
-   # 仅在缺失或指纹漂移时运行 baton install --project
-   baton link --check        # 必须 RC=0 且显示「桩指纹一致」；无桩 exit 1（先跑 baton install）
+   lab consumer plan --json
+   baton link --check
    baton check               # 本仓交接 / 回执合规自检；历史存量工单告警不阻断当前工单
    ```
 4. 核对新能力可达（只读）：
@@ -226,11 +226,11 @@ baton install && baton link --check && lab doctor && baton check
    for u in handoffs orphan spec-guard worktree mcp-server; do test -f "$(lab path $u)/README.md" || echo "MISSING: $u"; done
    which lab-orphan spec-guard drift-gate rw-mcp 2>/dev/null || where.exe lab-orphan spec-guard drift-gate rw-mcp
    ```
-5. 检查本项目 AGENTS.md / CLAUDE.md / README.md 的接入桩：每个文件只有一份 `<!-- handoff-stub:v2.1 begin -->` 标准桩（无重复块）且已携带最新 `stub:sha256` 指纹。若某载体是手写指针导致 `install` 跳过，请用 `$(lab path handoffs)/README.md` 「接入桩」段的标准桩替换后重跑 `baton install`。
+5. 检查载体唯一性与手写差异，未知块人工评审。
 
 ### 禁止事项（踩过的坑）
 - 不要用 lab 源模板覆盖本项目定制的 `review-gate/scan.sh`、`scripts/preflight.sh`、`.githooks/` 等副本（多为项目校准值）。
-- 不要运行 `lab migrate --help`：它**不是只读帮助**，会立即执行单向有损替换；查用法请读 `$(lab path)/bin/lab.mjs`，预览只能用 `lab migrate <dir> --dry-run`，且不要在 lab 仓根执行。
+- lab migrate 仅可使用 --dry-run。
 - 不要手工编辑接入桩正文，不要把规则全文复制进 AGENTS.md（只留动态指针 + 一句指令）。
 - 不要修改 lab 仓内任何文件；本项目之外的仓库一律不动。
 
@@ -391,12 +391,12 @@ baton install && baton link --check && lab doctor && baton check
   which lab baton lab-orphan spec-guard
   lab doctor && baton doctor
   ```
-- 接入桩以 `stub:sha256` 内容指纹为准（由 `baton install` 刷新，Lockstep v2.13.0）：
+- 通过 lab consumer inspect 核验载体与 pin。
   ```bash
   baton link --check              # 验收命令：桩漂移或无桩均 exit 1
   baton link --check --engine-only # 仅 CLI 工具仓适用：跳过桩判定，只验版本与 shim
   ```
-  若有漂移或无桩，执行 `baton install` 刷新；确实不需要接入桩的仓才用 `--engine-only`。
+  漂移时重新规划。
 
 #### 2. Vibe Security 穿透安全体检（禁止免检注释掩盖）
 - 在本项目根目录运行穿透模式静态安全扫描：
@@ -473,7 +473,7 @@ baton install && baton link --check && lab doctor && baton check
    - `lab orphan check-deps` 清理了哪些冗余依赖包；
    - `lab orphan scan-secrets` 凭证扫描与环境变量化情况。
 2. **规范挂载情况**：
-   - 接入桩以 `stub:sha256` 内容指纹为准（由 `baton install` 刷新，Lockstep v2.13.0）；
+   - 先检查项目 pin、Hook 和历史载体。
    - SDD / RePPIT 规范与 Tier 1/2 分级执行确认。
 3. **最终 `git status` 变更文件列表与验证结论**。
 ````
