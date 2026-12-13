@@ -41,6 +41,7 @@
 | 0033 | 任务树与交付证据投影 | Proposed | 2026-12-13 | global | `0033-workspace-delivery.md` |
 | 0035 | 消费方验证依据 | Proposed | 2026-12-13 | worktree / MCP | `0035-consumer-verification.md` |
 | 0036 | 消费方 CI 证明与限定源文件审查 | Proposed | 2026-12-13 | global / MCP | `0036-consumer-ci-evidence.md` |
+| 0037 | 消费方执行观测与授权隔离 | Proposed | 2026-12-13 | global / worktree / MCP | `0037-consumer-observation.md` |
 
 ## 状态说明
 - **Proposed** — 已起草，等待评审。不入 Agent 上下文。

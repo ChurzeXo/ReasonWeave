@@ -14,7 +14,7 @@ const positive=n=>Number.isSafeInteger(n)&&n>0;
 const commit=s=>typeof s==='string' && /^[a-f0-9]{40}$/.test(s);
 const version=readToolkitVersion();
 function runtimeIdentity(){
-  const files=['consumer.mjs','verify-governance.mjs','../../bin/consumer.mjs'];
+  const files=['consumer.mjs','verify-governance.mjs','../../bin/consumer.mjs','../../bin/version-facts.mjs','../../bin/hook-probe.mjs','../../units/worktree/gate-facts.mjs','../../units/worktree/delivery.mjs'];
   return hash(JSON.stringify(files.map(f=>{
     const file=fileURLToPath(new URL(f,import.meta.url));
     return [file,hash(fs.readFileSync(file))];
@@ -27,6 +27,8 @@ function hostPolicy(root){
   const real=fs.realpathSync(file);
   const rel=path.relative(root,real);
   requireFact((rel.startsWith('..'+path.sep)||path.isAbsolute(rel)) && fs.statSync(real).isFile(),'EXTERNAL_POLICY_REQUIRED');
+  const stat=fs.statSync(real);
+  requireFact(stat.nlink===1 && (process.platform==='win32'||!(stat.mode&0o022)),'POLICY_PERMISSIONS');
   const bytes=fs.readFileSync(real);
   requireFact(hash(bytes)===process.env.RW_TRUST_SHA256,'POLICY_PIN');
   const p=JSON.parse(bytes);
@@ -62,7 +64,9 @@ function sourceReview(p,root,git,safePath){
     positive(r.authorityId) && r.authorityId!==p.repositoryId &&
     positive(r.sequence) && Array.isArray(r.files) && r.files.length>0 &&
     new Set(r.files).size===r.files.length,'REVIEW_POLICY');
-  const manifest=r.files.map(file=>{
+  const dependencies=r.dependencies??[];
+  requireFact(Array.isArray(dependencies) && new Set([...r.files,...dependencies]).size===r.files.length+dependencies.length,'REVIEW_DEPENDENCIES');
+  const manifest=[...r.files,...dependencies].map(file=>{
     requireFact(typeof file==='string' && file.split('/').every(s=>/^[A-Za-z0-9_.-]+$/.test(s) &&
       !['.','..','.git'].includes(s.toLowerCase())),'REVIEW_PATH');
     const absolute=safePath(root,file);
@@ -77,7 +81,8 @@ function sourceReview(p,root,git,safePath){
   });
   return {scope:'source-review-only/v1',repository:p.repository,repositoryId:p.repositoryId,
     authorityId:r.authorityId,sequence:r.sequence,commit:p.sha,run:p.run,expires:p.expires,
-    version,root:hash(root),node:hash(process.execPath+'@'+process.version),tool:runtimeIdentity(),
+    version,tree:git('rev-parse','HEAD^{tree}'),platform:process.platform,arch:process.arch,
+    path:hash(process.env.PATH||''),root:hash(root),node:hash(process.execPath+'@'+process.version),tool:runtimeIdentity(),
     policy:hash(JSON.stringify({...p,review:{...r,revision:null}})),manifest};
 }
 
