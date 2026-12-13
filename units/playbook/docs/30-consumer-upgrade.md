@@ -26,4 +26,3 @@
 - INCOMPATIBLE 为精确约束冲突，RUNTIME_MISMATCH 为命令缺失或物理来源错误，REQUIRED_GATE_MISSING 和 POLICY_INVALID 为必需策略缺失或无效。上述退出 1，停止常规交付，先在专用任务树修复。自定义内容本身不构成故障。
 - WRITE_PROTECTED、SCOPE_REQUIRED、SCOPE_DENIED、UNSAFE_TO_APPLY、MANUAL_REVIEW_REQUIRED 等阻止自动写入。仅当 canApply=true 且获得该计划授权才能写。BLOCKED 或无法可靠读取退出 2，先核对现场。写命令退出 0 仅代表本次文件验证完成。
 - 身份、远端、分支、HEAD、Scope、载体或约束变化均重做计划。Git common dir 下 rw-consumer-PLAN 保存原件和计划，目录存在即不可重用。中断后先保全现场，核对 rw-consumer.lock 中的 PID 和计划，仅由负责人确认没有存活写者后移走残锁。恢复要求同一身份、Scope、文件模式及原始或本次目标哈希。第三种内容停止并逐文件三方比对。重跑 inspect 和项目门禁。提交后按项目流程用反向提交恢复。不要重置整仓。备份随仓库保留，按项目保密与留存规则处理。
-
