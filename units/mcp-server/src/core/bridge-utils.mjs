@@ -284,9 +284,15 @@ export function execUnitCli(binPath, cliArgs, options = {}) {
       encoding: 'utf8',
       stdio: ['pipe', 'pipe', 'pipe'],
       timeout: options.timeout || 15000,
+      ...(options.maxBuffer ? {maxBuffer:options.maxBuffer} : {}),
     });
     return { stdout, exitCode: 0 };
   } catch (err) {
+    // A killed/overflowing child can leave a partial JSON prefix in stdout.
+    if (options.maxBuffer && (err.code || err.signal || err.status == null)) {
+      const error=err.code==='ENOBUFS'?'CLI_OUTPUT_TOO_LARGE':'CLI_EXECUTION_FAILED';
+      return {stdout:JSON.stringify({state:'BLOCKED',canApply:false,error}),exitCode:2,error};
+    }
     const out = (err.stdout ? String(err.stdout) : '') + (err.stderr ? String(err.stderr) : '');
     return {
       stdout: out || err.message,

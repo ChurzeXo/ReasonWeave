@@ -14,7 +14,7 @@ const positive=n=>Number.isSafeInteger(n)&&n>0;
 const commit=s=>typeof s==='string' && /^[a-f0-9]{40}$/.test(s);
 const version=readToolkitVersion();
 function runtimeIdentity(){
-  const files=['consumer.mjs','verify-governance.mjs','../../bin/consumer.mjs','../../bin/version-facts.mjs','../../bin/hook-probe.mjs','../../units/worktree/gate-facts.mjs','../../units/worktree/delivery.mjs'];
+  const files=['consumer.mjs','verify-governance.mjs','../../bin/consumer.mjs','../../bin/git-status.mjs','../../bin/version-facts.mjs','../../bin/hook-probe.mjs','../../units/worktree/gate-facts.mjs','../../units/worktree/delivery.mjs'];
   return hash(JSON.stringify(files.map(f=>{
     const file=fileURLToPath(new URL(f,import.meta.url));
     return [file,hash(fs.readFileSync(file))];

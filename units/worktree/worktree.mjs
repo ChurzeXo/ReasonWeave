@@ -5,6 +5,7 @@
  * AEF / Lab Agent Engineering Toolkit
  */
 
+import { statusEntries } from '../../bin/git-status.mjs';
 import { inspectDelivery, policy } from './delivery.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -344,25 +345,7 @@ function resolveBaseRef(repoRoot, explicitBase) {
 }
 
 function parseStatusPorcelain(wtPath) {
-  const out = runGit(['-C', wtPath, 'status', '--porcelain=v1'], { ignoreError: true, raw: true });
-  if (!out) return [];
-  const files = [];
-  for (const rawLine of out.replace(/\r\n/g, '\n').split('\n')) {
-    if (!rawLine || rawLine.length < 4) continue;
-    const status = rawLine.slice(0, 2);
-    let filePart = rawLine.slice(3).trim();
-    const renameIdx = filePart.indexOf(' -> ');
-    if (renameIdx !== -1) {
-      filePart = filePart.slice(renameIdx + 4).trim();
-    }
-    if (filePart.startsWith('"') && filePart.endsWith('"')) {
-      filePart = filePart.slice(1, -1);
-    }
-    if (filePart) {
-      files.push({ status, file: filePart.replace(/\\/g, '/') });
-    }
-  }
-  return files;
+  return statusEntries(wtPath,{scope:true}).map(line=>({status:line.slice(0,2),file:line.slice(3)}));
 }
 
 function inspectWorktreeDetails(entry, { repoRoot, commonDir, baseRef, ttlHours, nowMs }) {
@@ -1163,7 +1146,14 @@ function runScopeCheck(opts = {}) {
     checkedFiles = [...new Set(getStagedFiles(worktreeRoot))];
   } else {
     mode = 'working-tree';
-    checkedFiles = [...new Set(parseStatusPorcelain(worktreeRoot).map((d) => d.file))];
+    try {
+      checkedFiles = [...new Set(parseStatusPorcelain(worktreeRoot).map((d) => d.file))];
+    } catch (error) {
+      if (!opts.json) throw error;
+      console.log(JSON.stringify({engine:'baton-worktree-scope-check',ok:false,mode,error:error.message}));
+      process.exitCode=2;
+      return;
+    }
   }
 
   const scope = readScopeForWorktree(commonDir, worktreeRoot);
@@ -1239,7 +1229,8 @@ function runScopeCheck(opts = {}) {
 
   if (opts.json) {
     console.log(JSON.stringify(report, null, 2));
-    process.exit(ok ? 0 : 1);
+    process.exitCode=ok ? 0 : 1;
+    return;
   }
 
   if (ok) {

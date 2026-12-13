@@ -1,3 +1,4 @@
+import {statusEntries} from './git-status.mjs';
 import {dispatch,probeHooks} from './hook-probe.mjs';
 import {versionFacts} from './version-facts.mjs';
 import {consumerTrust} from '../scripts/trust/consumer.mjs';
@@ -157,7 +158,7 @@ function inspect(blocks) {
   if(/^filter\..*\.(clean|process)=/im.test(git('config','--list'))) {
     reasons.push('FILTER_REVIEW_REQUIRED');
     workspace.dirty=null;
-  } else workspace.dirty=git('status','--porcelain=v1','--ignore-submodules=all','-uall').split('\n').filter(Boolean);
+  } else workspace.dirty=statusEntries(root);
   if(workspace.dirty?.length) reasons.push('UNSAFE_TO_APPLY');
   const key=process.platform==='win32'?root.replaceAll('\\','/').toLowerCase():root;
   const scopeFile=safePath(common,'reasonweave-worktree-scopes/'+digest(key).slice(0,16)+'.json');

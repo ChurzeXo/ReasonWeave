@@ -2,7 +2,11 @@
 
 All notable changes to this unit will be documented in this file.
 
-## [2.17.0] - Unreleased
+## [2.17.1] - 2026-12-13
+
+- 消费方检查支持大型 CLI 报告，子进程输出不完整时返回阻断。
+
+## [2.17.0] - 2026-12-13
 
 - 发现和消费方调用返回同一实例及清单摘要，检测旧进程。
 

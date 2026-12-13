@@ -1,6 +1,6 @@
 # units/mcp-server — ReasonWeave MCP 2.0 智能体工程协议服务器
 
-> [v2.17.0 接入与验收](../../docs/consumer-candidate.md)
+> [v2.17.1 接入与验收](../../docs/consumer-candidate.md)
 
 > [消费方安装与升级](../../docs/sop/01-installation-and-onboarding-sop.md) · 存量仓先运行 `lab consumer inspect --json` 和 `lab consumer plan --json`。升级后从实际客户端核对 `tools/list`。
 

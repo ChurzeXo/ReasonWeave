@@ -1,8 +1,8 @@
 # 消费方项目接入与改造提示词手册 (ReasonWeave Consumer Prompts)
 
-> [v2.17.0 接入与验收](consumer-candidate.md)
+> [v2.17.1 接入与验收](consumer-candidate.md)
 
-> [消费方安装与升级](sop/01-installation-and-onboarding-sop.md) · 存量仓先运行 `lab consumer inspect --json` 和 `lab consumer plan --json`。v2.17.0 支持[按仓验证 CI 证明](consumer-trust.md)，私仓为试验支持。
+> [消费方安装与升级](sop/01-installation-and-onboarding-sop.md) · 存量仓先运行 `lab consumer inspect --json` 和 `lab consumer plan --json`。v2.17.1 支持[按仓验证 CI 证明](consumer-trust.md)，私仓为试验支持。
 
 > 本文档汇总了为**新项目初始化**与**老项目平滑改造**定制的 AI Agent 提示词。  
 > 后续在任何消费方项目的 Agent 会话中，直接按场景**复制对应小节的 Markdown 提示词**发送即可。
@@ -132,7 +132,7 @@ lab consumer inspect --json && baton link --check && lab doctor
   - [ ] `backlog`（待办捕获，`docs/backlogs/`）
   - [ ] `preflight`（不变量探针与提交门禁）
   - [ ] `review-gate`（代码静态扫描与评审防线）
-  - [ ] `handoffs`（工作流交接中枢，`baton` / `handoff` 命令，ReasonWeave v2.17.0）
+  - [ ] `handoffs`（工作流交接中枢，`baton` / `handoff` 命令，ReasonWeave v2.17.1）
   - [ ] `worktree`（物理工作树隔离，`baton-worktree`）
   - [ ] `orphan`（死代码与孤儿资产清道夫，`lab orphan`）
   - [ ] `spec-guard` / `drift-gate`（架构规约与漂移守卫）
@@ -178,7 +178,7 @@ lab consumer inspect --json && baton link --check && lab doctor
 ### 场景五：已接入消费方升级到最新版能力库
 
 ```text
-本次目标为 ReasonWeave v2.17.0。按 SOP-01 先清点当前 Node、npm 前缀、项目依赖、
+本次目标为 ReasonWeave v2.17.1。按 SOP-01 先清点当前 Node、npm 前缀、项目依赖、
 版本检查脚本、CI 和实际 MCP 进程。发现固定版本时保留原锁，分前缀对照验证。
 只在明确授权范围内升级，保留项目自定义内容。全局安装不自动迁移项目。
 复跑 lab doctor --json、baton link --check、lab consumer inspect --json 和
