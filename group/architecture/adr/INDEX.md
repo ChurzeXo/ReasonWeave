@@ -39,6 +39,7 @@
 | 0030 | Agent 指令文档的实证消融与记录边界 | Proposed | 2026-12-11 | adr / backlog / playbook / skills | `0030-empirical-agent-instruction-ablation-protocol.md` |
 | 0032 | Runtime ownership and isolated verification | Proposed | 2026-12-12 | global | `0032-runtime-ownership-and-isolated-verification.md` |
 | 0033 | 任务树与交付证据投影 | Proposed | 2026-12-13 | global | `0033-workspace-delivery.md` |
+| 0035 | 消费方验证依据 | Proposed | 2026-12-13 | worktree / MCP | `0035-consumer-verification.md` |
 
 ## 状态说明
 - **Proposed** — 已起草，等待评审。不入 Agent 上下文。
