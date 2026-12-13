@@ -1,6 +1,8 @@
-# 消费方接入与复验 · 2.17.1
+# 消费方接入与复验 · 2.17.2
 
 开发者提供通用工具、运行时诊断、工作树租约、证据采集和回归。项目维护者决定必要检查、业务测试、可信环境、审批人、合并和发布。工具输出不授予推送、合并、发布、回收权限。
+
+批量只读清点使用 lab sync-consumers <项目父目录>。单仓报告上限 64 MiB。超限或查询失败时整批返回非零，检查对应项目的 lab consumer inspect --json 和 Git 状态，保留未跟踪内容。
 
 ## 一次迁移
 
@@ -17,7 +19,7 @@ lab consumer plan --json
 ```
 
 3. 确认路径和版本，分别检查 pins、hints、blockers 和 canApply。查询退出 0 仍需查看人工审查和工作区阻断。只有明确授权、可写且 canApply 时执行 lab consumer apply PLAN TICKET OWNER。手写内容由项目评审，保留自定义 Hook。一次提交中同步项目 pin、锁文件、工具链和 CI。只在空项目按 [SOP-01](sop/01-installation-and-onboarding-sop.md) 初始化。没有桩变更无需重装。
-4. consumer.json 放在 .reasonweave 下，最小内容为 `{"version":"2.17.1","deliveryRequired":true}`。同目录 delivery.json 示例为 `{"version":1,"repository":"example/client","base":"main","checks":["governance"],"gates":["05-protect-main","20-preflight","30-orphan-guard"],"maxActive":3}`。替换实际仓库、检查名和全部必要脚本。保留项目自身额外门禁。
+4. consumer.json 放在 .reasonweave 下，最小内容为 `{"version":"2.17.2","deliveryRequired":true}`。同目录 delivery.json 示例为 `{"version":1,"repository":"example/client","base":"main","checks":["governance"],"gates":["05-protect-main","20-preflight","30-orphan-guard"],"maxActive":3}`。替换实际仓库、检查名和全部必要脚本。保留项目自身额外门禁。
 5. 已有分发器先独立审查。仅当项目批准使用受管分发器、所有必要脚本已完整列入 gates 且可直接执行时，使用以下精确两行 LF 文本（含末尾换行）作为可执行 .githooks/pre-commit，启用 core.hooksPath=.githooks。不得以此覆盖未知定制。该分发器只执行列表中的脚本，按顺序遇错停止。
 
 ```sh
@@ -35,7 +37,7 @@ exec lab consumer dispatch
 
 ## 隔离验收
 
-把三个历史 npm tarball 和候选包放在同一临时目录，文件名为 reasonweave-X.Y.Z.tgz。运行 `node scripts/consumer-candidate.mjs /absolute/path/reasonweave-2.17.1.tgz`。该 POSIX 脚本离线安装、建立模拟仓、运行 Git、执行故障注入和服务热替换，最后清场。日常回归用 npm test。指定 RW_TEST_PACKAGE 为已安装包根目录可单独运行 node --test tests/consumer-integrity.test.mjs。
+把三个历史 npm tarball 和候选包放在同一临时目录，文件名为 reasonweave-X.Y.Z.tgz。运行 `node scripts/consumer-candidate.mjs /absolute/path/reasonweave-2.17.2.tgz`。该 POSIX 脚本离线安装、建立模拟仓、运行 Git、执行故障注入和服务热替换，最后清场。日常回归用 npm test。指定 RW_TEST_PACKAGE 为已安装包根目录可单独运行 node --test tests/consumer-integrity.test.mjs。
 
 ## 可直接转递
 

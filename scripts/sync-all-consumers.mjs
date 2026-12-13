@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { fileURLToPath } from 'node:url';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { readToolkitVersion } from '../bin/version.mjs';
 import { hasHelpFlag, parseCliArgs } from '../bin/cli-args.mjs';
 import { detectOutdatedCapabilityNotes } from './sync-capability-check.mjs';
@@ -100,9 +100,27 @@ for(const {name,dir} of consumers){
   }
   for(const f of detectOutdatedCapabilityNotes(dir)) console.log('能力代差提示 %s:%d %s',f.file,f.line,f.message);
   if(fs.existsSync(path.join(dir,'.git'))){
-    try {
-      console.log(execFileSync(process.execPath,[BATON_CLI,'consumer','inspect','--json'],{cwd:dir,encoding:'utf8'}));
-    } catch(e){console.error(diagnostics(e)); continue;}
+    // Never relay a partial JSON prefix, even when the child exits nonzero.
+    const child=spawnSync(process.execPath,[BATON_CLI,'consumer','inspect','--json'],
+      {cwd:dir,encoding:'utf8',maxBuffer:64*1024*1024,timeout:150000});
+    if(child.error || child.signal || child.status===null){
+      const reason=child.error?.code==='ENOBUFS'?'CLI_OUTPUT_TOO_LARGE':'CLI_EXECUTION_FAILED';
+      console.error('%s %s',name,reason);
+      continue;
+    }
+    let report;
+    try { report=JSON.parse(child.stdout); }
+    catch { console.error('%s INVALID_CONSUMER_REPORT',name); continue; }
+    if(child.stderr) process.stderr.write(child.stderr);
+    if(child.status!==0){
+      process.stderr.write(child.stdout);
+      continue;
+    }
+    if(report?.engine!=='consumer' || report.querySucceeded!==true || report.version!==CURRENT_VERSION.slice(1)){
+      console.error('%s INVALID_CONSUMER_REPORT',name);
+      continue;
+    }
+    process.stdout.write(child.stdout);
   } else console.log("%s",name,'NOT_VERIFIED');
   passed++;
 }
