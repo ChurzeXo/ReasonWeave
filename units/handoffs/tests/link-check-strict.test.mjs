@@ -30,7 +30,7 @@ describe('link --check 严格桩判定（v2.11.0 反假绿灯）', () => {
       const out = res.stderr + res.stdout;
       assert.equal(res.status, 1, '无桩时不得再静默 exit 0 冒充接线通过');
       assert.match(out, /当前目录未发现接入桩，接线检查不通过/);
-      assert.match(out, /可运行: baton install/);
+      assert.match(out, /可运行: lab consumer plan/);
       assert.match(out, /--engine-only/);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });

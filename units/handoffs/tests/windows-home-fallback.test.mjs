@@ -25,7 +25,7 @@ describe('Windows HOME fallback', () => {
     const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'baton-no-home-install-'));
     const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'baton-userprofile-'));
     try {
-      const result = run(cwd, homeDir, 'install', '--lang', 'zh');
+      const result = run(cwd, homeDir, 'install', '--global', '--lang', 'zh');
       assert.equal(result.status, 0, `${result.stderr}\n${result.stdout}`);
       assert.ok(fs.existsSync(path.join(homeDir, '.claude', 'CLAUDE.md')));
       assert.ok(fs.existsSync(path.join(homeDir, '.config', 'opencode', 'AGENTS.md')));

@@ -82,6 +82,13 @@ test('offline npm prefixes isolate all published commands, including same-versio
         fs.appendFileSync(path.join(dir,'AGENTS.md'),
           '<!-- handoff-stub:v2.1 begin -->\n<!-- generated — do not edit -->\n<!-- stub:sha256:a34afaba -->\nold stub\n<!-- handoff-stub:v2.1 end -->\n');
       }
+      if(scenario==='legacy'){
+        const agentFile=path.join(dir,'AGENTS.md');
+        const custom=fs.readFileSync(agentFile,'utf8');
+        assert.throws(()=>baton('install','--project','--lang',lang));
+        assert.equal(fs.readFileSync(agentFile,'utf8'),custom);
+        fs.writeFileSync(agentFile,'custom content\n');
+      }
       baton('install','--project','--lang',lang);
       const agent = path.join(dir,'AGENTS.md');
       const before = fs.readFileSync(agent,'utf8');

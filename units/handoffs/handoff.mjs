@@ -6091,17 +6091,22 @@ function cmdPrompt(args) {
   }
 }
 
-function cmdInstall(args) {
+
+
+async function cmdInstall(args) {
+  const {safePath,bootstrapOnly,blockState}=await import('../../bin/consumer.mjs');
   if (args.includes('--help') || args.includes('-h')) {
     console.log('用法: baton install [--global|--project] [--no-readme] [--lang <en|zh>] [--codebuddy] [--cursor] [--copilot]');
     process.exit(0);
   }
+  if (args.includes('--project')===args.includes('--global')) throw Error('Specify --project or --global');
+  if (args.includes('--project')) bootstrapOnly(process.cwd());
   const home = process.env.HOME || process.env.USERPROFILE || os.homedir();
   const targets = [];
   if (!args.includes('--global')) {
     // v2.1.5：与 checkStubCarrier 共用发现逻辑——子目录内随包发布的载体
     // （如 units/handoffs/AGENTS.md）必须一并刷新，否则 install 修不了 check 报出的漂移。
-    for (const p of discoverStubCarriers(process.cwd())) targets.push(p);
+    // Explicit root carriers only. Never traverse nested repositories.
     for (const f of ['AGENTS.md', 'CLAUDE.md']) targets.push(path.join(process.cwd(), f));
     if (fs.existsSync(path.join(process.cwd(), 'GEMINI.md'))) {
       targets.push(path.join(process.cwd(), 'GEMINI.md'));
@@ -6127,6 +6132,13 @@ function cmdInstall(args) {
   if (!args.includes('--no-readme') && !args.includes('--global')) {
     targets.push(path.join(process.cwd(), 'README.md'));
   }
+  for (const t of targets) {
+    safePath(args.includes('--global') ? path.resolve(home) : process.cwd(),t);
+    if (!fs.existsSync(t)) continue;
+    const text=fs.readFileSync(t,'utf8');
+    if (blockState(text,[STUB_BLOCK_ZH,STUB_BLOCK_EN])==='CUSTOMIZED' ||
+        (scanStub(text).length && !text.includes(STUB_BEGIN))) throw Error('MANUAL_REVIEW_REQUIRED '+t);
+  }
   let changed = 0;
   let warned = 0;
   // 只装 prose 接入桩；/ 命令别名已于 v2.8 修订废除，不再写入任何 command 文件。
@@ -6135,17 +6147,10 @@ function cmdInstall(args) {
     try { c = fs.readFileSync(t, 'utf8'); } catch {}
     const regions = scanStub(c);
     if (regions.length) {
-      // 剥掉全部历史/重复桩区块后，只落一份规范桩（幂等 + 去重修复）。
-      // 仅在「被删区块的接缝」处规范化空行，保留用户其它排版（F4）。
-      const re = (c.match(STUB_MARKER_RE) || []).length ? STUB_MARKER_RE : STUB_HEADING_RE;
-      const cleaned = c.split(re)
-        .map(p => p.replace(/^\n+/, '').replace(/\s+$/, ''))
-        .filter(Boolean)
-        .join('\n\n');
       const langArg = flagValue(args, '--lang');
       const lang = (langArg && langArg.toLowerCase().startsWith('zh')) ? 'zh' : (langArg ? 'en' : detectLang());
       const activeStubBlock = (lang === 'zh') ? STUB_BLOCK_ZH : STUB_BLOCK_EN;
-      const next = (cleaned ? cleaned + '\n\n' : '') + activeStubBlock + '\n';
+      const next = c.replace(STUB_MARKER_RE, b => activeStubBlock.replaceAll('\n',b.includes('\r\n')?'\r\n':'\n'));
       if (next === c) { console.log(`↩️ 已是最新: ${t}`); continue; }
       if (!safeWrite(t, next)) { warned++; continue; }
       changed++;
@@ -6164,10 +6169,11 @@ function cmdInstall(args) {
     const langArg = flagValue(args, '--lang');
     const lang = (langArg && langArg.toLowerCase().startsWith('zh')) ? 'zh' : (langArg ? 'en' : detectLang());
     const activeStubBlock = (lang === 'zh') ? STUB_BLOCK_ZH : STUB_BLOCK_EN;
-    if (!safeWrite(t, (c ? c.replace(/\n*$/, '\n\n') : '') + activeStubBlock + '\n')) { warned++; continue; }
+    if (!safeWrite(t, (c ? c + '\n\n' : '') + activeStubBlock + '\n')) { warned++; continue; }
     changed++;
     console.log(`✅ 已写入桩: ${t}`);
   }
+  if (warned) process.exitCode=1;
   if (changed) console.log(`完成（${changed} 个文件）。可重复执行，幂等。`);
   else if (warned) console.log(`无需变更，但 ${warned} 个文件为手写指针（见上告警），建议对齐标准桩。`);
   else console.log('全部无需变更。');
@@ -6251,7 +6257,7 @@ function cmdLink(args, opts = {}) {
       console.log(`🎉 判定结果: 桩指纹一致 (sha256:${STUB_SHA_ZH}) · 桩版本 == 引擎版本 (v${BATON_VERSION})`);
       process.exit(0);
     } else if (!ok) {
-      console.error(`❌ 判定结果: 检测到接入桩与当前引擎不一致，请运行 baton link 或 baton install 自动同步。`);
+      console.error(`❌ 判定结果: 检测到接入桩与当前引擎不一致，请运行 lab consumer inspect。`);
       process.exit(1);
     } else if (engineOnly) {
       console.log(`ℹ️ 当前目录未发现接入桩；--engine-only 仅完成版本对账与 shim 验真，桩指纹判定未执行。`);
@@ -6262,7 +6268,7 @@ function cmdLink(args, opts = {}) {
     } else {
       // v2.11.0：无桩不再静默 exit 0——那是「命令没抛异常」而非「接线通过」的假绿灯。
       console.error(`❌ 判定结果: 当前目录未发现接入桩，接线检查不通过。`);
-      console.error(`👉 可运行: baton install（在消费方项目根目录刷新接入桩后重跑 baton link --check）`);
+      console.error(`👉 可运行: lab consumer plan`);
       console.error(`   若本仓确实不需要接入桩（仅用 CLI 工具），可显式运行 baton link --check --engine-only。`);
       process.exit(1);
     }
@@ -6517,7 +6523,7 @@ const INTRA_README_TEMPLATE = `# 仓内交接子 Hub（intra-repo · <PROJECT>�
 - 待办：接收方 \`handoff status --for <lane>\`；发起方裸 \`handoff status\`（MUST NOT 扫描 handoffs/）。
 `;
 
-function cmdInit(args) {
+async function cmdInit(args) {
   if (args.includes('--help') || args.includes('-h')) {
     console.log('用法: baton init [--cross] [--root <dir>] [--lanes <a,b>] [--types <a,b>] [--project <name>] [--targets <a,b>]');
     process.exit(0);
@@ -6525,6 +6531,14 @@ function cmdInit(args) {
   let repoRoot = process.cwd();
   const ri = args.indexOf('--root');
   if (ri !== -1 && args[ri + 1]) repoRoot = args[ri + 1];
+  const {safePath,bootstrapOnly}=await import('../../bin/consumer.mjs');
+  repoRoot=fs.realpathSync(repoRoot);
+  if(repoRoot!==fs.realpathSync(process.cwd())) throw Error('NOT_ROOT');
+  bootstrapOnly(repoRoot);
+  for(const file of ['README.md','.handoff-hub.json','handoffs','receipts']) {
+    const target=safePath(repoRoot,'.handoffs/'+file);
+    if(fs.existsSync(target)) throw Error('EXISTING_HUB '+target);
+  }
   const hubRoot = path.join(repoRoot, '.handoffs');
   const cfgPath = path.join(hubRoot, '.handoff-hub.json');
   if (fs.existsSync(cfgPath)) { console.error(`仓内子 Hub 已存在: ${cfgPath}`); process.exit(1); }
@@ -8197,7 +8211,8 @@ if (isVersion) {
 const isHelp = nonRoot.includes('--help') || nonRoot.includes('-h') || cmd === 'help';
 
 switch (cmd) {
-  case 'init': cmdInit(rest); break;
+  case 'consumer': (await import('../../bin/consumer.mjs')).consumer(rest,[STUB_BLOCK_ZH,STUB_BLOCK_EN]); break;
+  case 'init': await cmdInit(rest); break;
   case 'new': cmdNew(rest); break;
   case 'status': cmdStatus(rest); break;
   case 'accept': cmdAccept(rest); break;
@@ -8215,7 +8230,7 @@ switch (cmd) {
   case 'check': cmdCheck(rest); break;
   case 'prompt': cmdPrompt(rest); break;
   case 'import': cmdImport(rest); break;
-  case 'install': cmdInstall(rest); break;
+  case 'install': await cmdInstall(rest); break;
   case 'link': cmdLink(rest); break;
   case 'doctor': cmdLink(['--check', ...rest], { diagnostic: true }); break;
   case 'brief': cmdBrief(rest); break;
