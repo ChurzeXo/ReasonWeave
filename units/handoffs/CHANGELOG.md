@@ -834,3 +834,4 @@
 >     - **验收**：`node --check` 两文件 OK。**沙箱 intra**（`init` → `new` → status 出「待执行」桶 + 动作化 nextStep → `--for audit` → **draft 直收 receipt exit 0（ℹ️ + draft→received）** → `reject` 返工后回「待执行」桶 → draft 直接 `reject` 出新文案 exit 1 → backdate 后 `check` exit 0 + ⏳ 1 项）全 PASS；**沙箱 cross**（复制引擎到临时目录：`new` → `brief` 收 draft → `forward` 后 `brief` 仍收 → **draft 直收 receipt exit 0** → `-n` 合规回执 `check` exit 0 + ⏳ 1 项 → draft `reject` 新文案 → status 标签仍「待转递/已转递」）全 PASS。**真实 lab Hub**：`install` 刷新 5 载体（`STUB_SHA f7ee154b`、v2.12.5 落位、拉黑条清除）+ **`check` exit 0（118/115；⏳ 滞留真实命中 3 项：`SWOOP-20260922-01-bug` 29 天 draft、`COREML-20261012-01-question` 与 `IGGLE-20261012-01-feature` 9 天，非阻断）** + 跨仓 status 5 视图（status / --for swoop / --for tappy / --json / --json=v2）与改动前基线**逐字节 IDENTICAL**。
 
 
+Unreleased — validate workspace allocation before changing ticket state. Forward accepts --scope and --base.

@@ -314,3 +314,9 @@ it('delivery reports missing project policy as blocked JSON', () => {
     assert.equal(result.mergeAuthorized,false);
   } finally { fs.rmSync(cwd,{recursive:true,force:true}); }
 });
+
+it('Baton forward advertises policy allocation options', () => {
+  const help = execSync('node units/handoffs/handoff.mjs forward --help',{cwd:REPO_ROOT,encoding:'utf8'});
+  assert.match(help,/--scope/);
+  assert.match(help,/--base/);
+});

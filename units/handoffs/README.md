@@ -503,3 +503,7 @@ Agent 发现待处理任务的规范行为：
 
 详见 `$(lab path handoffs)/AGENT-GUIDE.md` 获取完整版 Preflight。
 <!-- handoff-stub:v2.1 end -->
+
+### Worktree 策略转递
+
+先核对主检出策略、origin 与远端 SHA，再执行 `baton forward ID --scope 'src/**,tests/**' --base origin/main --wait`。基准替换为项目策略指定分支，owner 取目标 lane。每张票据单独核验，范围不同请分开转递。WORKSPACE_BLOCKED 时核查票据状态、驱动输出及 scope show，保留现场，不可假设已派发。策略树用 workspace_id 延续首次登记，旧项目仍按轮次分配。

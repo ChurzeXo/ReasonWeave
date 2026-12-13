@@ -3299,7 +3299,7 @@ function pruneTicketWorktrees(id, fm, opts = {}) {
     if (!rawOut) continue;
     if (rawOut.error) {
       console.warn(`⚠️ [Worktree 安全保留] ${wtId} 的隔离工作树存在未提交改动或无法安全移除，已保留以防丢稿。`);
-      console.warn(`   👉 若确认丢弃，请运行: baton cancel ${id} --prune-worktree（或 baton-worktree prune ${wtId} --force）`);
+      console.warn(`   👉 请检查登记、租约、忽略文件与交付证据，保留现场。`);
       continue;
     }
     try {
@@ -4408,11 +4408,33 @@ function getActiveUnwatchedDebt() {
   return valid;
 }
 
+function prepareWorkspace(id, lane, args) {
+  const flags = ['--json','--owner',lane];
+  for (const name of ['--scope','--base']) {
+    const value = flagValue(args,name);
+    if (value) flags.push(name,value);
+  }
+  const raw = invokeWorkspaceDriver('allocate',id,flags);
+  try {
+    if (!raw || raw.error) throw Error(raw?.error || 'DRIVER_MISSING');
+    const result = JSON.parse(raw);
+    if (!['allocated','existing'].includes(result.status) || !path.isAbsolute(result.path) ||
+        !fs.statSync(result.path).isDirectory() || result.scope?.ticketId !== id ||
+        result.scope.owner !== lane || result.scope.branch !== result.branch ||
+        fs.realpathSync(result.scope.path) !== fs.realpathSync(result.path)) throw Error('INVALID_ALLOCATION');
+    console.log('[Worktree] ' + result.status + ' ' + result.path);
+    return result.scope.baseSha;
+  } catch (err) {
+    console.error('WORKSPACE_BLOCKED ' + id + ': ' + err.message);
+    process.exit(1);
+  }
+}
+
 async function cmdForward(args) {
   if (args.includes('--help') || args.includes('-h')) {
     const isZh = detectLang() === 'zh';
     if (isZh) {
-      console.log(`用法: baton forward <id1> [id2 ...] [--wait] [--async] [--daemon] [--blind] [--as <lane>] [--round <N>] [--no-wait] [--timeout <dur>] [--settle <dur>]
+      console.log(`用法: baton forward <id1> [id2 ...] [--scope <globs>] [--base <origin/branch>] [--wait] [--async] [--daemon] [--blind] [--as <lane>] [--round <N>] [--no-wait] [--timeout <dur>] [--settle <dur>]
 
 选项:
   --as <lane>         显式声明发起方角色身份（如 coordinator / impl / arch）
@@ -4425,7 +4447,7 @@ async function cmdForward(args) {
   --timeout <dur>     监听超时时长（透传至 wait）
   --settle <dur>      回执到达后的平息缓冲期（透传至 wait）`);
     } else {
-      console.log(`Usage: baton forward <id1> [id2 ...] [--wait] [--async] [--daemon] [--blind] [--as <lane>] [--round <N>] [--no-wait] [--timeout <dur>] [--settle <dur>]
+      console.log(`Usage: baton forward <id1> [id2 ...] [--scope <globs>] [--base <origin/branch>] [--wait] [--async] [--daemon] [--blind] [--as <lane>] [--round <N>] [--no-wait] [--timeout <dur>] [--settle <dur>]
 
 Options:
   --as <lane>         Explicitly declare initiator lane identity (e.g., coordinator / impl / arch)
@@ -4446,13 +4468,13 @@ Options:
   const isAsync = args.includes('--async') || args.includes('--detach');
   const isBlind = args.includes('--blind') || args.includes('-b');
   const noWaitExplicit = args.includes('--no-wait');
-  const valFlags = ['--timeout', '-t', '--interval', '-i', '--round', '--as', '-as', '--by', '--settle', '-s', '--settle-ms'];
+  const valFlags = ['--scope', '--base', '--timeout', '-t', '--interval', '-i', '--round', '--as', '-as', '--by', '--settle', '-s', '--settle-ms'];
   const valueIdx = new Set();
   for (let i = 0; i < args.length; i++) if (valFlags.includes(args[i])) valueIdx.add(i + 1);
   const rawIds = args.filter((a, i) => !a.startsWith('-') && !valueIdx.has(i));
 
   if (!rawIds.length) {
-    console.error('用法: baton forward <id1> [id2 ...] [--wait] [--async] [--daemon] [--blind] [--as <lane>] [--round <N>] [--no-wait]');
+    console.error('用法: baton forward <id1> [id2 ...] [--scope <globs>] [--base <origin/branch>] [--wait] [--async] [--daemon] [--blind] [--as <lane>] [--round <N>] [--no-wait]');
     process.exit(2);
   }
   const ids = rawIds.map(rid => resolveTicketId(rid, { strictRound: true, op: 'forward' }));
@@ -4550,6 +4572,14 @@ Options:
       }
     } else {
       const forwardUpdates = { status: 'forwarded', forwarded_at: new Date().toISOString() };
+      if (fm.workspace === 'worktree') {
+        const workspaceId = fm.workspace_id || id;
+        if (stripRoundSuffix(workspaceId) !== stripRoundSuffix(id)) {
+          console.error('WORKSPACE_BLOCKED: unrelated ticket');
+          process.exit(1);
+        }
+        if (prepareWorkspace(workspaceId,toLane,args)) forwardUpdates.workspace_id = workspaceId;
+      }
       // 闭环清空驳回现场标记（消除粘性自增，确保 forward 幂等性）：
       // 轮次 round 与 audit_nonce 的单一事实源（SSOT）由 cmdReject 唯一掌控。
       // cmdForward 仅负责清除驳回现场标记并重新转递，同时保留 last_rejected_at 供跨轮次边界校验。
@@ -4622,30 +4652,6 @@ Options:
       console.log(`✅ 已标记转递: ${id}`);
     }
 
-    // ── Worktree 自动分配（微内核驱动挂载 · ADR-0003）──
-    if (fm && fm.workspace === 'worktree') {
-      const driver = resolveWorkspaceDriver();
-      if (driver) {
-        const out = invokeWorkspaceDriver('allocate', id, ['--json']);
-        try {
-          const json = typeof out === 'string' ? JSON.parse(out) : null;
-          if (json && json.path) {
-            if (isZh) {
-              console.log(`🌳 [Worktree 物理隔离就绪] 已为工单分配专属工作树: \x1b[32m${json.path}\x1b[0m (分支: ${json.branch})`);
-            } else {
-              console.log(`🌳 [Worktree Ready] Allocated isolated workspace: \x1b[32m${json.path}\x1b[0m (branch: ${json.branch})`);
-            }
-          }
-        } catch {}
-      } else {
-        if (isZh) {
-          console.warn(`⚠️ [Worktree 提示] 工单声明了 workspace: worktree，但未探测到可用 Workspace Driver。请在隔离分支下执行，或安装 units/worktree。`);
-        } else {
-          console.warn(`⚠️ [Worktree Notice] Ticket declared workspace: worktree, but no Workspace Driver was found.`);
-        }
-      }
-    }
-
     // 无论跨仓还是仓内（含 same / separate），一律输出标准交接提示词供一键复制
     if (ids.length > 1) {
       console.log(`\n${'─'.repeat(60)}`);
@@ -4658,7 +4664,7 @@ Options:
 
   if (isDaemon || shouldWait) {
     const forwardOnlyBoolFlags = new Set(['--wait', '-w', '--daemon', '-d', '--blind', '-b', '--async', '--detach', '--no-wait']);
-    const forwardOnlyValFlags = new Set(['--as', '-as', '--by', '--round']);
+    const forwardOnlyValFlags = new Set(['--scope', '--base', '--as', '-as', '--by', '--round']);
     const waitArgs = [];
     for (let i = 0; i < args.length; i++) {
       const a = args[i];
@@ -4856,7 +4862,7 @@ function cmdShow(args) {
         ? ['handoff_id', 'mode', 'from_lane', 'to_lane', 'needs_change', 'receipt_origin', 'receipt_round', 'migrated_from_id', 'receipt_updated_at', 'audit_nonce', 'blind', 'date', 'delivered_at', 'delivered_by_lane']
         : ['handoff_id', 'needs_change', 'needs_iggle_change', 'receipt_origin', 'receipt_round', 'migrated_from_id', 'receipt_updated_at', 'from_repo', 'to_repo', 'date', 'delivered_at'])
     : (MODE === 'intra-repo'
-        ? ['mode', 'project', 'from_lane', 'to_lane', 'conversation_id', 'origin_session', 'assignee_session', 'assignee_lane', 'workspace', 'timing', 'type', 'status', 'round', 'tool_profile', 'needs_change', 'audit_nonce', 'blind', 'reject_count', 'created', 'forwarded_at', 'rejected_at', 'last_rejected_at', 'rejected_by', 'delivered_at', 'accepted_at', 'reopened_at', 'closed']
+        ? ['mode', 'project', 'from_lane', 'to_lane', 'conversation_id', 'origin_session', 'assignee_session', 'assignee_lane', 'workspace', 'workspace_id', 'timing', 'type', 'status', 'round', 'tool_profile', 'needs_change', 'audit_nonce', 'blind', 'reject_count', 'created', 'forwarded_at', 'rejected_at', 'last_rejected_at', 'rejected_by', 'delivered_at', 'accepted_at', 'reopened_at', 'closed']
         : ['target', 'type', 'status', 'conversation_id', 'origin_session', 'assignee_session', 'assignee_lane', 'from_lane', 'to_lane', 'round', 'tool_profile', 'needs_change', 'needs_iggle_change', 'reject_count', 'created', 'forwarded_at', 'rejected_at', 'last_rejected_at', 'rejected_by', 'delivered_at', 'accepted_at', 'reopened_at', 'closed']);
   for (const k of keys) {
     if (fm && fm[k] !== undefined && fm[k] !== '') {
