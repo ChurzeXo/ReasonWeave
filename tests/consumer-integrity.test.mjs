@@ -24,7 +24,7 @@ test('isolated consumer integrity',()=>{
     for(const k of ['GIT_DIR','GIT_INDEX_FILE','GIT_WORK_TREE','PRECOMMIT_D']) delete env[k];
     let cwd=tmp;
     function run(cmd,args,status=0,input) {
-      const r=spawnSync(cmd,args,{cwd,env,encoding:'utf8',input,timeout:30000});
+      const r=spawnSync(cmd,args,{cwd,env,encoding:'utf8',input,maxBuffer:16*1024*1024,timeout:60000});
       assert.equal(r.status,status,cmd+' '+args.join(' ')+r.stderr+r.stdout.slice(0,200));
       return r.stdout;
     }
@@ -95,6 +95,48 @@ test('isolated consumer integrity',()=>{
     assert.equal(a.customization.reusable,false);
     assert.ok(a.blockers.includes('MANUAL_REVIEW_REQUIRED'));
     assert.equal(a.compatibility.execution,'NOT_VERIFIED');
+    // Exceed both Git -> CLI and CLI -> MCP default pipe limits.
+    const large=path.join(cwd,'large');
+    fs.mkdirSync(large);
+    const tail='zz-outside-scope';
+    for(let i=0;i<12652;i++) fs.writeFileSync(path.join(large,'x'.repeat(112)+i),'');
+    fs.writeFileSync(path.join(cwd,tail),'');
+    const raw=git('status','--porcelain=v1','--ignore-submodules=all','-uall');
+    assert.ok(Buffer.byteLength(raw)>1579486);
+    const expected=raw.split('\n').filter(Boolean);
+    assert.equal(expected.at(-1),'?? '+tail);
+    const big=inspect();
+    assert.deepEqual(big.workspace.dirty,expected);
+    assert.ok(big.blockers.includes('UNSAFE_TO_APPLY'));
+    assert.equal(big.canApply,false);
+    const verified=JSON.parse(run(process.execPath,[path.join(pkg,'bin/lab.mjs'),'consumer','verify','--json'],1));
+    assert.deepEqual(verified.local.blockers,big.blockers);
+    const stream=input.replace('reasonweave_delivery_status','reasonweave_consumer_verify');
+    const responses=run(process.execPath,[path.join(pkg,'units/mcp-server/mcp-server.mjs'),'start'],0,stream)
+      .trim().split('\n').map(line=>JSON.parse(line)).sort((a,b)=>a.id-b.id);
+    const [checked,verification]=responses.slice(2).map(({result})=>{
+      assert.equal(result.isError,true);
+      return JSON.parse(result.content[0].text);
+    });
+    assert.deepEqual(checked.workspace.dirty,expected);
+    assert.deepEqual(verification.local.blockers,big.blockers);
+    const scope=(args,status)=>run(process.execPath,[path.join(pkg,'units/worktree/worktree.mjs'),'scope',...args,'--json'],status);
+    scope(['set','fixture','--path',cwd,'--include','large/**','--owner','fixture'],0);
+    const report=JSON.parse(scope(['check','--require-scope'],1));
+    assert.equal(report.checkedFiles.length,expected.length);
+    assert.ok(report.violations.some(v=>v.file===tail && v.reason==='outside_include'));
+    env.GIT_INDEX_FILE=path.join(tmp,'bad-index');
+    fs.writeFileSync(env.GIT_INDEX_FILE,'broken index');
+    const failure=inspect(2);
+    assert.equal(failure.state,'BLOCKED');
+    assert.equal(failure.canApply,false);
+    const failedScope=spawnSync(process.execPath,[path.join(pkg,'units/worktree/worktree.mjs'),'scope','check','--json'],{cwd,env,encoding:'utf8'});
+    assert.equal(failedScope.status,2);
+    assert.equal(JSON.parse(failedScope.stdout).ok,false);
+    delete env.GIT_INDEX_FILE;
+    scope(['clear','fixture','--path',cwd],0);
+    fs.rmSync(large,{recursive:true});
+    fs.unlinkSync(path.join(cwd,tail));
     const original=fs.readFileSync(script,'utf8');
     write(script,original+"\n// reasonweave@9.1.0\nthrow Error('never run');");
     write(path.join(cwd,'README.md'),'example reasonweave@9.2.0');
@@ -192,4 +234,11 @@ test('multiline examples never become pins',()=>{
     ['s.sh',"cat <<'DOC'\nnpm i reasonweave@1.2.3\nDOC"],
     ['w.yml','description: |\n  npm i reasonweave@1.2.3']
   ])assert.deepEqual(versionFacts(file,text),[]);
+});
+
+test('MCP rejects truncated CLI JSON even if the prefix looks valid',async()=>{
+  const {execUnitCli}=await import(new URL('../units/mcp-server/src/core/bridge-utils.mjs',import.meta.url));
+  const result=execUnitCli(process.execPath,['-e',`process.stdout.write('{"ok":true}'+ ' '.repeat(65536))`],{maxBuffer:128});
+  assert.equal(result.exitCode,2);
+  assert.deepEqual(JSON.parse(result.stdout),{state:'BLOCKED',canApply:false,error:'CLI_OUTPUT_TOO_LARGE'});
 });
