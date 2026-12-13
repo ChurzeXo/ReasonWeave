@@ -21,6 +21,6 @@ querySucceeded 与退出 0 均不能替代业务裁决。查看 blockers、compa
 
 tools/list 的 _meta["reasonweave/discovery"] 区分启动实例、注册名称、返回清单摘要和磁盘清单版本。旧服务无字段时为未知。逐项比较实际宿主列表并调用，不能由版本相同推断刷新。分享前脱敏本机路径。
 
-hookEvidence 仅记录当前提交、树、父提交和任务上下文。valid=false，不验证本地签名、不复用定制验收。签发、重放防护与撤销待 [ADR-0035](../group/architecture/adr/0035-consumer-verification.md) 评审。CI、独立审计、合并及发布授权各自独立。
+hookEvidence 仅记录当前提交、树、父提交和任务上下文。valid=false，不验证本地签名、不复用定制验收。[ADR-0035](../group/architecture/adr/0035-consumer-verification.md) 规定受保护签发、短期身份、在线撤销与完整输入核验。该提案尚未部署，缺少任一项时继续人工复核。CI、独立审计、合并及发布授权各自独立。
 
 参见 [Cowbell 复验提示词](consumer-upgrade-prompt.md)。
