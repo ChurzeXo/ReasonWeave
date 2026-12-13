@@ -5,7 +5,7 @@ import { evaluate, policy } from '../delivery.mjs';
 const cfg = {version:1,repository:'acme/app',base:'main',checks:['test'],gates:[],maxActive:3};
 const head = 'a'.repeat(40);
 const pr = {number:1,base:{ref:'main'},head:{repo:{full_name:'acme/app'},ref:'ticket/a',sha:head},state:'open'};
-const ok = {name:'test',head_sha:head,status:'completed',conclusion:'success',app:{slug:'github-actions'}};
+const ok = {completed_at:new Date().toISOString(),name:'test',head_sha:head,status:'completed',conclusion:'success',app:{slug:'github-actions'}};
 const state = (prs, runs=[ok]) => evaluate(cfg,'ticket/a',head,prs,runs).state;
 
 test('F05 strict policy', () => {
@@ -16,6 +16,7 @@ test('F05 strict policy', () => {
 test('B05 B08 B10 B11 C01-C06 exact PR and checks', () => {
   assert.equal(state([]),'NO_PR');
   assert.equal(state([pr]),'CI_PASSED');
+  for(const completed_at of [undefined,'2000-01-01T00:00:00Z','invalid','2999-01-01T00:00:00Z']) assert.equal(state([pr],[{...ok,completed_at}]),'CI_STALE');
   assert.equal(state([pr,pr]),'AMBIGUOUS');
   assert.equal(state([{...pr,state:'closed'}]),'CLOSED');
   assert.equal(state([{...pr,head:{...pr.head,sha:'old'}}]),'HEAD_CHANGED');
