@@ -320,3 +320,8 @@ it('Baton forward advertises policy allocation options', () => {
   assert.match(help,/--scope/);
   assert.match(help,/--base/);
 });
+
+it('worktree exposes lease controls via the standard CLI', () => {
+  const help = execSync('node units/worktree/worktree.mjs --help',{cwd:REPO_ROOT,encoding:'utf8'});
+  assert.match(help,/pause\|resume\|renew/);
+});

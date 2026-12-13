@@ -68,3 +68,4 @@
 Unreleased — protect ignored files, unregistered paths and owner on reuse.
 Unreleased — delivery v1, read-only local and GitHub evidence.
 Unreleased — opt-in serialized allocation and zero-delimited staged paths.
+Unreleased — protect lease state, separate verified CI from unverified local gates.
