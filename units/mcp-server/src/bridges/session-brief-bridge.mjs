@@ -10,6 +10,21 @@ import { buildSessionBrief } from '../core/session-projection.mjs';
  */
 export function registerSessionBriefBridge(server, bridgeOptions = {}) {
   server.registerTool(
+    'reasonweave_consumer_inspect',
+    '只读检查接入桩、版本约束、策略和任务树。结果不授予合并或回收权限。',
+    { type:'object', required:['cwd','session_id'], additionalProperties:false,
+      properties:{cwd:{type:'string',minLength:1},session_id:SESSION_PROP} },
+    async args => {
+      assertSessionId(args);
+      const bin = fileURLToPath(new URL('../../../handoffs/handoff.mjs',import.meta.url));
+      const result = execUnitCli(bin,['consumer','inspect','--json'],{
+        cwd:resolveBridgeCwd(args,bridgeOptions),timeout:150000,
+      });
+      return {content:[{type:'text',text:result.stdout}],isError:result.exitCode !== 0};
+    },
+    {annotations:{...TOOL_ANNOTATIONS.READ_ONLY,openWorldHint:false}}
+  );
+  server.registerTool(
     'reasonweave_delivery_status',
     '只读核对当前任务树与 GitHub CI。结果不授予合并或回收权限。',
     { type:'object', required:['cwd','session_id'], additionalProperties:false,
