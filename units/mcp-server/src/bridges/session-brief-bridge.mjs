@@ -18,7 +18,7 @@ export function registerSessionBriefBridge(server, bridgeOptions = {}) {
       assertSessionId(args);
       const bin = fileURLToPath(new URL('../../../handoffs/handoff.mjs',import.meta.url));
       const result = execUnitCli(bin,['consumer','verify','--json'],{
-        cwd:resolveBridgeCwd(args,bridgeOptions),timeout:150000,
+        cwd:resolveBridgeCwd(args,bridgeOptions),timeout:150000,maxBuffer:64*1024*1024,
       });
       return {content:[{type:'text',text:result.stdout}],isError:result.exitCode !== 0};
     },
@@ -33,7 +33,7 @@ export function registerSessionBriefBridge(server, bridgeOptions = {}) {
       assertSessionId(args);
       const bin = fileURLToPath(new URL('../../../handoffs/handoff.mjs',import.meta.url));
       const result = execUnitCli(bin,['consumer','inspect','--json'],{
-        cwd:resolveBridgeCwd(args,bridgeOptions),timeout:150000,
+        cwd:resolveBridgeCwd(args,bridgeOptions),timeout:150000,maxBuffer:64*1024*1024,
       });
       return {content:[{type:'text',text:result.stdout}],isError:result.exitCode !== 0};
     },
