@@ -1,5 +1,9 @@
 # units/skills 变更日志 (CHANGELOG)
 
+## [Unreleased]
+
+- Distinguish consumer source review from execution authority.
+
 ## [2.15.0] - 2026-12-13
 
 - Separate consumer gate facts, hints and Host discovery.

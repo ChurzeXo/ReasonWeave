@@ -2,6 +2,10 @@
 
 All notable changes to this unit will be documented in this file.
 
+## [Unreleased]
+
+- Expose reasonweave_consumer_verify for host-pinned online verification.
+
 ## [2.15.0] - 2026-12-13
 
 - Report registration and disk identity separately in tools/list metadata.

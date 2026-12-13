@@ -30,7 +30,7 @@ ReasonWeave CLI · v${LAB_VERSION} (AEF v1.0 · alias: lab, rw)
   lab path [unit]             获取某个 Unit (或 lab 根目录) 的安装绝对路径
   lab doctor [--mcp] [--json] 检查 PATH 与引擎一致性（--mcp 体检本机 MCP 宿主配置重复挂载/失效路径）
   lab sync-consumers [dir]    只读清点指定目录下消费方
-  lab consumer inspect|plan|apply|recover
+  lab consumer inspect|plan|apply|recover|workflow|review-inputs|verify
   lab release verify [ver]    核验发布四对象 (PR 合流/tag/npm/Release)，缺任一项非零退出
   lab baton [cmd]             调用工作流跨仓/仓内交接中枢 (别名: lab handoff)
   lab worktree [cmd]          Agent 物理工作树隔离与全景巡检 (allocate/prune/list/audit/scope; 别名: lab baton-worktree)

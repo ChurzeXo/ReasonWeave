@@ -1,5 +1,9 @@
 # Changelog — units/playbook
 
+## [Unreleased]
+
+- Document the consumer verification and review scope.
+
 ## [2.15.0] - 2026-12-13
 
 - Document required gates and static version evidence.

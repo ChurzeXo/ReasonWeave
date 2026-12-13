@@ -334,3 +334,5 @@ adr-init <项目目录> <light|standard|frozen> "<项目名>"
    ```
 3. **升级 / 排障 / 逐场景可复制提示词**：见 [docs/CONSUMER-PROMPTS.md](docs/CONSUMER-PROMPTS.md)（场景五 = 已接入消费方升级安装）。
 4. **详细使用指南**：[使用说明.md](使用说明.md)；交接权威细则：`$(lab path handoffs)/AGENT-GUIDE.md` 与 `COMMANDS.md`。
+
+[消费方签发、在线验签与限定源文件审查](docs/consumer-trust.md) · 按项目启用，使用独立宿主策略。

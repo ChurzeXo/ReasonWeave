@@ -7,7 +7,7 @@ description: Decomposes a change into orthogonal blind audit dimensions and crea
 
 ## Consumer compatibility
 
-Run reasonweave_consumer_inspect with explicit cwd and session_id or lab consumer inspect --json on the selected project. Require engine=consumer. Compare enforcement.requiredGates with delivery.requiredGates. Treat hints as unverified and retain failing script results. Check tools/list metadata separately from Host discovery. Record runtime paths, pin conflicts, policy, carrier state, worktree, unverified hooks and CI separately. On mismatch use isolated per-project prefixes and Playbook 30. Preserve existing work, never auto-install, relink or repair. Report unknown results explicitly. A matching stub or delivery status alone cannot certify compatibility.
+Run reasonweave_consumer_inspect with explicit cwd and session_id or lab consumer inspect --json on the selected project. Require engine=consumer. Compare enforcement.requiredGates with delivery.requiredGates. Treat hints as unverified and retain failing script results. Check tools/list metadata separately from Host discovery. For configured consumers use reasonweave_consumer_verify or rw consumer verify --json. Reuse only explicitly reviewed source files, never execution or merge authority. Record runtime paths, pin conflicts, policy, carrier state, worktree, unverified hooks and CI separately. On mismatch use isolated per-project prefixes and Playbook 30. Preserve existing work, never auto-install, relink or repair. Report unknown results explicitly. A matching stub or delivery status alone cannot certify compatibility.
 
 
 ## Iron Law

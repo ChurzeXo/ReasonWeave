@@ -1,3 +1,4 @@
+import {consumerTrust} from '../scripts/trust/consumer.mjs';
 import {gateFacts} from '../units/worktree/gate-facts.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -244,10 +245,17 @@ function transaction(op,id,ticket,owner,blocks) {
 export function consumer(args,blocks) {
   const [op='inspect',id,ticket,owner,...extra]=args.filter(a=>a!=='--json');
   if(args.includes('--help') || args.includes('-h')){
-    console.log('lab consumer inspect|plan [--json] | apply|recover <plan> <ticket> <owner> [--json]');
+    console.log('lab consumer inspect|plan|workflow|review-inputs|verify [--json] | apply|recover <plan> <ticket> <owner> [--json]');
     return;
   }
   try{
+    if(['workflow','review-inputs','verify'].includes(op)){
+      if(id!==undefined) throw Error('INVALID_ARGUMENTS');
+      const report=consumerTrust(op,(...args)=>git('--no-replace-objects',...args),safePath);
+      if(report.state==='BLOCKED') process.exitCode=1;
+      console.log(report.workflow && !args.includes('--json')?report.workflow:JSON.stringify(report));
+      return;
+    }
     const query=['inspect','plan'].includes(op);
     if(extra.length || (query?id!==undefined:!['apply','recover'].includes(op))) throw Error('INVALID_ARGUMENTS');
     const result=query?inspect(blocks).report:transaction(op,id,ticket,owner,blocks);
