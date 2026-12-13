@@ -1,8 +1,27 @@
 # ReasonWeave Release Notes
 
-## [2.17.0] - Unreleased
+## [2.17.0] - 2026-12-13
 
-- 本地候选。新增受管 Hook 显式探测、语义版本线索、审查依赖与 MCP 进程漂移诊断。桩未变化。未授权发布。
+### ① 摘要与桩、MCP 影响
+
+新增受管 Hook 显式探测、语义版本线索、审查依赖与 MCP 进程漂移诊断。接入桩指纹 8f1709bd 未变，无需重装桩。升级后重启 MCP 并重新发现工具。
+
+### ② 按 Unit 变更
+
+- global 增加 lab consumer dispatch、probe-hooks，按来源区分 npm 声明和静态线索。verify 同步报告本地事实，外部审查涵盖显式依赖。
+- worktree 拒绝过期、缺失时间或未来的成功检查。
+- mcp-server 在消费方调用前后检查运行实现摘要。
+- playbook 补充迁移、最小配置、故障恢复与授权边界。
+
+### ③ E1 实测证据
+
+- f54b9c4 的 npm test 通过 530 项主测试及 3 项实包嵌套测试。独立 Codex 0.151.0 调用候选版，29 个工具参数 Schema 一致。
+- 2.12.1、2.14.0、2.16.1 三条迁移路径通过重复安装、双工作树提交和主树保护。另验证强制中断、拒绝抢锁及恢复。
+- [公开合成项目](https://github.com/ChurzeXo/reasonweave-consumer-qa-217/actions) 验证真实 GitHub Actions 失败、取消和跳过路径。
+
+### ④ 注意事项
+
+本地探针只证明本次受管调用，不能追认历史提交。自定义脚本需独立审查。既有签名因输入绑定变化须重新签发。交付观察窗口为 24 小时。私有仓证明和审批能力须按套餐及权限单独核对。详见 [接入指南](https://github.com/ChurzeXo/ReasonWeave/blob/v2.17.0/docs/consumer-candidate.md)。
 
 ## [2.16.1] - 2026-12-13
 
