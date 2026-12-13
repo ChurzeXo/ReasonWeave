@@ -30,3 +30,4 @@
 - Added a four-lock workspace-management and Scope usage walkthrough to the package README.
 - Added the repository workspace-management SOP and consumer adoption matrix (ADR-0027).
 Unreleased — remove main fast path, document delivery pilot.
+Unreleased — align Baton forwarding and lease recovery with the delivery pilot.
