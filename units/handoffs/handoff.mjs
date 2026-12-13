@@ -5059,10 +5059,10 @@ const STUB_BODY = STUB_BODY_ZH;
 const STUB_SHA = STUB_SHA_ZH;
 const STUB_BLOCK = STUB_BLOCK_ZH;
 
-function safeWrite(file, content) {
+function safeWrite(file, content,create=false) {
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, content, 'utf8');
+    fs.writeFileSync(file, content, {encoding:'utf8',flag:create?'wx':'w'});
     return true;
   } catch (e) {
     console.error(`⚠️ 写入失败（跳过，不中断其余目标）: ${file} — ${e.code || e.message}`);
@@ -6132,10 +6132,14 @@ async function cmdInstall(args) {
   if (!args.includes('--no-readme') && !args.includes('--global')) {
     targets.push(path.join(process.cwd(), 'README.md'));
   }
+  const originals=new Map();
   for (const t of targets) {
     safePath(args.includes('--global') ? path.resolve(home) : process.cwd(),t);
     if (!fs.existsSync(t)) continue;
-    const text=fs.readFileSync(t,'utf8');
+    const bytes=fs.readFileSync(t);
+    const text=bytes.toString();
+    if (bytes.includes(0) || !bytes.equals(Buffer.from(text))) throw Error('INVALID_TEXT '+t);
+    originals.set(t,text);
     if (blockState(text,[STUB_BLOCK_ZH,STUB_BLOCK_EN])==='CUSTOMIZED' ||
         (scanStub(text).length && !text.includes(STUB_BEGIN))) throw Error('MANUAL_REVIEW_REQUIRED '+t);
   }
@@ -6143,8 +6147,9 @@ async function cmdInstall(args) {
   let warned = 0;
   // 只装 prose 接入桩；/ 命令别名已于 v2.8 修订废除，不再写入任何 command 文件。
   for (const t of [...new Set(targets)]) {
-    let c = '';
-    try { c = fs.readFileSync(t, 'utf8'); } catch {}
+    safePath(args.includes('--global') ? path.resolve(home) : process.cwd(),t);
+    const c=originals.get(t)??'';
+    if(originals.has(t) ? !fs.readFileSync(t).equals(Buffer.from(c)) : fs.existsSync(t)) throw Error('STALE_TARGET '+t);
     const regions = scanStub(c);
     if (regions.length) {
       const langArg = flagValue(args, '--lang');
@@ -6169,7 +6174,8 @@ async function cmdInstall(args) {
     const langArg = flagValue(args, '--lang');
     const lang = (langArg && langArg.toLowerCase().startsWith('zh')) ? 'zh' : (langArg ? 'en' : detectLang());
     const activeStubBlock = (lang === 'zh') ? STUB_BLOCK_ZH : STUB_BLOCK_EN;
-    if (!safeWrite(t, (c ? c + '\n\n' : '') + activeStubBlock + '\n')) { warned++; continue; }
+    const eol=c.includes('\r\n')?'\r\n':'\n';
+    if (!safeWrite(t, (c ? c + eol + eol : '') + activeStubBlock.replaceAll('\n',eol) + eol,!originals.has(t))) { warned++; continue; }
     changed++;
     console.log(`✅ 已写入桩: ${t}`);
   }

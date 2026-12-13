@@ -143,3 +143,15 @@ it('preview, retry and remove are confined to verified user shims', () => {
     fs.rmSync(home, { recursive: true, force: true, maxRetries: 5 });
   }
 });
+
+it('rejects unsupported carrier encodings before creating other files',()=>{
+  const dir=sandbox();
+  try {
+    const file=path.join(dir,'README.md');
+    const bytes=Buffer.from([255,254,97,0]);
+    fs.writeFileSync(file,bytes);
+    assert.match(run(dir,'install','--project').stderr,/INVALID_TEXT/);
+    assert.deepEqual(fs.readdirSync(dir),['README.md']);
+    assert.deepEqual(fs.readFileSync(file),bytes);
+  } finally {fs.rmSync(dir,{recursive:true,force:true});}
+});

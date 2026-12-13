@@ -509,3 +509,5 @@ Agent 发现待处理任务的规范行为：
 
 详见 `$(lab path handoffs)/AGENT-GUIDE.md` 获取完整版 Preflight。
 <!-- handoff-stub:v2.1 end -->
+
+存量项目先运行 `lab consumer inspect --json` 和 `lab consumer plan`。只有首次初始化可执行 `baton install --project`。用户载体须单独指定 `--global`。详见 Playbook 30。
