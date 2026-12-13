@@ -1,5 +1,9 @@
 # Changelog — units/playbook
 
+## [2.15.0] - 2026-12-13
+
+- Document required gates and static version evidence.
+
 ## [2.14.0] - 2026-12-13
 
 - Document static consumer diagnostics, isolated pin migration and recovery.
@@ -38,5 +42,3 @@
 ### Added
 - Added a four-lock workspace-management and Scope usage walkthrough to the package README.
 - Added the repository workspace-management SOP and consumer adoption matrix (ADR-0027).
-
-- Unreleased — Document required gates and static version evidence.

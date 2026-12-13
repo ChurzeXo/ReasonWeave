@@ -1,5 +1,9 @@
 # Changelog — units/worktree
 
+## [2.15.0] - 2026-12-13
+
+- Share effective Git gate evidence with consumer diagnostics.
+
 ## [2.13.0] - 2026-12-13
 
 - protect ignored files, unregistered paths and owner on reuse.
@@ -72,5 +76,3 @@
   - `status <id>`：一键检视指定隔离区内的未提交改动。
   - `clean-all`：清理由于异常中断残留的孤儿工作区。
 - **Handoff Workspace Driver 对接契约**：遵循 ADR-0003，作为 Handoff 微内核的标准外部驱动实现。
-
-- Unreleased — Share effective Git gate evidence with consumer diagnostics.

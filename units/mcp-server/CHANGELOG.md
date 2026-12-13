@@ -2,6 +2,10 @@
 
 All notable changes to this unit will be documented in this file.
 
+## [2.15.0] - 2026-12-13
+
+- Report registration and disk identity separately in tools/list metadata.
+
 ## [2.14.0] - 2026-12-13
 
 - Expose read-only reasonweave_consumer_inspect with explicit cwd and session_id.
@@ -192,5 +196,3 @@ All notable changes to this unit will be documented in this file.
   - 支持标准 JSON-RPC 2.0 协议以及 MCP `initialize`、`tools/list`、`tools/call`、`tasks/get`、`tasks/list` 原语；
   - 提供 CLI 入口与 `--version` / `--help` / `start` / `inspect` 命令，契约 100% 对齐 ADR-0013；
   - 隔离沙箱自动化单测套件 `units/mcp-server/tests/mcp-server.test.mjs`。
-
-- Unreleased — Report registration and disk identity separately in tools/list metadata.
