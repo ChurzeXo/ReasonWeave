@@ -54,8 +54,8 @@ describe('Lab AEF Toolkit: All-in-One init (lab init) 集成测试', () => {
       assert.ok(fs.existsSync(path.join(tmpDir, '.githooks', 'pre-commit.d', '30-orphan-guard')), '30-orphan-guard 必须存在');
 
       // 7. 验证 Git 门禁自动挂载
-      const hooksPath = execSync('git config core.hooksPath', { cwd: tmpDir, encoding: 'utf8' }).trim();
-      assert.equal(hooksPath, '.githooks', 'core.hooksPath 必须自动指向 .githooks');
+      assert.throws(()=>execSync('git config --local core.hooksPath',{cwd:tmpDir}));
+      execSync('git config core.hooksPath .githooks',{cwd:tmpDir});
 
       // 8. 验证全客户端载体与 Baton 接入桩
       const agentsContent = fs.readFileSync(path.join(tmpDir, 'AGENTS.md'), 'utf8');
@@ -95,19 +95,10 @@ describe('Lab AEF Toolkit: All-in-One init (lab init) 集成测试', () => {
       fs.writeFileSync(path.join(tmpDir, 'AGENTS.md'), '# Existing Rules\nExisting custom guidelines\n');
       execSync('git add . && git commit -m "initial commit"', { cwd: tmpDir, stdio: 'pipe' });
 
-      // 运行 lab init
-      const out = execSync(`node ${LAB_BIN} init`, { cwd: tmpDir, encoding: 'utf8' });
-      assert.match(out, /全套工程规范一键初始化成功/);
-
-      // 验证未覆盖现有文件，但成功注入了接入桩
-      const agents = fs.readFileSync(path.join(tmpDir, 'AGENTS.md'), 'utf8');
-      assert.ok(agents.includes('Existing custom guidelines'), '已有自定义指南不得被冲掉');
-      assert.match(agents, /handoff-stub:v2\.1 begin/, '必须无缝注入 Baton 接入桩');
-
-      // 验证门禁与探针已到位
-      assert.ok(fs.existsSync(path.join(tmpDir, 'scripts', 'preflight.sh')));
-      assert.ok(fs.existsSync(path.join(tmpDir, '.githooks', 'pre-commit')));
-      assert.equal(execSync('git config core.hooksPath', { cwd: tmpDir, encoding: 'utf8' }).trim(), '.githooks');
+      execSync('git config core.hooksPath custom',{cwd:tmpDir});
+      assert.throws(()=>execSync(`node ${LAB_BIN} init`,{cwd:tmpDir,stdio:'pipe'}),/WRITE_PROTECTED/);
+      assert.equal(execSync('git status --porcelain',{cwd:tmpDir,encoding:'utf8'}),'');
+      assert.equal(execSync('git config core.hooksPath',{cwd:tmpDir,encoding:'utf8'}).trim(),'custom');
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -126,4 +117,27 @@ describe('Lab AEF Toolkit: All-in-One init (lab init) 集成测试', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+});
+
+it('bootstrap preserves existing hooks and refuses symlink escapes before writing',()=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'rw-init-'));
+  try {
+    const root=path.join(dir,'project');
+    const hooks=path.join(root,'.githooks','pre-commit.d');
+    fs.mkdirSync(hooks,{recursive:true});
+    const run=()=>execSync(`node "${LAB_BIN}" init`,{cwd:root,stdio:'pipe'});
+    const custom=path.join(hooks,'20-preflight');
+    const sibling=path.join(dir,'protected');
+    fs.writeFileSync(sibling,'keep');
+    if(process.platform!=='win32'){
+      fs.symlinkSync(sibling,custom);
+      assert.throws(run,/UNSAFE_PATH/);
+      assert.deepEqual(fs.readdirSync(root),['.githooks']);
+      assert.equal(fs.readFileSync(sibling,'utf8'),'keep');
+      fs.unlinkSync(custom);
+    }
+    fs.writeFileSync(custom,'enhanced');
+    run();
+    assert.equal(fs.readFileSync(custom,'utf8'),'enhanced');
+  } finally {fs.rmSync(dir,{recursive:true,force:true});}
 });

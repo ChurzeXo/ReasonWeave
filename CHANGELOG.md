@@ -465,3 +465,7 @@
 - `reasonweave_session_brief` 的 schema 标识由 v4 升至 v5；原有投影字段保留，新增 `sources.git.worktrees`。
 - 消费方接入桩无需刷新。更新 MCP Server 包后重启该 Server 进程。
 - 2.8.2 已推送 `main` / `v2.8.2` 并发布至 npm；后续版本按本节记录的发布门禁执行。
+
+## Unreleased
+
+- Consumer inspection, explicit scoped updates and recovery. Batch discovery and migrate are read only. See INSTALL §4.

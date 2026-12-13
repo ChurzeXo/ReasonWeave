@@ -869,7 +869,7 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
       assert.equal(lines[0].id, 1);
       assert.equal(lines[0].result.serverInfo.name, 'reasonweave-mcp-server');
       assert.equal(lines[1].id, 2);
-      assert.equal(lines[1].result.tools.length, 27);
+      assert.equal(lines[1].result.tools.length, 28);
       assert.equal(lines[2].result.supportedVersions[0], '2026-07-28');
       assert.equal(lines[2].result.capabilities.extensions['io.modelcontextprotocol/skills'] !== undefined, true);
       assert.ok(lines[3].result.skills.some((skill) => skill.frontmatter?.name === 'rw-start'));
@@ -1065,11 +1065,11 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
     }
   });
 
-  it('Test 17: tools/list 为全部 27 个工具暴露准确的 MCP ToolAnnotations (readOnlyHint/destructiveHint)', async () => {
+  it('Test 17: tools/list 为全部 28 个工具暴露准确的 MCP ToolAnnotations (readOnlyHint/destructiveHint)', async () => {
     const server = createReasonWeaveMcpServer({ version: '0.2.4' });
     const listResp = await server.handleMessage({ jsonrpc: '2.0', id: 201, method: 'tools/list' });
     const tools = listResp.result.tools;
-    assert.equal(tools.length, 27);
+    assert.equal(tools.length, 28);
 
     const byName = new Map(tools.map((t) => [t.name, t]));
     const delivery = byName.get('reasonweave_delivery_status');
@@ -1078,6 +1078,7 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
     assert.equal(delivery.annotations.destructiveHint,false);
     assert.deepEqual(delivery.inputSchema.required,['cwd','session_id']);
     const expectedReadOnly = [
+      'reasonweave_consumer_inspect',
       'baton_status',
       'baton_show',
       'evidence_query',

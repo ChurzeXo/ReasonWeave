@@ -30,7 +30,7 @@ describe('link --check 严格桩判定（v2.11.0 反假绿灯）', () => {
       const out = res.stderr + res.stdout;
       assert.equal(res.status, 1, '无桩时不得再静默 exit 0 冒充接线通过');
       assert.match(out, /当前目录未发现接入桩，接线检查不通过/);
-      assert.match(out, /可运行: baton install/);
+      assert.match(out, /可运行: lab consumer plan/);
       assert.match(out, /--engine-only/);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
@@ -142,4 +142,16 @@ it('preview, retry and remove are confined to verified user shims', () => {
   } finally {
     fs.rmSync(home, { recursive: true, force: true, maxRetries: 5 });
   }
+});
+
+it('rejects unsupported carrier encodings before creating other files',()=>{
+  const dir=sandbox();
+  try {
+    const file=path.join(dir,'README.md');
+    const bytes=Buffer.from([255,254,97,0]);
+    fs.writeFileSync(file,bytes);
+    assert.match(run(dir,'install','--project').stderr,/INVALID_TEXT/);
+    assert.deepEqual(fs.readdirSync(dir),['README.md']);
+    assert.deepEqual(fs.readFileSync(file),bytes);
+  } finally {fs.rmSync(dir,{recursive:true,force:true});}
 });

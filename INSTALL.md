@@ -104,7 +104,7 @@ lab init
 2. **多 AI 客户端全覆盖**：自动生成 / 更新 `AGENTS.md`、`CODEBUDDY.md` (WorkBuddy)、`.cursorrules` (Cursor)、`.github/copilot-instructions.md` (Copilot) 并一键注入 Baton 接入桩。
 3. **工作流交接中枢**：自动初始化 `.handoffs/` 目录结构与 `.handoffs/.handoff-hub.json` 仓内配置。
 4. **仓库不变量探针**：自动安装 `scripts/preflight.sh` 与开箱即用的 `preflight.conf`。
-5. **Git 物理门禁自动激活**：自动生成 `.githooks/pre-commit` 分发器与 `20-preflight`、`30-orphan-guard`，并自动执行 `git config core.hooksPath .githooks`。
+5. 新项目生成缺失的 Hook 模板，已有同名文件保留。审阅现有 hooksPath 后由项目维护者决定激活方式。
 6. **架构决策记录 (ADR)**：自动初始化 `docs/adr/INDEX.md`、起步决策 `0001-bootstrap.md` 与规范模板。
 7. **待办捕获机制 (Backlog)**：自动就绪 `docs/backlogs/IRONRULES.md` 与单任务单文件模板。
 
@@ -201,7 +201,7 @@ baton forward --help
 baton link --check
 ```
 
-1. **预览。** 在隔离副本使用临时 HOME、prefix 和缓存，比较升级前后的文件。空项目执行一次 `baton init`。存量项目保留原 Hub 和手写区，使用 `baton install --project` 在副本刷新桩。检查 git diff 和新增文件，核对自定义 Hook、CI、宪法、ADR、忽略规则及真实入口。此命令会写文件，不能当作只读预览。
+1. 在隔离副本使用独立 HOME、prefix 和缓存。先运行 lab consumer inspect --json。
 2. **选择模式。** 未配置策略时保留旧分配行为。试点要求 GitHub.com、已认证的 gh 和已核验的 origin。参考包内 [示例](units/worktree/delivery.example.json) 在消费方任务分支准备 .reasonweave/delivery.json。字段 version 固定为 1，repository 填 owner/repo，base 填本项目基准分支，checks 填实际 GitHub Actions 作业名，gates 填必需 pre-commit.d 文件名，maxActive 填附加树配额。不得删减必需检查。非 GitHub 项目不启用此适配器。未知版本须人工迁移。
 3. **启用。** 用该项目独立 PR 审查策略与 .worktrees/ 忽略规则，主检出采纳后再分配。已有树先核验归属与租期。不得让临时树执行全局安装。核对 fetch 和 push URL、远端 SHA、同源票和已有 PR，运行 `git fetch origin main` 后按下例选一条路径。替换 main、ID、impl 和范围。
 
@@ -231,53 +231,23 @@ rw-mcp inspect    # 检视 26 项 MCP 工具、Tasks、Skills over MCP 与 Elici
 
 ## 4. 升级：已安装老版本的消费方（本次必读）
 
-### 4.0 批量同步（写操作，仅限逐仓授权后）
+### 4.0 逐仓升级
 
-先运行 `lab doctor`。如果任一正式命令缺失或指向其他安装，体检与同步将退出 1。按输出核对命中路径和期望引擎，备份并移开旧链接，把同一安装的 bin 目录置于 PATH 首位。Windows 可用 `Get-Command lab,baton,handoff -All`，macOS/Linux 可用 `type -a lab baton handoff`。
-
-同步不会调用全局 `npm link`。仅在长期使用的源码主目录手动挂载。附加 Git 工作树禁止用 `baton link` 写入用户命令，可用 `baton link --check` 验证。同步中 CLI 可达性失败会使汇总退出 1，业务合规提示和文档硬编码提示单独展示。
-
-下列命令扫描默认目录或指定路径下的消费仓、刷新接入桩 (`baton install`) 与一致性检查 (`baton doctor`)、就绪 `spec-matrix.overlay.yml` 并执行全仓合规自检 (`baton check`)：
+先核实安装的是含此功能的版本。已发布的 2.13.0 仍有旧批量写行为。不要在旧版运行同步。每个项目使用独立工具前缀，先读[迁移与恢复手册](units/playbook/docs/30-consumer-upgrade.md)。
 
 ```bash
-lab sync-consumers      # 或 npm run sync:consumers
-# 若消费仓分布在其他目录：
-lab sync-consumers /path/to/parent_dir
+lab doctor --json
+lab consumer inspect --json
+lab consumer plan --json
+baton link --check
 ```
 
----
-
-### 4.1 为什么必须做两件事（手动逐仓升级原理）
-
-1. **安装或重跑 `npm link`**：全局 bin shim 只在 `npm link` / `npm install -g` 时生成；发布新增命令后，旧的软链不会凭空多出新命令。
-2. **重跑 `baton install`**：当 `STUB_BODY` 接入桩正文规则变动时（`stub:sha256` 变更），旧桩留在 `AGENTS.md` / `CLAUDE.md` / `GEMINI.md` / `README.md` 及全局载体里会被 `baton link --check` 判「桩内容漂移」并 **exit 1**；若后续只是其余 Unit 小步发版未动桩正文，`stub:sha256` 保持不变，消费方无需重刷。
-
-> 本试点更换了中英文桩指纹。旧项目需要先预览差异，确认后执行 `baton install --project`。仅需刷新项目载体时不得写入全局配置。
-
-### 4.2 上游 lab 仓（整台机器做一次）
-
-```bash
-npm install -g reasonweave@latest  # 仅限已授权的正式升级
-lab doctor && baton doctor
-npm test                  # 可选：全量回归，确认引擎无损
-```
-
-### 4.3 每个消费方仓（逐仓根目录执行）
-
-```bash
-# 仅在缺桩或指纹漂移时执行 baton install --project
-baton link --check        # 必须 RC=0 且显示「桩指纹一致」；无桩会 exit 1（不再是假绿灯）
-baton check               # 本仓交接 / 回执合规自检
-```
-
-- `baton install` 默认写 `AGENTS.md`、`CLAUDE.md`、`GEMINI.md`（若已存在）、`README.md`，外加全局载体 `~/.claude/CLAUDE.md`、`~/.config/opencode/AGENTS.md`；只刷项目用 `--project`，只刷全局用 `--global`，不写 README 用 `--no-readme`，指定语言用 `--lang zh`。
-- 带接入桩的载体只需**重刷一次**，重复执行返回「已是最新」；`baton link` 仅管理用户入口。
-- **无桩不再静默通过**（v2.11.2）：`baton link --check` 在未检出接入桩时 `exit 1` 并提示先跑 `baton install`；确实只使用 CLI 工具、不需要接入桩的仓，显式跑 `baton link --check --engine-only`（仅版本对账 + shim 验真，桩判定不执行，RC=0）。`baton doctor` 是体检命令，无桩仍 RC=0 但标注「桩指纹判定未执行」，**不可当验收证据**。
+候选版 `lab sync-consumers <parent>` 只清点直接子项目。初建项目用 `lab init`，审查后自行配置 hooksPath。单独装桩必须指定 `--project` 或 `--global`。已有历史的仓库须在独立任务树评审迁移。禁用旧的自动批量写、无参安装和 migrate 写模式。
 
 ### 4.4 升级注意事项（踩过的坑）
 
 - **不要覆盖消费方定制模板**：项目里 `review-gate/scan.sh`、`scripts/preflight.sh` 等副本多为项目定制（RULESETS、校准值），只要已用动态指针就**不要用 lab 源模板覆盖**。
-- **`lab migrate --help` 不是只读帮助**，会立即执行单向有损替换；查用法请读 `bin/lab.mjs`，预览只能用 `lab migrate <dir> --dry-run`，且不要在 lab 仓根执行。
+- lab migrate 只支持帮助和预览，迁移补丁须在任务树评审。
 - **字段归一化**：同跨仓数据模型统一为 `needs_change`，引擎对历史 `needs_iggle_change` 透明向下兼容；若消费方有脚本自行解析该字段，需自行核对。
 - **接入桩已切换为 `stub:sha256` 内容指纹校验**：不再受 `package.json` 版本递增牵连，但不要手工修改 `<!-- handoff-stub:v2.1 begin --> ... end` 区间内的正文。
 - **行为变化**：写操作全面支持 `--as <lane>` 显式身份；`reject` / `reopen` 享无条件下车通道；`receipt --deliver` 一步直达终态交付；审计工单须带 `--audit-nonce`（用 `baton show <id> --nonce` / `baton nonce <id>` 取令牌）；`baton check <id> --fix` 可修复历史 `needs_change` 漂移。细则以 `$(lab path handoffs)/README.md` 契约为准。
@@ -294,12 +264,12 @@ lab --version                   # 打印当前 Toolkit 引擎版本
 lab list                        # 列出全部 11 个工程单元
 lab path [unit]                 # 动态解析 Unit / lab 根绝对路径
 lab doctor                      # 防御性环境体检（包含 Node/Git/OpenGrep 候选目录嗅探与各 Unit CLI 完备性）
-lab sync-consumers [dir]        # 一键批量同步与体检所有下游消费仓（核验 PATH、刷桩与体检）
+lab sync-consumers <dir>        # 只读清点
 lab mcp <start|inspect>         # 启动或检视 MCP 2.0 协议服务器（等价 rw-mcp）
 lab board --lane impl           # 跨窗口冷启动只读投影（BLOCKED 时非零退出）
 lab orphan <cmd>                # 死代码与孤儿资产清道夫（等价 lab-orphan）
 lab spec-guard <cmd>            # 规约守卫（等价 spec-guard / drift-gate）
-lab migrate [dir] --dry-run     # 预览硬编码路径迁移（不带 --dry-run 即真写）
+lab migrate [dir] --dry-run     # 仅预览
 lab zspec init "<项目名>"        # 新项目初始化 ZSpec / AEF 架构骨架
 lab zspec add-unit <端名>       # 新增工程端
 lab zspec guide                 # 面向 Agent 的 ZSpec 实施规范
@@ -325,7 +295,7 @@ baton archive [<id>|--older-than 7d] [--dry-run]          # 归档终态工单�
 baton nonce <id> [--reissue]   # 查看 / 重签 Audit Nonce
 baton check [id] [--fix]       # 全库或单工单合规体检
 baton throttle <id> -- <cmd>   # 静默管道跑长任务
-baton install / baton link / baton doctor                # 接入桩 / shim / 一致性诊断
+baton install --project / baton link --check / baton doctor
 ```
 
 ### 5.3 隔离、审计与新单元

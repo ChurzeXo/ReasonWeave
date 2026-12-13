@@ -9,14 +9,14 @@ import { execSync, execFileSync, spawn } from 'node:child_process';
 const HANDOFF_BIN = path.resolve('units/handoffs/handoff.mjs');
 const CURRENT_BATON_VERSION = fs.readFileSync(path.resolve('units/handoffs/VERSION.md'), 'utf8').trim().split('\n')[0].match(/v?(\d+\.\d+\.\d+)/)[1];
 
-function createTestRepo() {
+function createTestRepo(seed=true) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'baton-audit-test-'));
   // init git repo
   execSync('git init -b main', { cwd: tmpDir, stdio: 'ignore' });
   execSync('git config user.name "Test Runner"', { cwd: tmpDir, stdio: 'ignore' });
   execSync('git config user.email "test@example.com"', { cwd: tmpDir, stdio: 'ignore' });
   fs.writeFileSync(path.join(tmpDir, 'README.md'), '# Test Repo\n');
-  execSync('git add README.md && git commit -m "initial commit"', { cwd: tmpDir, stdio: 'ignore' });
+  if(seed) execSync('git add README.md && git commit -m "initial commit"', { cwd: tmpDir, stdio: 'ignore' });
 
   // init intra-repo baton hub
   const hubConfig = {
@@ -117,8 +117,8 @@ function runBaton(tmpDir, args, extraEnv = {}) {
 describe('Agent Baton: Audit Receipt & Nonce Lifecycle Test Suite', () => {
   let tmpDir;
 
-  beforeEach(() => {
-    tmpDir = createTestRepo();
+  beforeEach(t => {
+    tmpDir = createTestRepo(!t.name.startsWith("17."));
   });
 
   afterEach(() => {
@@ -1722,7 +1722,7 @@ status: draft
   });
 
   it('38. [v2.36.2] WorkBuddy/CodeBuddy 载体全量支持与出站提示词即时纪律提醒验证', () => {
-    const tmpDir = createTestRepo();
+    const tmpDir = createTestRepo(false);
     const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-home-wb-'));
 
     try {
@@ -1778,7 +1778,7 @@ status: draft
   });
 
   it('39. [v2.37.0] 跨平台鲁棒性加固（Windows字面量转义归一、默认自动交付、wait自愈平息交付、提示词镜像与Cursor/Copilot载体）', async () => {
-    const tmpDir = createTestRepo();
+    const tmpDir = createTestRepo(false);
 
     // 1. Windows 换行与字面量转义归一化 + 正向回执默认自动交付
     const newRes1 = runBaton(tmpDir, 'new impl task "Windows 换行与自动交付测试" --from audit');

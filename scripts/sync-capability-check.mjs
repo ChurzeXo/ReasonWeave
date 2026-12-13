@@ -24,7 +24,7 @@ export function detectOutdatedCapabilityNotes(repoDir) {
   ];
 
   const docsDir = path.join(repoDir, 'docs');
-  if (fs.existsSync(docsDir) && fs.statSync(docsDir).isDirectory()) {
+  if (fs.existsSync(docsDir) && fs.lstatSync(docsDir).isDirectory()) {
     try {
       for (const f of fs.readdirSync(docsDir)) {
         if (f.endsWith('.md')) candidates.push(path.join('docs', f));
@@ -35,7 +35,7 @@ export function detectOutdatedCapabilityNotes(repoDir) {
   const findings = [];
   for (const rel of candidates) {
     const full = path.join(repoDir, rel);
-    if (!fs.existsSync(full) || !fs.statSync(full).isFile()) continue;
+    if (!fs.existsSync(full) || !fs.lstatSync(full).isFile()) continue;
     const lines = fs.readFileSync(full, 'utf8').replace(/\r\n/g, '\n').split('\n');
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
