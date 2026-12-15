@@ -1,5 +1,9 @@
 # Handoff Hub 契约变更历史
 
+## [2.17.3] - 2026-12-15
+
+- `baton new` CLI 支持 `--body` / `--body-file`，MCP `baton_new` 支持 `body`，由创建引擎在 origin session 下直接生成 draft 正文；拒绝空正文。
+
 ## [2.16.1] - 2026-12-13
 
 - 文档更新。明确装桩目标并保留自定义载体。

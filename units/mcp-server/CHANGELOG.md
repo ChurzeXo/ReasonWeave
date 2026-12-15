@@ -2,10 +2,12 @@
 
 All notable changes to this unit will be documented in this file.
 
-## [Unreleased]
+## [2.17.3] - 2026-12-15
 
 ### Added
 - MCP `baton_new` 新增可选 `body`，无 shell 拼接地透传至 Handoffs CLI，在建单时一次写入 Markdown 正文。
+
+## [Unreleased]
 
 ## [2.17.1] - 2026-12-13
 
