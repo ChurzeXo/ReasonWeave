@@ -1,5 +1,25 @@
 # ReasonWeave Release Notes
 
+## [2.17.3] - 2026-12-15
+
+### ① 摘要与桩、MCP 影响
+
+修复 Tappy 多工具工作流中的 Scope 目标仓选择、主仓写保护、单写者与逗号路径问题；`baton_new` 可在创建时写入正文。接入桩正文未变，无需运行 `baton install`；MCP `baton_new` Schema 增加可选 `body`，升级后重启 MCP 并重新发现工具。
+
+### ② 按 Unit 变更
+
+- worktree 按目标路径解析真实仓库与 worktree，阻断软链穿越，支持重复 `--file` 与 owner/session 校验；示例收窄主仓交接文档白名单并补充 Codex commonDir 权限说明。
+- handoffs 增加 `baton new --body/--body-file`，验证 origin session 与 draft 状态后直接生成正文，并拒绝空正文。
+- mcp-server 将 `baton_new.body` 透传至 Handoffs CLI。
+
+### ③ E1 实测证据
+
+在合入 main 的候选代码上，`npm test` 退出 0；worktree + handoffs 针对测试 28/28 通过，空正文回归测试所在 Handoffs 套件 4/4 通过。`npm pack --dry-run --json` 通过；五个功能提交的 OpenGrep、Worktree Scope 与 orphan guard 均通过。code-review-graph 影响分析评为 low。
+
+### ④ 注意事项
+
+升级后检查实际宿主 Hook 是否已加载，并复核其 Shell / 未识别 MCP 写入旁路。Codex 仅在确需自行提交时才按 worktree README 精确开放 `.git` 元数据写入权限。
+
 ## [2.17.2] - 2026-12-13
 
 ### ① 摘要与桩、MCP 影响
