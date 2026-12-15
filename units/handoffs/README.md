@@ -21,7 +21,7 @@
 
 | 角色 | 1. 锁定/查状态 | 2. 建单或读单 | 3. 执行与派发/回执 | 4. 验收或自检 | 5. 收尾规则 |
 |---|---|---|---|---|---|
-| **发起方 (`impl`/`arch`)** | `baton status --current`（MCP: `baton_status`） | `baton new audit task "<标题>"`（MCP: `baton_new`） | 填写 `## 验收判据` 后运行后台监听：`baton forward <id> --wait` | 唤醒后 `baton show <id>` + 独立复核 → `baton accept <id> -n "..."`（MCP: `gate_baton_accept`） | 仅出站末块输出 `## Baton Pass Prompt` 卡片 |
+| **发起方 (`impl`/`arch`)** | `baton status --current`（MCP: `baton_status`） | `baton new audit task "<标题>" [--body "<Markdown>"]`（MCP: `baton_new` 可传 `body`） | 正文可在建单时一次写入；随后运行后台监听：`baton forward <id> --wait` | 唤醒后 `baton show <id>` + 独立复核 → `baton accept <id> -n "..."`（MCP: `gate_baton_accept`） | 仅出站末块输出 `## Baton Pass Prompt` 卡片 |
 | **接收方 / 审计方 (`audit`)** | **第一步**：`baton lane audit`（MCP: `baton_lane` 传自身 `session_id`） | `baton show <id>`（MCP: `baton_show` 传自身 `session_id`） | 独立实测判据；通过则 `baton receipt <id> --deliver --auto-nonce`（MCP: `baton_receipt`），未过则 `baton reject <id>`（MCP: `gate_baton_reject`） | `baton check <id>`（MCP: `baton_check`） | 末尾仅输出**单行纯文本裁决**，严禁反向建卡片或自闭环 |
 
 ### MCP 双会话端到端最短可运行示例
@@ -365,7 +365,7 @@ Agent 发现待处理任务的规范行为：
 |---|---|
 | `baton init [--root <dir>] [--lanes a,b] [--types t1,t2] [--project <name>]` | 在项目根初始化仓内子 Hub（`.handoffs/` + `.handoff-hub.json`） |
 | `baton lane [<lane> \| --clear] [--json]` | 锁定或查看当前会话角色（接单第一步，防止跨角色伪装或夺舍） |
-| `baton new <target\|lane> <type> <标题...>` | 新建交接（生成 `<conversation_id>-R1` + `origin_session` + frontmatter 骨架，自动锁定发起方 lane） |
+| `baton new <target\|lane> <type> <标题...> [--body <Markdown>\|--body-file <path>]` | 新建交接（生成 `<conversation_id>-R1` + `origin_session` + frontmatter；可在 draft 创建时一次写入自定义 Markdown 正文） |
 | `baton status [--as <lane> \| --for <target>] [--current] [--active] [--json\|--json=v2]` | 查看未闭环待办；`--current` 过滤本会话，`--as <lane>` 显式切换视角 |
 | `baton show <ID>` | triage 视图（只读）：frontmatter + 节标题 + 首行 + 权能横幅（含 `origin_session`/`assignee_session`） |
 | `baton forward <ID...> [--wait \| --async] [--blind] [--round <N>]` | 转递工单并刷新提示词；单工单在 Agent 环境下强制配合 `--wait` 挂起监听 |
