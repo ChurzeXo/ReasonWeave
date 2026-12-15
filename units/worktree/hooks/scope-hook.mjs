@@ -194,6 +194,39 @@ function runScopeCheck(repoRoot, file, options) {
   return `Worktree Scope blocked this write: ${(result.stderr || result.stdout || 'Scope validation failed.').trim().slice(0, 1200)}`;
 }
 
+/**
+ * 当事件已携带 sessionId（如 Antigravity conversationId）但环境缺 HANDOFF_LANE 时，
+ * 从 `.handoffs/.sessions/<sessionId>.json` 解析已锁定 lane 作为 owner，避免 owner_mismatch 误拦。
+ * 会话 ID 须与 handoff.mjs getSessionId() 的清洗规则一致（非 [a-zA-Z0-9_-] 字符替换为 '_'）。
+ * 会话粘性锁位于主仓库根（`--git-common-dir` 的 .git 父目录），而非工作树根（`--show-toplevel`）。
+ */
+function findMainRepoRoot(directory) {
+  const probeDir = resolveExistingRealpath(directory);
+  if (!probeDir) return '';
+  const common = spawnSync('git', ['-C', probeDir, 'rev-parse', '--git-common-dir'], { encoding: 'utf8' });
+  if (common.error || common.status !== 0 || !common.stdout.trim()) return '';
+  let commonDir = path.resolve(probeDir, common.stdout.trim());
+  try { commonDir = fs.realpathSync(commonDir); } catch {}
+  if (path.basename(commonDir) === '.git') return path.dirname(commonDir);
+  return commonDir;
+}
+
+function resolveLaneFromSession(sessionId, startDir) {
+  if (!sessionId || !startDir || sessionId === 'global' || sessionId.startsWith('ppid-')) return '';
+  const key = String(sessionId).replace(/[^a-zA-Z0-9_-]/g, '_');
+  if (!key) return '';
+  const mainRoot = findMainRepoRoot(startDir);
+  if (!mainRoot) return '';
+  try {
+    const f = path.join(mainRoot, '.handoffs', '.sessions', `${key}.json`);
+    if (!fs.existsSync(f)) return '';
+    const data = JSON.parse(fs.readFileSync(f, 'utf8')) || {};
+    return data.lane ? String(data.lane).toLowerCase() : '';
+  } catch {
+    return '';
+  }
+}
+
 export function runScopeHook(host, args = process.argv.slice(2)) {
   let options;
   try {
@@ -231,14 +264,16 @@ export function runScopeHook(host, args = process.argv.slice(2)) {
     outputDenied(host, 'Scope guard could not identify the active Git worktree; write blocked.');
     return;
   }
+  const sessionId = event.session_id || event.sessionId || event.thread_id || event.threadId
+    || event.conversation_id || event.conversationId || process.env.BATON_SESSION_ID
+    || process.env.CODEX_THREAD_ID || process.env.CODEX_SESSION_ID
+    || process.env.WORKBUDDY_CONVERSATION_ID || process.env.WORKBUDDY_SESSION_ID
+    || process.env.ANTIGRAVITY_CONVERSATION_ID || '';
+  const envLane = process.env.HANDOFF_LANE || '';
   const optionsWithIdentity = {
     ...options,
-    owner: process.env.HANDOFF_LANE || '',
-    sessionId: event.session_id || event.sessionId || event.thread_id || event.threadId
-      || event.conversation_id || event.conversationId || process.env.BATON_SESSION_ID
-      || process.env.CODEX_THREAD_ID || process.env.CODEX_SESSION_ID
-      || process.env.WORKBUDDY_CONVERSATION_ID || process.env.WORKBUDDY_SESSION_ID
-      || process.env.ANTIGRAVITY_CONVERSATION_ID || '',
+    owner: envLane || resolveLaneFromSession(sessionId, currentRepo.root),
+    sessionId,
   };
   for (const file of request.files) {
     const absoluteFile = resolveExistingRealpath(path.resolve(cwd, file));

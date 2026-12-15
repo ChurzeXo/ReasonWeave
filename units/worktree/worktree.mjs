@@ -8,6 +8,7 @@
 import { statusEntries } from '../../bin/git-status.mjs';
 import { inspectDelivery, policy } from './delivery.mjs';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -20,6 +21,11 @@ const WORKTREE_VERSION = readToolkitVersion(SCRIPT_ROOT);
 const DEFAULT_TTL_HOURS = Number(process.env.BATON_WORKTREE_TTL_HOURS) > 0
   ? Number(process.env.BATON_WORKTREE_TTL_HOURS)
   : 72;
+// 托管工作树（create）分支规范：三段式 <type>/<scope>/<desc>，前缀白名单，硬拦截 main/master。
+const ALLOWED_BRANCH_PREFIXES = ['feat/', 'fix/', 'docs/', 'test/', 'chore/', 'arch/'];
+const PROTECTED_BRANCHES = new Set(['main', 'master']);
+const MANAGED_BRANCH_PATTERN = /^(feat|fix|docs|test|chore|arch)\/[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/;
+const WORKTREE_SLUG_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 
 function runGit(gitArgs, options = {}) {
   try {
@@ -244,8 +250,8 @@ function ensureGitignore(repoRoot) {
   }
 }
 
-function setupSharedCaches(repoRoot, targetPath) {
-  const sharedDirs = ['node_modules', 'target', '.venv'];
+function setupSharedCaches(repoRoot, targetPath, extraDirs = []) {
+  const sharedDirs = [...new Set(['node_modules', 'target', '.venv', ...(extraDirs || [])])];
   const mounted = [];
 
   for (const dir of sharedDirs) {
@@ -275,14 +281,17 @@ function classifyWorktreeSource(wtPath, repoRoot, isFirstEntry) {
   if (normWt.startsWith(normManagedBase + '/')) {
     return 'managed';
   }
-  if (normWt.includes('/.codex/worktrees/')) {
-    return 'external:codex';
-  }
+  // 存量仓外旧树（~/.codex/worktrees/*、../<repo>-worktrees/* 等）统一归类为 legacy-external，
+  // 只读兼容、绝不搬迁/重命名。
+  return 'legacy-external';
+}
+
+function classifyLegacyKind(wtPath) {
+  const normWt = normalizePathKey(wtPath);
+  if (normWt.includes('/.codex/worktrees/')) return 'codex';
   const parentName = path.basename(path.dirname(wtPath));
-  if (/-worktrees?$/i.test(parentName)) {
-    return 'external:sibling';
-  }
-  return 'external:other';
+  if (/-worktrees?$/i.test(parentName)) return 'sibling';
+  return 'other';
 }
 
 function parsePorcelainWorktrees(repoRoot) {
@@ -317,6 +326,7 @@ function parsePorcelainWorktrees(repoRoot) {
       ticketId: path.basename(wtPath),
       path: wtPath,
       source,
+      legacyKind: source === 'legacy-external' ? classifyLegacyKind(wtPath) : '',
       head: head.substring(0, 7),
       fullHead: head,
       branch,
@@ -578,7 +588,7 @@ function allocate(ticketId, options = {}) {
     process.exit(1);
   }
 
-  const mounted = pinnedBase ? [] : setupSharedCaches(repoRoot, targetPath);
+  const mounted = pinnedBase ? [] : setupSharedCaches(repoRoot, targetPath, options.linkRuntime);
   const savedScope = registerScope();
 
   if (options.json) {
@@ -599,24 +609,170 @@ function allocate(ticketId, options = {}) {
   return targetPath;
 }
 
-function prune(ticketId, options = {}) {
-  const cleanId = sanitizeId(ticketId);
-  if (!cleanId || cleanId === '.' || cleanId === '..' || cleanId !== ticketId) {
-    console.error('❌ 错误: 必须指定工单 ID (ticket-id)。');
+function deriveWorktreeSlug(branch) {
+  return String(branch).replace(/[^a-z0-9._-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').toLowerCase();
+}
+
+function validateManagedBranch(branch) {
+  if (PROTECTED_BRANCHES.has(branch)) {
+    return `Blocked: refusing to create a worktree on protected branch '${branch}'.`;
+  }
+  if (!ALLOWED_BRANCH_PREFIXES.some((p) => branch.startsWith(p))) {
+    return `Blocked: branch '${branch}' must start with one of: ${ALLOWED_BRANCH_PREFIXES.join(', ')}.`;
+  }
+  if (!MANAGED_BRANCH_PATTERN.test(branch)) {
+    return `Blocked: branch '${branch}' must follow <type>/<scope>/<desc> (lowercase letters, digits, '.', '_' or '-').`;
+  }
+  return '';
+}
+
+function create(branch, options = {}) {
+  if (!branch) {
+    console.error('❌ 用法: baton-worktree create <type>/<scope>/<desc> [--slug <slug>] [--base <ref>] [--owner <lane>] [--session-id <id>] [--include <globs>] [--exclude <globs>] [--ttl-hours <n>] [--link-runtime <dir>]... [--json]');
+    process.exit(2);
+  }
+  const invalid = validateManagedBranch(branch);
+  if (invalid) {
+    console.error(invalid);
     process.exit(1);
   }
 
   const { repoRoot, commonDir } = getGitContext();
+  if (fs.lstatSync(path.join(repoRoot, '.worktrees'), { throwIfNoEntry: false })?.isSymbolicLink()) {
+    console.error('IDENTITY: linked workspace root');
+    process.exit(1);
+  }
+  ensureGitignore(repoRoot);
+  if (!runGitOk(['check-ignore', '-q', '.worktrees/'], { cwd: repoRoot })) {
+    console.error('IGNORE_REQUIRED: .worktrees/ is not git-ignored; add "/.worktrees/" to .gitignore.');
+    process.exit(1);
+  }
+
+  const slug = options.slug || deriveWorktreeSlug(branch);
+  if (!WORKTREE_SLUG_PATTERN.test(slug)) {
+    console.error(`Blocked: invalid worktree slug '${slug}'.`);
+    process.exit(1);
+  }
+
+  const worktreesDir = path.join(repoRoot, '.worktrees');
+  fs.mkdirSync(worktreesDir, { recursive: true });
+  const targetPath = path.join(worktreesDir, slug);
+  if (normalizePathKey(path.dirname(targetPath)) !== normalizePathKey(worktreesDir)) {
+    console.error('Blocked: target path escapes .worktrees/.');
+    process.exit(1);
+  }
+  if (fs.existsSync(targetPath)) {
+    console.error(`Blocked: worktree path already exists: ${targetPath}`);
+    process.exit(1);
+  }
+
+  const baseBranch = resolveBaseRef(repoRoot, options.base);
+  const branchExists = runGitOk(['rev-parse', '--verify', `refs/heads/${branch}`], { cwd: repoRoot });
+  try {
+    if (branchExists) {
+      runGit(['worktree', 'add', targetPath, branch], { cwd: repoRoot });
+    } else {
+      runGit(['worktree', 'add', '--no-track', '-b', branch, targetPath, baseBranch], { cwd: repoRoot });
+    }
+  } catch (err) {
+    console.error(`❌ 创建 Worktree 失败: ${err.message}`);
+    process.exit(1);
+  }
+
+  const mounted = setupSharedCaches(repoRoot, targetPath, options.linkRuntime || []);
+  const wantScope = options.owner || options.sessionId
+    || (options.include && options.include.length) || (options.exclude && options.exclude.length);
+  const scope = wantScope
+    ? writeScopeForWorktree(commonDir, targetPath, {
+        baseSha: null,
+        ticketId: slug,
+        branch,
+        owner: options.owner || '',
+        writerSession: options.sessionId || '',
+        include: options.include || [],
+        exclude: options.exclude || [],
+        ttlHours: options.ttlHours,
+      })
+    : null;
+
+  if (options.json) {
+    console.log(JSON.stringify({ status: 'created', branch, slug, base: baseBranch, path: targetPath, mounted, scope }));
+  } else {
+    console.log(`\n✅ 成功创建托管 Worktree:`);
+    console.log(`  • 路径: \x1b[32m${targetPath}\x1b[0m`);
+    console.log(`  • 分支: \x1b[36m${branch}\x1b[0m (基于 ${baseBranch})`);
+    if (mounted.length > 0) console.log(`  • 共享运行时软链: ${mounted.join(', ')}`);
+    if (scope) console.log(`  • Scope: owner=${scope.owner || '-'} | session=${scope.writerSession || '-'} | include=[${scope.include.join(', ')}]`);
+  }
+  return targetPath;
+}
+
+function pruneLegacyExternal(entry, options, repoRoot, commonDir) {
+  const targetPath = entry.path;
+  // 只读兼容 + 原地安全清理：绝不搬迁、重命名或触碰历史证据路径。
+  if (fs.existsSync(targetPath)) {
+    const dirty = runGit(['status', '--porcelain=v1', '--untracked-files=all'], { cwd: targetPath, ignoreError: true });
+    if (dirty && !options.force) {
+      console.error(`DATA_PRESENT: legacy-external worktree has uncommitted changes (${targetPath})`);
+      process.exit(1);
+    }
+  }
+  runGit(['worktree', 'remove', ...(options.force ? ['--force'] : []), targetPath], { cwd: repoRoot });
+  let branchDeleted = false;
+  if (options.deleteBranch && entry.shortBranch && entry.shortBranch !== '(detached)'
+      && !PROTECTED_BRANCHES.has(entry.shortBranch)) {
+    if (runGitOk(['branch', '-d', entry.shortBranch], { cwd: repoRoot })) {
+      branchDeleted = true;
+    } else if (!options.json) {
+      console.warn(`⚠️ 分支 [${entry.shortBranch}] 未合并，保留（绝不强删）。`);
+    }
+  }
+  removeScopeForWorktree(commonDir, targetPath);
+  if (options.json) {
+    console.log(JSON.stringify({ status: 'pruned', kind: 'legacy-external', path: targetPath, branchDeleted }));
+  } else {
+    console.log(`🧹 已原地回收 legacy-external 工作树: ${targetPath} (branch_deleted=${branchDeleted})`);
+  }
+}
+
+function prune(ticketIdOrPath, options = {}) {
+  if (!ticketIdOrPath) {
+    console.error('❌ 用法: baton-worktree prune <ticket-id|路径> [--force] [--delete-branch] [--json]');
+    process.exit(2);
+  }
+  // 拒绝模糊路径（触碰 Git 之前）：既非合法 ticket-id，也非明确指向某 worktree 的完整路径。
+  if (ticketIdOrPath === '.' || ticketIdOrPath === '..') {
+    console.error('❌ 错误: 托管工作区须指定合法 ticket-id（或传 legacy-external 的完整路径）。');
+    process.exit(1);
+  }
+
+  const { repoRoot, commonDir } = getGitContext();
+  const entries = parsePorcelainWorktrees(repoRoot);
+  const managedCandidate = path.join(repoRoot, '.worktrees', sanitizeId(ticketIdOrPath));
+  const normInput = normalizePathKey(path.resolve(ticketIdOrPath));
+  const entry = entries.find((e) =>
+    normalizePathKey(e.path) === normInput || normalizePathKey(e.path) === normalizePathKey(managedCandidate));
+  const targetPath = entry ? entry.path : managedCandidate;
+
+  if (entry && entry.source === 'main') {
+    console.error('BLOCKED_MAIN: refusing to remove the main worktree');
+    process.exit(1);
+  }
+  if (entry && entry.source === 'legacy-external') {
+    pruneLegacyExternal(entry, options, repoRoot, commonDir);
+    return;
+  }
+
+  const cleanId = sanitizeId(ticketIdOrPath);
+  if (!cleanId || cleanId === '.' || cleanId === '..' || cleanId !== ticketIdOrPath) {
+    console.error('❌ 错误: 托管工作区须指定合法 ticket-id（或传 legacy-external 的完整路径）。');
+    process.exit(1);
+  }
   if (fs.existsSync(path.join(repoRoot,'.reasonweave','delivery.json'))) {
     console.error('RETIRE_UNVERIFIED: keep policy-managed tree pending independent review');
     process.exit(1);
   }
-  const targetPath = path.join(repoRoot, '.worktrees', cleanId);
   const branchName = `ticket/${cleanId}`;
-
-  const entries = parsePorcelainWorktrees(repoRoot);
-  const normTarget = normalizePathKey(targetPath);
-  const entry = entries.find(e => normalizePathKey(e.path) === normTarget);
   const scope = readScopeForWorktree(commonDir, targetPath);
   if (entry || fs.existsSync(targetPath)) {
     if (scope?.paused || !entry || entry.locked || entry.shortBranch !== branchName ||
@@ -834,7 +990,7 @@ function runAudit(options = {}) {
       total: worktrees.length,
       nonMain: nonMain.length,
       managed: nonMain.filter((w) => w.source === 'managed').length,
-      external: nonMain.filter((w) => w.source.startsWith('external:')).length,
+      external: nonMain.filter((w) => w.source === 'legacy-external').length,
       dirty: nonMain.filter((w) => w.dirtyCount > 0).length,
       zombies: zombies.length,
       ttlExceeded: ttlAlerts.length,
@@ -1319,17 +1475,126 @@ function cleanAll(options = {}) {
   console.log('✅ 全部清理完毕。\n');
 }
 
+function findNewerThan(rootDir, markerFile) {
+  const markerMtime = fs.statSync(markerFile).mtimeMs;
+  const touched = [];
+  const walk = (dir) => {
+    let items;
+    try { items = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const item of items) {
+      const p = path.join(dir, item.name);
+      try {
+        const st = fs.statSync(p);
+        if (st.mtimeMs > markerMtime) touched.push(p);
+      } catch {}
+      if (item.isDirectory()) walk(p);
+    }
+  };
+  walk(rootDir);
+  return touched;
+}
+
+function verifyZeroWrite(worktreeArg, options = {}) {
+  const shadowRel = options.shadow || [];
+  const cmd = options.cmd || [];
+  const json = Boolean(options.json);
+  if (!worktreeArg || cmd.length === 0) {
+    console.error('❌ 用法: baton-worktree verify-zero-write <worktree-dir> [--shadow <relpath>]... -- <cmd> [args...]');
+    process.exit(2);
+  }
+  const W = path.resolve(worktreeArg);
+  if (!fs.existsSync(W) || !fs.statSync(W).isDirectory()) {
+    console.error(`❌ 目标工作树目录不存在: ${W}`);
+    process.exit(2);
+  }
+
+  const TMP_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'zero-write-'));
+  try {
+    const [home, xdgConfig, xdgCache, tmp, out, shadowDir] = ['home', 'xdg-config', 'xdg-cache', 'tmp', 'out', 'shadow']
+      .map((d) => path.join(TMP_ROOT, d));
+    for (const d of [home, xdgConfig, xdgCache, tmp, out, shadowDir]) fs.mkdirSync(d, { recursive: true });
+
+    // 影子副本：把可写运行态文件物化到隔离目录，避免校验命令写回目标树。
+    for (const rel of shadowRel) {
+      const src = path.join(W, rel);
+      if (!fs.existsSync(src)) {
+        console.error(`❌ shadow 源不存在: ${src}`);
+        process.exit(2);
+      }
+      const dst = path.join(shadowDir, rel);
+      fs.mkdirSync(path.dirname(dst), { recursive: true });
+      fs.cpSync(src, dst, { recursive: true });
+    }
+
+    // 标记当前时刻，等效 `find "$W" -newer "$MARKER"`：命令执行后的写入 mtime 严格晚于标记即视为对目标树写入。
+    // 高分辨率 mtime（macOS APFS / 现代 ext4 / NTFS）下无需 sleep 即可精确判别。
+    const marker = path.join(TMP_ROOT, 'marker');
+    fs.writeFileSync(marker, '', 'utf8');
+    const now = new Date();
+    fs.utimesSync(marker, now, now);
+
+    const env = {
+      ...process.env,
+      HOME: home,
+      XDG_CONFIG_HOME: xdgConfig,
+      XDG_CACHE_HOME: xdgCache,
+      TMPDIR: tmp,
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_OPTIONAL_LOCKS: '0',
+      ZERO_WRITE_OUT_DIR: out,
+      ZERO_WRITE_SHADOW_DIR: shadowDir,
+    };
+    let cmdStatus = 0;
+    try {
+      execFileSync(cmd[0], cmd.slice(1), { cwd: W, env, stdio: 'inherit' });
+    } catch (err) {
+      cmdStatus = typeof err.status === 'number' ? err.status : 1;
+    }
+
+    const touched = findNewerThan(W, marker);
+    if (touched.length > 0) {
+      if (json) {
+        console.log(JSON.stringify({ engine: 'baton-worktree-verify-zero-write', ok: false, worktree: W, touched, cmdStatus }));
+      } else {
+        console.error(`ZERO_WRITE_VIOLATION: 目标工作树在校验期间被写入 (${W}):`);
+        for (const t of touched) console.error(`  - ${t}`);
+      }
+      process.exit(1);
+    }
+    if (cmdStatus !== 0) {
+      if (json) {
+        console.log(JSON.stringify({ engine: 'baton-worktree-verify-zero-write', ok: true, worktree: W, touched: [], cmdStatus }));
+      } else {
+        console.error(`ZERO_WRITE_PASS (目标工作树零写入)，但校验命令退出码 ${cmdStatus}`);
+      }
+      process.exit(cmdStatus);
+    }
+    if (json) {
+      console.log(JSON.stringify({ engine: 'baton-worktree-verify-zero-write', ok: true, worktree: W, touched: [], cmdStatus: 0 }));
+    } else {
+      console.log(`ZERO_WRITE_PASS: verified 0 writes in ${W}`);
+    }
+  } finally {
+    try { fs.rmSync(TMP_ROOT, { recursive: true, force: true }); } catch {}
+  }
+}
+
 function showHelp() {
   console.log(`
 Baton Worktree CLI — Agent 物理隔离调度引擎 (units/worktree v${WORKTREE_VERSION})
 
 用法:
-  baton-worktree allocate <ticket-id> [--base <branch>] [--scope <globs>] [--exclude <globs>] [--ttl-hours <n>] [--owner <lane>] [--json]
+  baton-worktree allocate <ticket-id> [--base <branch>] [--scope <globs>] [--exclude <globs>] [--ttl-hours <n>] [--owner <lane>] [--link-runtime <dir>]... [--json]
       为指定工单分配独立的物理工作区 (.worktrees/<ticket-id>)，
       自动维护 .gitignore、挂载依赖缓存软链并可选绑定 Scope 约束。
 
-  baton-worktree prune <ticket-id> [--force] [--json]
-      安全回收指定工单的隔离工作区、关联分支及 Scope 元数据。
+  baton-worktree create <type>/<scope>/<desc> [--slug <slug>] [--base <ref>] [--owner <lane>] [--session-id <id>] [--include <globs>] [--exclude <globs>] [--ttl-hours <n>] [--link-runtime <dir>]... [--json]
+      以三段式分支（feat/fix/docs/test/chore/arch）创建托管 Worktree，硬拦截 main/master，
+      强制落仓内 .worktrees/<slug> 并软链共享运行时（.venv 及可扩展目录）。
+
+  baton-worktree prune <ticket-id|路径> [--force] [--delete-branch] [--json]
+      安全回收指定工作区（托管或 legacy-external 原地清理）、关联分支及 Scope 元数据。
 
   baton-worktree list [--all] [--base <ref>] [--ttl-hours <n>] [--json]
       列出当前仓库活跃隔离工作区（--all 包含 .codex/worktrees、兄弟目录等外部 worktree）。
@@ -1337,6 +1602,10 @@ Baton Worktree CLI — Agent 物理隔离调度引擎 (units/worktree v${WORKTRE
   baton-worktree audit [--base <ref>] [--ttl-hours <n>] [--strict] [--fail-on <types>] [--json]
       全景巡检全部 worktree（含外部目录）：ahead/behind、僵尸树、dirty 数、TTL 超期、
       Scope 越界修改与跨 worktree 热点文件重叠预警。
+
+  baton-worktree verify-zero-write <worktree-dir> [--shadow <relpath>]... -- <cmd> [args...]
+      零写复核：外置 /tmp、隔离 HOME/XDG_*/GIT_CONFIG_GLOBAL、默认 GIT_OPTIONAL_LOCKS=0，
+      可选影子副本，并用 find "$W" -newer "$MARKER" 实证目标工作树零写入。
 
   baton-worktree scope <pause|resume|renew> ID --owner LANE [--path PATH] [--ttl-hours N] [--json]
   baton-worktree scope <set|show|clear> [<ticket-id>] [--path <dir>] [--include <globs>] [--exclude <globs>] [--ttl-hours <n>] [--owner <lane>] [--session-id <id>] [--json]
@@ -1360,8 +1629,8 @@ Baton Worktree CLI — Agent 物理隔离调度引擎 (units/worktree v${WORKTRE
 
 function parseCliArgsStrict(argv) {
   const parsed = parseCliArgs(argv, {
-    booleanFlags: ['--json', '--force', '-f', '--all', '-a', '--strict', '--staged', '--protect-main', '--require-scope'],
-    valueFlags: ['--base', '--ttl-hours', '--scope', '--include', '--exclude', '--owner', '--session-id', '--path', '--fail-on', '--files', '--file', '--allow-main'],
+    booleanFlags: ['--json', '--force', '-f', '--all', '-a', '--strict', '--staged', '--protect-main', '--require-scope', '--delete-branch'],
+    valueFlags: ['--base', '--ttl-hours', '--scope', '--include', '--exclude', '--owner', '--session-id', '--path', '--fail-on', '--files', '--file', '--allow-main', '--slug', '--link-runtime', '--shadow'],
   });
   if (!parsed.ok) {
     console.error(`❌ ${parsed.message}`);
@@ -1416,6 +1685,11 @@ function parseCliArgsStrict(argv) {
     sessionId: parsed.values['--session-id'],
     path: parsed.values['--path'],
     failOn: parsed.values['--fail-on'],
+    slug: parsed.values['--slug'],
+    linkRuntime: parsed.multiValues['--link-runtime'] || [],
+    deleteBranch: parsed.flags.has('--delete-branch'),
+    shadow: parsed.multiValues['--shadow'] || [],
+    cmd: parsed.passthrough,
     positionals: parsed.positionals,
   };
 }
@@ -1450,6 +1724,20 @@ switch (command) {
       console.error(JSON.stringify({ok:false,error:e.code || e.message}));
       process.exitCode = 1;
     }
+    break;
+  case 'create':
+    try { create(parsedOpts.positionals[0], parsedOpts); }
+    catch (e) {
+      console.error(JSON.stringify({ok:false,error:e.code || e.message}));
+      process.exitCode = 1;
+    }
+    break;
+  case 'verify-zero-write':
+    verifyZeroWrite(parsedOpts.positionals[0], {
+      shadow: parsedOpts.shadow,
+      cmd: parsedOpts.cmd,
+      json: parsedOpts.json,
+    });
     break;
   case 'prune':
   case 'rm':

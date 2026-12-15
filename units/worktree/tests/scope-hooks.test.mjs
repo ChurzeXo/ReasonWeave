@@ -307,4 +307,46 @@ describe('worktree scope pre-write host adapters', () => {
       fs.rmSync(repo, { recursive: true, force: true });
     }
   });
+
+  it('resolves the locked lane from the session file when the event carries a sessionId but HANDOFF_LANE is absent', () => {
+    const { repo } = initRepo();
+    try {
+      const ownerAlloc = spawnSync(process.execPath, [WORKTREE_BIN, 'allocate', 'OWNED-FEATURE', '--scope', 'src/**', '--owner', 'impl'], {
+        cwd: repo,
+        encoding: 'utf8',
+      });
+      assert.equal(ownerAlloc.status, 0, ownerAlloc.stderr);
+      const owned = path.join(repo, '.worktrees', 'OWNED-FEATURE');
+      const sessionId = 'conv-1234';
+      fs.mkdirSync(path.join(repo, '.handoffs', '.sessions'), { recursive: true });
+      fs.writeFileSync(path.join(repo, '.handoffs', '.sessions', `${sessionId}.json`), JSON.stringify({ lane: 'impl' }));
+
+      const event = {
+        hookEventName: 'PreToolUse',
+        toolCall: { name: 'write_file', args: { Path: 'src/owned.js', Content: 'new' } },
+        cwd: owned,
+        workspacePaths: [owned],
+        conversationId: sessionId,
+      };
+      const runWithEnv = () => spawnSync(process.execPath, [HOOK_BIN, '--host', 'antigravity', ...SCOPE_ARGS], {
+        cwd: owned,
+        input: JSON.stringify(event),
+        encoding: 'utf8',
+        env: { ...process.env, HANDOFF_LANE: '' },
+      });
+
+      // 会话文件 lane=impl 与 scope.owner=impl 一致 → 放行（无 owner_mismatch）。
+      const allowed = runWithEnv();
+      assert.equal(allowed.status, 0, allowed.stderr);
+      assert.equal(isDenied('antigravity', allowed), false, allowed.stdout || allowed.stderr);
+
+      // 删除会话文件 → owner 落空 → owner_mismatch 拦截。
+      fs.rmSync(path.join(repo, '.handoffs', '.sessions', `${sessionId}.json`));
+      const blocked = runWithEnv();
+      assert.equal(isDenied('antigravity', blocked), true, blocked.stdout || blocked.stderr);
+      assert.match(JSON.parse(blocked.stdout).reason, /owner_mismatch/);
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
 });

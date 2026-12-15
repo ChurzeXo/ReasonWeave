@@ -876,6 +876,13 @@ docs/adr/            架构决策记录 (ADR)
 - **ADR 架构决策**：按 \`docs/adr/INDEX.md\` 规范执行，重大决策更新 \`docs/adr/\`
 - **待办捕获**：识别到越界/未来事项按 \`docs/backlogs/IRONRULES.md\` 记录入 \`docs/backlogs/\`
 
+## 多工作区协作契约 (Worktree 铁律)
+- **单写者铁律**：每个托管 Worktree 只允许一个写入方（owner lane + writer session）；切换写入方走交接单/回执，\`scope set --owner <lane> --session-id <id>\` 显式移交租约，绝不静默让位。
+- **\`.git\` 只读与最小白名单**：默认保持 \`.git\` 只读；确需自提交时仅在 \`writable_roots\` 最小化授权 \`repo/.git\` 与对应 \`repo/.git/worktrees/<slug>\`。交接 Markdown 只放行 \`.handoffs/handoffs/*.md\` 与 \`.handoffs/receipts/*.md\`，严禁 \`.handoffs/**\`。
+- **存量旧树只读兼容不搬迁**：\`baton-worktree list --all\` 显式分类 \`main / managed / legacy-external\`；仓外遗留树只读兼容、绝不搬迁，回收按路径原地安全清理。
+- **托管分支白名单**：\`baton-worktree create <type>/<scope>/<desc>\`（前缀 \`feat/fix/docs/test/chore/arch\`，三段式小写）硬拦截 \`main/master\`。
+- **复核零写契约**：只读审阅/验收用 \`baton-worktree verify-zero-write <W> [--shadow <rel>]... -- <cmd>\` 实证目标树零写入，失败即非零退出。
+
 ## Context Budget
 本文件严格控制在 150 行以内。详细细则按需懒加载，严禁大段复制规则正文。
 `;
