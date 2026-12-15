@@ -32,9 +32,9 @@
    - 检出 **Scope 越界修改** 与 **跨活跃 worktree 热点文件重叠预警**（支持 `--strict` / `--fail-on` 阻断退出）。
 3. **零工作区污染 Scope 管理与单树快速拦截（Scope / Scope Check）**：
    - Scope 元数据存放在 `<gitCommonDir>/reasonweave-worktree-scopes/`，不向工作区写入 untracked 文件；
-   - `scope check` 面向 Git `pre-commit` 与 AI Agent `PreToolUse`，仅校验当前单个 worktree 与目标文件集合，绝不因同仓其他并行 worktree 状态误报；支持 `--staged`、`--files`（纯 Node 零 Git 子进程快路径）、`--protect-main` / `--allow-main` 主干写保护与 `--require-scope`。
+   - `scope check` 面向 Git `pre-commit` 与 AI Agent `PreToolUse`，按每个目标文件真实路径选择 worktree；支持 `--staged`、兼容逗号列表的 `--files`、无歧义重复 `--file`、`--protect-main` / `--allow-main`、`--require-scope` 与 owner/session 写者锁。
 4. **多宿主写入前适配器（PreToolUse Adapters）**：
-   - `hooks/scope-hook.mjs` 将 Codex、WorkBuddy 与 Antigravity 的原生文件工具事件归一后调用同一个 `scope check --files`，不复制 Scope 规则；宿主配置模板位于 `hooks/examples/`。
+   - `hooks/scope-hook.mjs` 将 Codex、WorkBuddy 与 Antigravity 的原生文件工具事件归一后调用同一个 Scope CLI，不复制 Scope 规则；宿主配置模板位于 `hooks/examples/`。
    - 对文件类 MCP 工具，仅在工具名表明文件操作且参数暴露目标路径时执行 Scope 检查；已识别的写工具缺少目标路径、Hook 输入异常或 Scope 检查失败时一律阻断。
    - 任意 Bash / `run_command` 脚本不做不可靠的静态写路径猜测，默认不由该 Hook 覆盖。消费方必须在四锁记录中写明此旁路，并用沙箱、提交门禁等措施补足；不能将模板存在视为锁已验证。
 5. **安全闭环回收（Prune）**：
@@ -46,7 +46,7 @@
 
 ```bash
 # 1. 为工单分配隔离工作区（可选绑定允许修改的 glob 范围）
-baton-worktree allocate 05-feat-login --scope "src/auth/**,tests/auth/**"
+baton-worktree allocate 05-feat-login --scope "src/auth/**,tests/auth/**" --owner arch --session-id "$BATON_SESSION_ID"
 
 # 2. 列出隔离工作区（--all 包含外部宿主的 worktree）
 baton-worktree list [--all] [--json]
@@ -57,16 +57,20 @@ baton-worktree audit [--base main] [--ttl-hours 72] [--strict] [--json]
 # 4. 为已有工作树声明、查看或单树快速拦截 Scope 边界
 baton-worktree scope set --path ../repo-worktrees/feat-x --include "units/foo/**"
 baton-worktree scope show 05-feat-login
-baton-worktree scope check [--path <dir>] [--staged] [--files <p1,p2,...>] [--protect-main] [--allow-main <globs>] [--require-scope] [--json]
+baton-worktree scope check [--path <dir>] [--staged] [--files <p1,p2,...>] [--file <path> ...] [--owner <lane>] [--session-id <id>] [--protect-main] [--allow-main <globs>] [--require-scope] [--json]
 
 # 示例 A：Git pre-commit 钩子（仅拦截当前 worktree 暂存区越界与主干源码直写）
 baton-worktree scope check --staged --protect-main --allow-main "docs/**,*.md"
 
 # 示例 B：AI Agent PreToolUse 写前快速拦截（零 Git 子进程快路径，支持相对/绝对路径）
-baton-worktree scope check --files "$TARGET_FILE" --protect-main --allow-main "docs/**,*.md" --json
+baton-worktree scope check --file "$TARGET_FILE" --protect-main --allow-main "docs/**,*.md" --json
+
+# Scope 声明可以锁定 lane 与唯一写入 session；owner 用 scope set 显式移交
+baton-worktree scope set --path .worktrees/05-feat-login --owner impl --session-id "$NEXT_WRITER_SESSION_ID"
+baton-worktree scope check --file "src/file,with-comma.js" --owner arch --session-id "$BATON_SESSION_ID" --json
 
 # 多宿主 PreToolUse 适配器（消费方复制 hooks/examples 中对应的 Hook 配置）
-node "$(lab path worktree)/hooks/scope-hook.mjs" --host codex --require-scope --protect-main --allow-main "docs/**,*.md"
+node "$(lab path worktree)/hooks/scope-hook.mjs" --host codex --require-scope --protect-main --allow-main "docs/**,*.md,.handoffs/handoffs/*.md,.handoffs/receipts/*.md"
 
 # 5. 查看特定隔离区内的 Git 状态
 baton-worktree status 05-feat-login
@@ -78,6 +82,15 @@ baton-worktree prune 05-feat-login
 三种宿主适配器均调用上述 Scope CLI；`--host` 控制各自 Hook 的输入/输出协议。建议配置 `--require-scope --protect-main`，并由消费方按本仓策略设置 `--allow-main`。WorkBuddy 配置使用 `.codebuddy/settings.json`；Antigravity App、CLI 和 IDE 使用工作区 `.agents/hooks.json`；Codex 使用 `.codex/hooks.json`。模板命令中的 `$(lab path worktree)` 适用于 POSIX shell，Windows 消费方应替换为 ReasonWeave Unit 的绝对路径。
 
 Scope Hook 覆盖的是识别出的原生文件写入/编辑工具，以及带有明确文件操作名称和路径参数的 MCP 工具。Shell 命令可以通过重定向、脚本、别名或子进程写文件，通用静态提取无法可靠证明目标路径；默认配置不匹配 Bash / `run_command`，消费方需记录并补齐该旁路。Hook 加载/信任状态也必须在实际客户端中核验。
+
+### Codex 沙箱与 `.git` 最小写权限
+
+Codex 沙箱默认将 `.git` 设为只读，以阻止 Agent 写入或替换 `.git/hooks`。linked worktree 的索引锁与 `baton-worktree scope` 元数据位于主仓 `.git` 公共目录，因此即使工作树代码可写，沙箱内执行 `git commit` 或修改 Scope 元数据仍可能被拒绝。
+
+1. **默认推荐**：保持 `.git` 只读。沙箱 Agent 在工作树内修改代码并运行测试；提交、索引写入和 `scope set` 由宿主或协调方执行。
+2. **确需 Codex 自提交时**：在 Codex `writable_roots` 中仅添加主仓 `repo/.git` 与该 linked worktree 对应的 `repo/.git/worktrees/<slug>`。不要授权父级工作目录或整个 workspace。该授权包含 Git 元数据写入能力，应只为明确需要提交的任务启用。
+
+主仓 `main` 上确需编辑交接 Markdown 时，示例 Hook 只放行 `.handoffs/handoffs/*.md` 与 `.handoffs/receipts/*.md`，以及既有文档白名单；严禁放行 `.handoffs/**`，以保护 `.secrets/`、`.locks/` 与 `logs/` 等运行态内容。更推荐通过 `baton_new --body` / `baton_new(body=...)` 在创建时写入正文，避免另行编辑工单文件。
 
 WorkBuddy 在新设备安装 ReasonWeave 或升级既有设备时，可复制仓库随包分发的 [WorkBuddy 安装与升级提示词](../../docs/WORKBUDDY-INSTALL-UPGRADE-PROMPTS.md)。提示词将全局适配器检查与消费项目级 Hook 合并、加载和验证分开处理。
 

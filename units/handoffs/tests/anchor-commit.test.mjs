@@ -121,4 +121,40 @@ describe('units/handoffs: continuation anchor_commit 落印 (ADR-0022 P2)', () =
       sandbox.cleanup();
     }
   });
+
+  it('baton new --body-file 在创建 draft 时直接写入正文', () => {
+    const sandbox = createSandbox();
+    try {
+      const emptyBody = spawnSync(process.execPath, [
+        CLI, 'new', 'audit', 'task', '空正文测试', '--body', '', '--root', sandbox.hub,
+      ], {
+        cwd: sandbox.dir,
+        encoding: 'utf8',
+        env: { ...process.env, BATON_SESSION_ID: 'sess-empty-body-1', HANDOFF_LANE: '' },
+      });
+      assert.equal(emptyBody.status, 2);
+      assert.match(emptyBody.stderr, /工单正文不能为空/);
+
+      const bodyFile = path.join(sandbox.dir, 'ticket-body.md');
+      fs.writeFileSync(bodyFile, '## 验收判据\n- [ ] CLI 正文一次写入\n', 'utf8');
+      const out = execFileSync(process.execPath, [
+        CLI, 'new', 'audit', 'task', 'CLI 正文测试', '--body-file', bodyFile, '--root', sandbox.hub,
+      ], {
+        cwd: sandbox.dir,
+        encoding: 'utf8',
+        env: { ...process.env, BATON_SESSION_ID: 'sess-body-file-1', HANDOFF_LANE: '' },
+      });
+      assert.match(out, /已创建仓内交接|Created Intra-Repo Baton/);
+      const files = fs.readdirSync(path.join(sandbox.hub, 'handoffs'))
+        .filter((file) => file.endsWith('.md') && file !== 'TEST-anchor-continuation.md');
+      assert.equal(files.length, 1);
+      const raw = fs.readFileSync(path.join(sandbox.hub, 'handoffs', files[0]), 'utf8');
+      assert.match(raw, /^status: draft$/m);
+      assert.match(raw, /^origin_session: sess-body-file-1$/m);
+      assert.match(raw, /## 验收判据\n- \[ \] CLI 正文一次写入/);
+      assert.doesNotMatch(raw, /<TITLE>/);
+    } finally {
+      sandbox.cleanup();
+    }
+  });
 });

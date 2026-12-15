@@ -361,6 +361,41 @@ describe('units/worktree: 隔离、回收诚实状态与全景巡检测试', () 
     }
   });
 
+  it('scope check --file 保留路径逗号，并校验 owner 与 writer session', () => {
+    const tmpDir = initRepo('wt-scope-owner-');
+    try {
+      assert.equal(runWt(tmpDir, [
+        'allocate', 'T-OWNER', '--scope', 'src/**', '--owner', 'arch', '--session-id', 'writer-a',
+      ]).status, 0);
+      const wt = path.join(tmpDir, '.worktrees', 'T-OWNER');
+
+      const commaPath = runWt(wt, ['scope', 'check', '--file', 'src/a,b.js', '--owner', 'arch', '--session-id', 'writer-a', '--json']);
+      assert.equal(commaPath.status, 0, commaPath.stderr);
+      assert.deepEqual(JSON.parse(commaPath.stdout).checkedFiles, ['src/a,b.js']);
+
+      const wrongOwner = runWt(wt, ['scope', 'check', '--file', 'src/ok.js', '--owner', 'impl', '--session-id', 'writer-a', '--json']);
+      assert.equal(wrongOwner.status, 1);
+      assert.ok(JSON.parse(wrongOwner.stdout).violations.some((v) => v.reason === 'owner_mismatch'));
+
+      const wrongSession = runWt(wt, ['scope', 'check', '--file', 'src/ok.js', '--owner', 'arch', '--session-id', 'writer-b', '--json']);
+      assert.equal(wrongSession.status, 1);
+      assert.ok(JSON.parse(wrongSession.stdout).violations.some((v) => v.reason === 'owner_mismatch'));
+
+      const missingSession = runWt(wt, ['scope', 'check', '--file', 'src/ok.js', '--owner', 'arch', '--json']);
+      assert.equal(missingSession.status, 1);
+      assert.ok(JSON.parse(missingSession.stdout).violations.some((v) => v.reason === 'owner_mismatch'));
+
+      // 显式 set 可将唯一写入权交给下一 lane/session，同时保留原 include 范围。
+      const transfer = runWt(tmpDir, ['scope', 'set', '--path', wt, '--owner', 'impl', '--session-id', 'writer-b', '--json']);
+      assert.equal(transfer.status, 0, transfer.stderr);
+      assert.deepEqual(JSON.parse(transfer.stdout).scope.include, ['src/**']);
+      const newWriter = runWt(wt, ['scope', 'check', '--file', 'src/ok.js', '--owner', 'impl', '--session-id', 'writer-b', '--json']);
+      assert.equal(newWriter.status, 0, newWriter.stderr);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
   it('scope check --protect-main 放行白名单文档、阻断源码，且不阻断特性分支', () => {
     const tmpDir = initRepo('wt-protect-main-');
     try {

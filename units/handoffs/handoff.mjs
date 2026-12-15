@@ -109,6 +109,38 @@ function extractPositionalArgs(args, valFlags = []) {
   }
   return out;
 }
+
+function newTicketBody(args, defaultBody) {
+  const optionValue = (name) => {
+    for (let i = 0; i < args.length; i += 1) {
+      if (args[i] === name) return args[i + 1] ?? '';
+      if (args[i].startsWith(`${name}=`)) return args[i].slice(name.length + 1);
+    }
+    return undefined;
+  };
+  const inlineBody = optionValue('--body');
+  const bodyFile = optionValue('--body-file');
+  if (inlineBody !== undefined && bodyFile !== undefined) {
+    console.error('参数 --body 与 --body-file 不能同时使用。');
+    process.exit(2);
+  }
+  let body = defaultBody;
+  if (bodyFile !== undefined) {
+    try {
+      body = fs.readFileSync(path.resolve(process.cwd(), bodyFile), 'utf8');
+    } catch (error) {
+      console.error(`无法读取 --body-file ${bodyFile}: ${error.message}`);
+      process.exit(2);
+    }
+  } else if (inlineBody !== undefined) {
+    body = inlineBody;
+  }
+  if (!String(body).trim()) {
+    console.error('工单正文不能为空。');
+    process.exit(2);
+  }
+  return String(body).endsWith('\n') ? String(body) : `${body}\n`;
+}
 function resolveRoot(args) {
   // 1. 显式 --root <path> / --root=<path>（须含 .handoff-hub.json）
   const rv = flagValue(args, '--root');
@@ -2450,14 +2482,14 @@ function setFM(file, patch) {
 function cmdNew(args) {
   if (args.includes('--help') || args.includes('-h')) {
     console.log(MODE === 'intra-repo'
-      ? '用法（仓内模式）: baton new <lane> <type> <标题...> [--as <lane>] [--from <lane>] [--tag <slug>] [--workspace same|separate|worktree] [--profile full|readonly] [--id-format session|timestamp|legacy]'
-      : '用法: baton new <target> <type> <标题...> [--tag <slug>] [--id-format session|timestamp|legacy]');
+      ? '用法（仓内模式）: baton new <lane> <type> <标题...> [--body <markdown>|--body-file <path>] [--as <lane>] [--from <lane>] [--tag <slug>] [--workspace same|separate|worktree] [--profile full|readonly] [--id-format session|timestamp|legacy]'
+      : '用法: baton new <target> <type> <标题...> [--body <markdown>|--body-file <path>] [--tag <slug>] [--id-format session|timestamp|legacy]');
     process.exit(0);
   }
   assertWorkspaceJail('new');
   if (MODE === 'intra-repo') return cmdNewIntra(args);
   // ── 跨仓模式（逐字保留旧行为）──
-  const [target, type, ...rest] = extractPositionalArgs(args, ['--id-format', '--tag']);
+  const [target, type, ...rest] = extractPositionalArgs(args, ['--id-format', '--tag', '--body', '--body-file']);
   if (!target || !type) { console.error('用法: handoff new <target> <type> <标题...>'); process.exit(2); }
   if (!TARGETS.has(target.toLowerCase())) { console.error(`target 必须是 ${[...TARGETS].join(' / ')}`); process.exit(2); }
   if (!TYPES.has(type.toLowerCase())) { console.error(`type 必须是 ${[...TYPES].join(' / ')}`); process.exit(2); }
@@ -2504,7 +2536,7 @@ function cmdNew(args) {
     created: todayISO(),
     closed: '',
   };
-  const body = H_BODY.replaceAll('<TITLE>', title).replaceAll('<DIR>', dirLabel);
+  const body = newTicketBody(args, H_BODY.replaceAll('<TITLE>', title).replaceAll('<DIR>', dirLabel));
   writeFM(file, fm, body);
   const isZh = detectLang() === 'zh';
   if (isZh) {
@@ -2525,7 +2557,7 @@ function cmdNew(args) {
 // 仓内模式：new <lane> <type> "<标题>" —— lane = 接收通道（= 回执撰写方 = 文件名前缀）
 function cmdNewIntra(args) {
   assertWorkspaceJail('new');
-  const pos = extractPositionalArgs(args, ['--workspace', '-ws', '--profile', '--from', '-from', '--as', '-as', '--by', '--id-format', '--tag']);
+  const pos = extractPositionalArgs(args, ['--workspace', '-ws', '--profile', '--from', '-from', '--as', '-as', '--by', '--id-format', '--tag', '--body', '--body-file']);
   const [lane, type, ...restClean] = pos;
   if (!lane || !type) { console.error('用法（仓内模式）: handoff new <lane> <type> <标题...> [--as <lane>] [--from <lane>] [--workspace worktree]'); process.exit(2); }
   const lanes = new Set((HUB_CONFIG.lanes || []).map(s => String(s).toLowerCase()));
@@ -2613,7 +2645,7 @@ function cmdNewIntra(args) {
     fm.audit_nonce = generateAuditNonce(id);
   }
   const tpl = ty === 'continuation' ? H_BODY_CONTINUATION : H_BODY_INTRA;
-  const body = tpl.replaceAll('<TITLE>', title).replaceAll('<LANE>', l).replaceAll('<WS>', ws).replaceAll('<AUDIT_NOTE>', auditNote);
+  const body = newTicketBody(args, tpl.replaceAll('<TITLE>', title).replaceAll('<LANE>', l).replaceAll('<WS>', ws).replaceAll('<AUDIT_NOTE>', auditNote));
   writeFM(file, fm, body);
   const isZh = detectLang() === 'zh';
   if (isZh) {

@@ -1,5 +1,5 @@
 {
-  "description": "ReasonWeave worktree Scope pre-write guard for Codex.",
+  "description": "ReasonWeave Scope guard for Codex. Default workflow: keep .git read-only and let the host/coordinator commit and update Scope. If Codex must commit, grant writable_roots only to the main repo's .git directory and .git/worktrees/<slug>; never grant a parent workspace. --allow-main permits only docs, root Markdown, .handoffs/handoffs/*.md, and .handoffs/receipts/*.md.",
   "hooks": {
     "PreToolUse": [
       {
@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$(lab path worktree)/hooks/scope-hook.mjs\" --host codex --require-scope --protect-main --allow-main \"docs/**,*.md\"",
+            "command": "node \"$(lab path worktree)/hooks/scope-hook.mjs\" --host codex --require-scope --protect-main --allow-main \"docs/**,*.md,.handoffs/handoffs/*.md,.handoffs/receipts/*.md\"",
             "statusMessage": "Checking worktree Scope",
             "timeout": 30
           }

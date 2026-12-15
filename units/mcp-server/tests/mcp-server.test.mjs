@@ -911,6 +911,7 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
             to_lane: 'audit',
             type: 'task',
             title: 'MCP Bridge 跨工作区端到端测试',
+            body: '## 验收判据\n- [ ] MCP 正文一次写入 draft 工单\n',
             from_lane: 'impl',
             profile: 'readonly',
           },
@@ -919,6 +920,11 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
       assert.equal(newResp.result.isError, false, newResp.result.content[0].text);
       const hFile = path.join(sandbox.dir, '.handoffs', 'handoffs', `${expectedTicketId}.md`);
       assert.ok(fs.existsSync(hFile), '必须按显式 cwd 创建 -R1 工单文件');
+      const handoffBody = fs.readFileSync(hFile, 'utf8');
+      assert.match(handoffBody, /^status: draft$/m);
+      assert.match(handoffBody, new RegExp(`^origin_session: ${sessId}$`, 'm'));
+      assert.match(handoffBody, /## 验收判据\n- \[ \] MCP 正文一次写入 draft 工单/);
+      assert.doesNotMatch(handoffBody, /<TITLE>/);
       const taskRecord = server.getTask(expectedTicketId);
       assert.ok(taskRecord, 'MCP Tasks 注册表必须保留完整 -R1 后缀');
       assert.equal(taskRecord.metadata.cwd, sandbox.dir);
@@ -1108,6 +1114,7 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
     assert.equal(byName.get('gate_orphan_clean')?.annotations?.destructiveHint, true);
     assert.equal(byName.get('baton_new')?.annotations?.readOnlyHint, false);
     assert.equal(byName.get('baton_new')?.annotations?.destructiveHint, false);
+    assert.equal(byName.get('baton_new')?.inputSchema?.properties?.body?.type, 'string');
     assert.equal(byName.get('baton_progress')?.annotations?.readOnlyHint, false);
     assert.equal(byName.get('baton_progress')?.annotations?.destructiveHint, false);
     assert.deepEqual(byName.get('baton_progress')?.inputSchema?.required,

@@ -18,7 +18,9 @@ function initRepo() {
   execFileSync('git', ['config', 'user.name', 'Test'], { cwd: repo, stdio: 'pipe' });
   execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repo, stdio: 'pipe' });
   fs.writeFileSync(path.join(repo, 'README.md'), '# Fixture\n');
-  execFileSync('git', ['add', 'README.md'], { cwd: repo, stdio: 'pipe' });
+  fs.mkdirSync(path.join(repo, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'src', 'app.js'), 'export const app = true;\n');
+  execFileSync('git', ['add', 'README.md', 'src/app.js'], { cwd: repo, stdio: 'pipe' });
   execFileSync('git', ['commit', '-m', 'fixture'], { cwd: repo, stdio: 'pipe' });
   const allocate = spawnSync(process.execPath, [WORKTREE_BIN, 'allocate', 'HOOK-FIXTURE', '--scope', 'src/**'], {
     cwd: repo,
@@ -113,6 +115,14 @@ describe('worktree scope pre-write host adapters', () => {
         : config.hooks.PreToolUse;
       assert.ok(hookGroups.some((group) => nativeMatcher.test(group.matcher)), `${name} native matcher`);
       assert.ok(hookGroups.some((group) => mcpMatcher.test(group.matcher)), `${name} MCP matcher`);
+      const serialized = JSON.stringify(config);
+      assert.match(serialized, /\.handoffs\/handoffs\/\*\.md/);
+      assert.match(serialized, /\.handoffs\/receipts\/\*\.md/);
+      assert.doesNotMatch(serialized, /\.handoffs\/\*\*/);
+      if (name === 'codex.hooks.json') {
+        assert.match(serialized, /keep \.git read-only/);
+        assert.match(serialized, /never grant a parent workspace/);
+      }
     }
   });
 
@@ -239,6 +249,60 @@ describe('worktree scope pre-write host adapters', () => {
       const source = runHook('antigravity', payloadFor('antigravity', repo, 'src/app.js'));
       assert.equal(isDenied('antigravity', source), true, source.stdout);
       assert.match(JSON.parse(source.stdout).reason, /protected_main/);
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it('applies a separate Git repository’s own main protection to an external target', () => {
+    const { repo } = initRepo();
+    const external = initRepo();
+    try {
+      const write = runHook('antigravity', payloadFor('antigravity', repo, path.join(external.repo, 'src', 'app.js')));
+      assert.equal(isDenied('antigravity', write), true, write.stdout || write.stderr);
+      assert.match(JSON.parse(write.stdout).reason, /protected_main/);
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+      fs.rmSync(external.repo, { recursive: true, force: true });
+    }
+  });
+
+  it('resolves each target worktree, blocks symlink traversal into main, and ignores paths outside Git', () => {
+    const { repo, worktree } = initRepo();
+    const artifactDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rw-scope-artifact-'));
+    try {
+      const nestedAlloc = spawnSync(process.execPath, [WORKTREE_BIN, 'allocate', 'NESTED-FEATURE', '--scope', 'src/**'], {
+        cwd: repo,
+        encoding: 'utf8',
+      });
+      assert.equal(nestedAlloc.status, 0, nestedAlloc.stderr);
+      const nested = path.join(repo, '.worktrees', 'NESTED-FEATURE');
+
+      // 当前事件 cwd 在外层 main，但目标实际位于 feature worktree，必须按目标树自己的分支与 Scope 判定。
+      const nestedWrite = runHook('antigravity', payloadFor('antigravity', repo, path.join(nested, 'src', 'feature.js')));
+      assert.equal(isDenied('antigravity', nestedWrite), false, nestedWrite.stdout || nestedWrite.stderr);
+
+      // 符号链接指回 main 时按 realpath 解析，不能因调用方 cwd 在 feature worktree 而绕过保护。
+      const symlink = path.join(worktree, 'main-source');
+      fs.symlinkSync(path.join(repo, 'src'), symlink, 'dir');
+      const linkedMainWrite = runHook('antigravity', payloadFor('antigravity', worktree, path.join(symlink, 'app.js')));
+      assert.equal(isDenied('antigravity', linkedMainWrite), true, linkedMainWrite.stdout);
+      assert.match(JSON.parse(linkedMainWrite.stdout).reason, /protected_main/);
+
+      // 非 Git 的宿主 artifact 目录不应继承事件 cwd 所在仓库的 main 保护。
+      const artifactWrite = runHook('antigravity', payloadFor('antigravity', repo, path.join(artifactDir, 'notes.md')));
+      assert.equal(isDenied('antigravity', artifactWrite), false, artifactWrite.stdout || artifactWrite.stderr);
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+      fs.rmSync(artifactDir, { recursive: true, force: true });
+    }
+  });
+
+  it('passes target paths containing commas through the hook without ambiguous splitting', () => {
+    const { repo, worktree } = initRepo();
+    try {
+      const result = runHook('antigravity', payloadFor('antigravity', worktree, 'src/a,b.js'));
+      assert.equal(isDenied('antigravity', result), false, result.stdout || result.stderr);
     } finally {
       fs.rmSync(repo, { recursive: true, force: true });
     }
