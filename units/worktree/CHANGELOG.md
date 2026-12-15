@@ -30,7 +30,7 @@
 - `scope check` 新增重复 `--file`、owner lane / writer session 校验与 `owner_mismatch` 拒绝；保留旧 `--files` 逗号列表兼容。
 - 三宿主示例将主干交接白名单收窄到 `.handoffs/handoffs/*.md` 和 `.handoffs/receipts/*.md`，补充 Codex `.git` 最小写权限说明。
 
-## [Unreleased]
+## [2.18.0] - 2026-12-15
 
 ### Added
 - **托管树创建 `create`**：新增 `baton-worktree create <type>/<scope>/<desc>`，三段式分支经前缀白名单 `feat/fix/docs/test/chore/arch` 校验，硬拦截 `main/master`，slug 经安全白名单校验并强制落仓内 `.worktrees/<slug>`，拒绝路径逃逸与已存在路径；共享运行时软链支持 `--link-runtime <dir>` 扩展。
@@ -40,6 +40,8 @@
 ### Changed
 - **Scope Hook 会话 lane 解析**：事件携带 `sessionId` 而环境缺 `HANDOFF_LANE` 时，从主仓根 `.handoffs/.sessions/<sessionId>.json` 解析已锁定 lane 作为 owner，避免 `owner_mismatch` 误拦。
 - 新增 `create` / `verify-zero-write` 单测与 Scope Hook 会话 lane 解析回归测试。
+
+## [Unreleased]
 
 ## [2.10.0] - 2026-12-09
 
