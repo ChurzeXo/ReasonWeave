@@ -21,14 +21,21 @@ baton-worktree list --all --json
 
 若存在无法归属的脏工作区或未跟踪文件，先联系负责人确认去向；不要切换其分支、提交、重置或清理。只读检查和简单单任务可以留在现有工作区。并行、多轮跨会话、长时间实验或耗时验证使用独立 Worktree。
 
+`baton-worktree list --all` 显式分类三类来源：`main`（主工作树）、`managed`（仓内 `.worktrees/` 托管树）、`legacy-external`（仓外遗留树，如 `.codex/worktrees/*`、`../<repo>-worktrees/*`）。存量 `legacy-external` 只读兼容、**绝不搬迁**；确需回收时按路径原地安全清理，不重命名、不迁移历史证据路径。
+
 ### 2. 创建并登记
 
 用工单或明确任务目标生成唯一分支与工作区。创建时登记负责人、允许路径、基准和期限：
 
 ```bash
+# 工单驱动（ticket/<id> 分支，沿用既有语义）
 baton-worktree allocate <ticket-id> --scope "src/**,tests/**" --owner "<负责人>" --ttl-hours 72
+# 托管分支（三段式白名单，硬拦截 main/master，强制落仓内 .worktrees/<slug>）
+baton-worktree create feat/auth/login --scope "src/auth/**" --owner impl --base main
 baton-worktree scope show <ticket-id> --json
 ```
+
+托管树分支一律三段式 `<type>/<scope>/<desc>`，前缀白名单 `feat/fix/docs/test/chore/arch`，小写字母/数字/`. _ -`；`main`/`master` 永不可作为托管树分支。共享运行时软链默认复用 `.venv`/`node_modules`/`target`，可用 `--link-runtime <dir>` 扩展。
 
 登记表至少包括：
 
@@ -43,6 +50,8 @@ baton-worktree scope show <ticket-id> --json
 
 共享依赖只读保护；可变构建产物、临时数据库、服务端口和实验状态应隔离或显式定义共享策略。
 
+**单写者铁律**：每个托管 Worktree 只允许一个写入方（owner lane + writer session）。切换写入方必须走交接单/回执（`baton forward` / `baton receipt`），由 `scope set --owner <lane> --session-id <id>` 显式移交租约，绝不静默让位。owner 是角色标签，不证明会话身份；Session 级约束用 writer session 补齐。
+
 ### 3. 写入前核对
 
 每次开始写入前确认当前目录与分支属于任务，并确认 Scope 已登记：
@@ -56,6 +65,8 @@ baton-worktree scope check --files "<目标路径>" --require-scope --json
 在支持写入前 Hook 的 Agent/IDE 中，使用 `units/worktree/hooks/scope-hook.mjs` 对应宿主适配器调用 `scope check --files`。ReasonWeave 提供 Codex、WorkBuddy、Antigravity 的配置模板；消费方选择本项目使用的宿主并安装配置。记录 Hook 是否加载、是否通过宿主要求的信任审阅、覆盖了哪些文件写工具，并分别实测允许与越界阻断。
 
 Codex 配置见本仓 `.codex/hooks.json` 与 `.codex/hooks/check-worktree-scope.mjs`；WorkBuddy 和 Antigravity 示例分别见 `units/worktree/hooks/examples/workbuddy.settings.json` 与 `antigravity.hooks.json`。适配器覆盖原生文件写入/编辑工具和可识别、参数含目标路径的文件类 MCP 工具。任意 Bash / `run_command` 脚本、名称或参数无法识别的 MCP 写入仍是旁路；默认不宣称 Hook 覆盖这些路径，消费方应记录并用宿主沙箱及提交门禁补足。不同客户端的配置加载、信任与重载要求以其当前版本为准，并须现场验证。
+
+**`.git` 只读与最小白名单**：沙箱/宿主默认将 `.git` 设为只读，防止 Agent 写入或替换 `.git/hooks`。提交、索引写入与 `scope set` 由宿主或协调方执行；确需 Agent 自提交时，仅在 `writable_roots` 中最小化授权主仓 `repo/.git` 与对应 `repo/.git/worktrees/<slug>`，绝不授权父级工作目录或整个 workspace。交接 Markdown 只放行 `.handoffs/handoffs/*.md` 与 `.handoffs/receipts/*.md`，严禁放行 `.handoffs/**`（保护 `.secrets/`、`.locks/`、`logs/` 等运行态内容）。
 
 ### 4. 提交门禁
 
@@ -79,6 +90,16 @@ baton-worktree audit --strict --json
 ```
 
 逐项确认提交范围、基准差异、验证证据、Scope、代码审查结果及目标分支。Scope 重叠或 Scope 越界告警须先由任务负责人判定；审计工具不能代替审查或合并授权。
+
+### 5.1 只读复核零写契约
+
+审阅/验收类命令（`git status`、静态检查、测试）理论只读，但 `git status` 默认会刷新 `.git/index`。用零写复核实证对目标工作树零写入：
+
+```bash
+baton-worktree verify-zero-write <worktree-dir> [--shadow <relpath>]... -- <cmd> [args...]
+```
+
+该命令外置 `/tmp`、隔离 `HOME/XDG_*/GIT_CONFIG_GLOBAL`、默认 `GIT_OPTIONAL_LOCKS=0`，可选 `--shadow` 物化可写运行态文件，并以 `find "$W" -newer "$MARKER"` 实证目标树零写；发现写入即非零退出。零写复核失败不得以「命令未抛异常」宣称只读通过。
 
 ### 6. 验收后回收
 
@@ -104,7 +125,7 @@ baton-worktree prune <ticket-id>
 
 | 锁 | 当前配置 | 状态与边界 |
 |---|---|---|
-| 1. 生命周期 | `units/worktree` 提供 `allocate/list/audit/scope/status/prune`；本 SOP 串接整合前后流程 | 能力已实现；每个新 Worktree 须带 Scope，TTL 只触发复查 |
+| 1. 生命周期 | `units/worktree` 提供 `allocate/create/list --all/audit/scope/status/prune/verify-zero-write`；本 SOP 串接整合前后流程 | 能力已实现；每个新 Worktree 须带 Scope，TTL 只触发复查；`create` 走三段式白名单并硬拦截 main/master |
 | 2. 提交门禁 | `.githooks/pre-commit.d/15-worktree-scope` 经 `.githooks/pre-commit` 分发器运行 | 已配置；现有 `core.hooksPath=.githooks`，仍须以真实越界提交验证阻断 |
 | 3. 写入前 | Codex 项目 Hook；另有 WorkBuddy / Antigravity 可选模板 | Codex 适配器覆盖原生文件编辑与可识别文件类 MCP 工具，仍需在 `/hooks` 审阅信任；WorkBuddy / Antigravity 模板尚未在本仓客户端加载核验；任意 Shell 与未知 MCP 写入是已知旁路 |
 | 4. 远端保护 | GitHub `main` Ruleset `28924481` | 已验证：active；强制 PR、要求对话解决、禁止删除/强推、无 bypass。单写权限协作者且无 PR CI，因此未设审批数/状态检查；以 GitHub API 回读为证（2026-12-07） |
