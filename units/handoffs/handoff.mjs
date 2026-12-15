@@ -111,8 +111,15 @@ function extractPositionalArgs(args, valFlags = []) {
 }
 
 function newTicketBody(args, defaultBody) {
-  const inlineBody = flagValue(args, '--body');
-  const bodyFile = flagValue(args, '--body-file');
+  const optionValue = (name) => {
+    for (let i = 0; i < args.length; i += 1) {
+      if (args[i] === name) return args[i + 1] ?? '';
+      if (args[i].startsWith(`${name}=`)) return args[i].slice(name.length + 1);
+    }
+    return undefined;
+  };
+  const inlineBody = optionValue('--body');
+  const bodyFile = optionValue('--body-file');
   if (inlineBody !== undefined && bodyFile !== undefined) {
     console.error('参数 --body 与 --body-file 不能同时使用。');
     process.exit(2);
