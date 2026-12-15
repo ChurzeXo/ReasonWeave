@@ -37,6 +37,7 @@ graph TD
     PREFLIGHT -.->|"可协同编排 (pre-commit.d)"| ORPHAN
     HANDOFFS -.->|"闭环回执可联动"| BACKLOG
     MCPSERVER -.->|"提供只读会话与 worktree 投影"| SKILLS
+    MCPSERVER -.->|"baton_new 正文透传到 CLI"| HANDOFFS
 ```
 
 ## 2. Unit 详细清单与演进节奏
@@ -62,3 +63,4 @@ graph TD
    - 当 `handoffs` 调度契约变动影响到回执模板或 backlog 联动时，需在 `group/contracts/` 记录契约变更。
    - 跨 Unit 的重大架构与协作决策，须在 `group/architecture/adr/` 沉淀并冻结架构决策记录（ADR）。
    - 禁止在修改一个 Unit 时隐式篡改其他 Unit 的既有行为。
+   - MCP `baton_new` 的可选正文参数由 MCP Server 透传给 `units/handoffs` CLI；工单 frontmatter 与 draft 状态仍由 Handoffs 引擎创建并维护。
