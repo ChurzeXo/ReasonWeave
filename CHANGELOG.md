@@ -1,5 +1,24 @@
 # ReasonWeave Release Notes
 
+## [2.18.0] - 2026-12-15
+
+### ① 摘要与桩、MCP 影响
+
+落地 ADR-0038「托管 Worktree 协作规范增强」，新增托管树创建（`create`）、来源三分类（`main / managed / legacy-external`）、零写复核（`verify-zero-write`）与会话 lane 解析。接入桩正文未变，无需运行 `baton install`；`baton-worktree` 新增 `create` / `verify-zero-write` 子命令，MCP 工具契约未变。
+
+### ② 按 Unit 变更
+
+- worktree 新增 `create <type>/<scope>/<desc>`（三段式分支白名单 + 硬拦截 main/master + 强制落仓内 `.worktrees/<slug>`）；`list --all` / `audit` 来源归一化为 `main / managed / legacy-external`，存量旧树只读兼容、绝不搬迁；`prune` 对 legacy-external 按路径原地清理；新增 `verify-zero-write` 零写复核（隔离 HOME/XDG + `GIT_OPTIONAL_LOCKS=0` + mtime 实证）；scope-hook 在事件带 sessionId 缺 lane 时从会话文件解析 owner。
+- playbook §24 四锁 SOP 沉淀单写者铁律 / `.git` 只读 / 旧树不搬迁 / 复核零写契约；`rw init` 模板开箱即用。
+
+### ③ E1 实测证据
+
+在合入 main 的候选代码上，`npm test` 退出 0（104 pass / 17 suites / 0 fail）；worktree 套件 30/30、cli-contract 50/50 通过；七个功能/测试/文档提交均过 pre-commit 三门禁（10-review-gate + 15-worktree-scope + 30-orphan-guard）；CI `workspace.yml` governance job 全绿。
+
+### ④ 注意事项
+
+升级后 `baton-worktree` 新增 `create` / `verify-zero-write` 子命令；存量仓外旧树保持只读兼容、不自动搬迁，如需清理须按路径对 legacy-external 原地操作。
+
 ## [2.17.3] - 2026-12-15
 
 ### ① 摘要与桩、MCP 影响
