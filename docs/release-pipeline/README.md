@@ -11,6 +11,7 @@
 | `scripts/verify-release.mjs` | `scripts/verify-release.mjs` | 发布后五项核验门禁 |
 | `tests/release-verify.test.mjs` | `tests/release-verify.test.mjs` | 核验门禁单测（17 项） |
 | `tests/extract-release-notes.test.mjs` | `tests/extract-release-notes.test.mjs` | 提取脚本单测（7 项） |
+| `tests/release-workflow-policy.test.mjs` | `tests/release-workflow-policy.test.mjs` | 工作流补发前置与并发串行策略测试（2 项） |
 | `landing-snippets.md` | （不复制，作落库指南） | 目标仓 AGENTS.md / README.md 的「发布」片段 |
 | `LANDING-PROMPT.md` | （不复制，作落地指令） | 可直接投喂给目标仓 Agent 的配置提示词 |
 
@@ -48,12 +49,13 @@
 - 第 2 项是**祖先判据**不是「等于 main HEAD」——发版后 main 继续前进属正常，严格相等会误报。
 - npm 发布是**异步**的：CLI 返回 `+ pkg@ver` 只代表提交成功，registry 可见要 1–3 分钟；且版本未生效时 `dist-tags` 仍返回旧 `latest`，故重试条件必须是「`latest != 目标版本`」。
 - 工作流在核验前**显式 `git fetch origin main`**——tag 触发时 checkout 处于 detached HEAD，`origin/main` 不保证在场。
+- `workflow_dispatch` 仅用于已推送 tag 的失败续办：工作流在其后的测试与发布前校验必须从 `main` 触发、远端 tag 存在、`main` 与 tag 的 `package.json` 均为目标版本、tag 提交是 `origin/main` 祖先，然后 `git checkout --detach` 到 tag commit 源码。tag 发布与续办共用单一 `concurrency` 组串行。**禁止手工 `npm publish` 或 `gh release create`。**
 
 ## 验证
 
 ```bash
-node --test tests/release-verify.test.mjs tests/extract-release-notes.test.mjs
-# 24/24 通过
+node --test tests/release-verify.test.mjs tests/extract-release-notes.test.mjs tests/release-workflow-policy.test.mjs
+# 26/26 通过
 ```
 
 ## 发版操作序列（人机分工）

@@ -1,8 +1,8 @@
 name: Publish Package to npm
 
-# 单一发版入口：推送 v* tag 即完成 test → pack → npm publish → GitHub Release → 四对象核验。
+# 单一发版入口：推送 v* tag 即完成 test → pack → npm publish → GitHub Release → 五项核验。
 # 创建 Release 不再触发本工作流，避免「反向触发 + 包已存在」的长期红灯。
-# workflow_dispatch 仅用于 tag 已推但工作流未跑成功的补发场景。
+# workflow_dispatch 仅用于已推送 tag 的失败续办；恢复前置条件在发布前强制校验。
 on:
   push:
     tags:
@@ -16,6 +16,11 @@ on:
 
 permissions:
   contents: write
+
+concurrency:
+  # tag 发布与 workflow_dispatch 续办必须串行，否则幂等检查可能并发穿透。
+  group: publish-package
+  cancel-in-progress: false
 
 jobs:
   publish:
@@ -39,9 +44,11 @@ jobs:
 
       - name: Resolve version
         id: ver
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            VERSION="${{ inputs.version }}"
+            VERSION="$INPUT_VERSION"
           else
             VERSION="${GITHUB_REF_NAME#v}"
           fi
@@ -57,6 +64,39 @@ jobs:
             echo "版本不一致: tag/输入=$TARGET, package.json=$PKG_VERSION"
             exit 1
           fi
+
+      - name: Validate workflow_dispatch recovery source
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          TARGET_VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "workflow_dispatch 只允许从 main 续办"
+            exit 1
+          fi
+
+          git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
+          git fetch --no-tags origin "refs/tags/v${TARGET_VERSION}:refs/tags/v${TARGET_VERSION}"
+
+          TAG_COMMIT=$(git rev-parse "refs/tags/v${TARGET_VERSION}^{commit}")
+          MAIN_VERSION=$(git show origin/main:package.json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).version))')
+          TAG_VERSION=$(git show "${TAG_COMMIT}:package.json" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).version))')
+
+          if [ "$MAIN_VERSION" != "$TARGET_VERSION" ]; then
+            echo "main package.json=$MAIN_VERSION，目标版本=$TARGET_VERSION；拒绝补发"
+            exit 1
+          fi
+          if [ "$TAG_VERSION" != "$TARGET_VERSION" ]; then
+            echo "tag v$TARGET_VERSION package.json=$TAG_VERSION；拒绝补发"
+            exit 1
+          fi
+          git merge-base --is-ancestor "$TAG_COMMIT" origin/main || {
+            echo "tag v$TARGET_VERSION 不在 origin/main 历史中；拒绝补发"
+            exit 1
+          }
+
+          # 续办必须重放 tag 的确切源码，不能发布 tag 之后 main 上的其他改动。
+          git checkout --detach "$TAG_COMMIT"
 
       - name: Link CLIs
         run: npm link
@@ -119,7 +159,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Verify four release objects
+      - name: Verify five release objects
         # --wait：npm 发布后 registry 异步生效（实测 v2.11.1 约 155s 才可见），
         # 裸查询会 404 导致假红灯。只对 npm 两项重试，git/gh 仍单次判定。
         run: node bin/lab.mjs release verify "${{ steps.ver.outputs.version }}" --wait

@@ -69,65 +69,49 @@
 
 ## 5. npm 发布与 registry 核验
 
-> 正式入口：tag push 触发的工作流自动完成本节与第 6 节。仅当 OTP 阻断或工作流失败需补发时，才在官方终端手工执行本节命令，或用 `workflow_dispatch(version)` 补发（对应 tag 必须已推送）。
-> 发布动作幂等：npm 精确版本已存在即跳过 `publish`，重跑工作流不得因「已发布」失败，也不得重复发版。
+> 正式入口只有推送 `vX.Y.Z` tag。工作流幂等地发布 npm 并创建 GitHub Release。**禁止 Agent 或维护者绕过工作流手工运行 `npm publish` 或 `gh release create`**；失败时从最后一个成功阶段续办，不重打 tag。
 
-1. 在仓库根目录确认 `pwd` 与 `package.json`，确认 `npm config get registry` 指向预期 registry；ReasonWeave 公共包使用 `https://registry.npmjs.org/`。
-2. 用刚刚验证过的 `main`/tag 发布：
+`workflow_dispatch(version)` 仅供已推送 tag 的工作流失败后续办，且必须从 `main` 触发；工作流在任何测试、打包或发布步骤前会验证远端 tag 存在、tag 包版本匹配、tag commit 已进入 `origin/main`，并验证 `origin/main/package.json` 仍是目标版本。通过后从 tag commit 的确切源码运行。任一条件不满足即停止，不能用它回填已前进到下一版本的 `main`，也不得从特性分支或旧提交触发。tag 发布与续办共用单一 `concurrency` 组串行，避免幂等检查被并发穿透。
 
-   ```bash
-   npm publish --access public
-   ```
-
-3. 看到 `+ reasonweave@X.Y.Z` 时，记录为 **npm CLI 报告上传成功**，然后仍需分别核验具体版本和默认 dist-tag：
+1. tag 工作流中的 Publish 步骤是唯一执行 npm 上传的位置。若失败，先读取失败步骤和 npm 端状态；确认凭证/权限问题后修复工作流配置，再按上述 `workflow_dispatch` 前置条件续办。OTP、安全密钥或登录由维护者在官方终端处理，Agent 不索要验证码，也不改为手工发布。
+2. 在官方工作流完成后，分别查询 npm 精确版本和 `latest`：
 
    ```bash
    npm view reasonweave@X.Y.Z version --registry=https://registry.npmjs.org/
    npm view reasonweave dist-tags --json --registry=https://registry.npmjs.org/
    ```
 
-4. 若立即查询仍显示旧版本：先确认查询的是同一 registry；检查**精确版本**是否可见，再检查 `latest`。记录命令、时间和实际结果，稍候重查 registry/CDN 索引；`latest` 暂未更新不等于精确版本未上传。
-5. 若 CLI 明确返回 `+ reasonweave@X.Y.Z`，但精确版本短暂 404：不要重复发布同一版本，也不要直接宣称已在 registry 可见。先保留 tag 与成功输出，重查 registry；若持续不一致，报告为发布结果待核验并调查 registry/权限/发布目标。npm 版本不可覆盖。
-6. 仅当精确版本已存在、确认该版本应成为默认版本且当前 `latest` 仍错误时，才核对授权后执行 `npm dist-tag add reasonweave@X.Y.Z latest`，再复查 dist-tags。
-7. OTP、安全密钥或交互式登录由用户在自己的终端/浏览器完成；绝不要求用户把验证码粘贴到聊天，也不尝试绕过 2FA。
+3. 发布后 registry 仍可能延迟传播。CI 的 `lab release verify --wait` 对精确版本和 `latest` 按 15 秒间隔重查，默认 20 次；每条 npm 请求最长等待 20 秒，若每次都遇到网络超时，单项检查最久约 11 分钟。没有 `--wait` 时只查一次。精确版本与 dist-tag 必须分别观察，`latest` 仍旧不代表精确版本未上传。
+4. 若本机 `lab release verify` 因 stale `origin/main`、npm TLS/超时或 GitHub API 不可达失败，先记录失败项和原始错误；网络恢复后执行 `git fetch origin --prune`，再运行 `lab release verify X.Y.Z --wait`。不要把本机网络错误解释为发布对象缺失，也不要因此手工发布或建 Release。若本机暂时无法访问服务，以官方 Actions 中**最终核验步骤本身成功且 5/5 全绿**作为该次发布的联网证据；未看到该结果前仍标记待核验。
+5. 如果需要在网络受限机器上安装已发布包，首选恢复 npm registry 连接后运行 `npm install -g reasonweave@X.Y.Z`。不得直接安装当前分支或未核实的本地包。只有能从可信 npm registry 元数据取得该版本的 `dist.integrity` 与 `gitHead` 时，才可从干净的精确 tag 工作树 `npm pack`，确认 `gitHead` 等于 tag commit 且本地包的 SHA-512 integrity 与 registry 完全一致后，从该 tarball 安装；npm cache 权限错误时使用临时独立 cache，不递归更改整个用户 cache 的所有权。
 
 ## 6. 创建 GitHub Release
 
-Git tag 不会自动生成 GitHub Release。npm 发布成功也不会更新 GitHub Releases 页面。正式流程由工作流在 npm 发布后基于**同一个 tag**自动创建 Release（说明取自根 `CHANGELOG.md` 对应版本段，已存在则跳过）；仅在工作流失败或手工补发时执行下列命令：
-
-```bash
-gh release create "vX.Y.Z" \
-  --title "ReasonWeave vX.Y.Z" \
-  --notes-file <release-notes.md>
-```
-
-- `<release-notes.md>` 应来自根 `CHANGELOG.md` 的该版本记录，遵守 Release Notes 四段模板，不写未经验证的结果。
-- 不在 GitHub UI 中另建相同版本的新 tag；选择现有 `vX.Y.Z`。
-- GUI 流程：仓库 **Releases → Draft a new release → Choose a tag 选择现有 `vX.Y.Z` → 填标题与发布说明 → Publish release**。
-- 完成后核验：
+Git tag 不会自动生成 GitHub Release。正式流程由同一 tag 触发的工作流在 npm 步骤后创建 Release，说明取自根 `CHANGELOG.md` 对应版本段，已存在则跳过。**禁止手工运行 `gh release create` 或在 UI 新建/发布 Release**，否则会绕开单一入口并与幂等工作流竞争。若 Release 步骤失败，修复工作流权限/配置，再按 §5 的 `workflow_dispatch` 恢复条件重跑整条门禁。完成后只读核验：
 
   ```bash
   gh release view "vX.Y.Z" --repo ChurzeXo/ReasonWeave
   gh release list --repo ChurzeXo/ReasonWeave --limit 10
   ```
 
-  确认 `tagName` 为 `vX.Y.Z`、说明对应本次 changelog；只有此时 GitHub Releases 页面才会列出该版本。
+确认 `tagName` 为 `vX.Y.Z`、说明对应本次 changelog 且不是 draft/prerelease；只有此时 GitHub Releases 页面才会列出该版本。
 
 ## 7. 发布后收尾与异常恢复
 
-1. 运行 `lab release verify X.Y.Z`（CI 用 `--json`）作为强制收尾门禁：逐项查询发布提交已进入 `origin/main` 历史（`git merge-base --is-ancestor`，合并策略无关；PR 审查由 branch protection 保证）、tag 解引用指向、npm 精确版本、dist-tag、正式非草稿 Release。任一项缺失即 exit 1，**不得口头宣称发布完成**；核验通过后写入交付记录。
-2. 核对新版本命令后按授权运行只读 `lab sync-consumers <parent>` 和 `lab doctor`。记录结果与退出码。逐仓升级须独立授权。
-3. **只从最后一个已验证阶段续办**：OTP 阻断后不重打 tag；npm 成功后不重复 publish；Release 创建失败后复用已有 tag 和包继续创建 Release。
-4. 终端成功行、网页缓存、`latest` 标签和 GitHub Release 页面可能处于不同传播状态。分别记录观测值，不把一种状态说成另一种状态，也不把尚未观测到的 CDN 延迟当作确定根因。
+1. 运行 `lab release verify X.Y.Z --wait` 作为强制收尾门禁：逐项核验发布提交已进入 `origin/main` 历史（`git merge-base --is-ancestor`）、远端 tag、npm 精确版本、`latest`、正式非草稿 Release。CI 用 `--json`。任一项缺失即 exit 1；在网络可用的环境继续核验，或记录官方 CI 最终核验步骤的 5/5 结果，不能用单条成功日志代替。
+2. 安装已发布版本后运行 `npm list -g reasonweave --depth=0`、`lab --version`、`lab doctor --json`。运行 `lab consumer inspect --json` 检查 ReasonWeave 自身载体；在最新 `origin/main` 上检查，不要为了更新过期任务分支而覆盖它。自身受管载体为 `CURRENT` 时不需要再同步。
+3. `lab sync-consumers <parent>` 是显式父目录下直接子项目的**只读清点**，不写文件、Hook 或链接，也没有批量更新模式。若另获逐仓更新授权，每个消费仓都要在独立干净任务树运行 `lab consumer inspect --json` 与 `lab consumer plan --json`；只有 `canApply=true`、Scope 与 owner 匹配且该计划获授权时才用 `lab consumer apply PLAN TICKET OWNER`。脏工作树、自定义内容、`MANUAL_REVIEW_REQUIRED`、`WRITE_PROTECTED` 或 `SCOPE_REQUIRED` 都阻止自动写入，必须保留原改动并单仓人工审查。
+4. **只从最后一个已验证阶段续办**：不重打已推送 tag，不手工重复 publish 或创建 Release；只在 §5 条件满足时使用 `workflow_dispatch`。
+5. npm CLI、本地终端、Actions、浏览器缓存和 npm dist-tag 可能呈现不同传播状态。分别记录命令、环境、时间和实际结果；网络失败保留为 `NOT_VERIFIED`，不要推断对象缺失或臆测 CDN 根因。
 
 ## DoD
 
 - PR 的 merge 状态与 `main` 提交已核验；
 - 正式 tag 指向已合入 `main` 的预期 commit；
-- npm 精确版本、dist-tag 状态均有真实查询结果；
+- npm 精确版本、dist-tag 状态均有真实查询结果；本机不可达时保留官方 CI 最终五项核验日志与本机 `NOT_VERIFIED` 错误；
 - 若任务包含 GitHub Release，Release 已基于同一个 tag 创建并核验；
-- `lab release verify X.Y.Z` 已执行且 exit 0（五项全通过），`--json` 报告已留存；
-- 发布门禁、包内容和本地消费方收尾结果均如实记录；
+- `lab release verify X.Y.Z --wait` 已执行且 exit 0，或官方 Actions 内同一门禁最终 5/5 成功且本机阻断已如实记录；
+- 发布门禁、包完整性、ReasonWeave 自身载体及只读消费方清点结果均如实记录；
 - 旧分支/Worktree 的改动已迁移或明确保留，清理动作没有丢失唯一副本。
 
 ## 官方参考
