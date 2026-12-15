@@ -32,6 +32,15 @@
 
 ## [Unreleased]
 
+### Added
+- **托管树创建 `create`**：新增 `baton-worktree create <type>/<scope>/<desc>`，三段式分支经前缀白名单 `feat/fix/docs/test/chore/arch` 校验，硬拦截 `main/master`，slug 经安全白名单校验并强制落仓内 `.worktrees/<slug>`，拒绝路径逃逸与已存在路径；共享运行时软链支持 `--link-runtime <dir>` 扩展。
+- **来源显式分类**：`list --all` / `audit` 将来源归一化为 `main / managed / legacy-external`（`legacyKind` 保留 `codex/sibling/other` 细节）；存量仓外旧树只读兼容、绝不搬迁，`prune` 对 `legacy-external` 按路径原地安全清理并支持 `--delete-branch`（只 `-d` 不强删）。
+- **零写复核 `verify-zero-write`**：新增 `baton-worktree verify-zero-write <W> [--shadow <relpath>]... -- <cmd>`，外置 `/tmp`、隔离 `HOME/XDG_*/GIT_CONFIG_GLOBAL`、默认 `GIT_OPTIONAL_LOCKS=0`，可选影子副本，以 `find "$W" -newer "$MARKER"` 实证目标树零写入。
+
+### Changed
+- **Scope Hook 会话 lane 解析**：事件携带 `sessionId` 而环境缺 `HANDOFF_LANE` 时，从主仓根 `.handoffs/.sessions/<sessionId>.json` 解析已锁定 lane 作为 owner，避免 `owner_mismatch` 误拦。
+- 新增 `create` / `verify-zero-write` 单测与 Scope Hook 会话 lane 解析回归测试。
+
 ## [2.10.0] - 2026-12-09
 
 ### Fixed & Changed

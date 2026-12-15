@@ -22,12 +22,13 @@
 
 ## 2. 核心特性
 
-1. **零配置极速分配（Allocate）**：
-   - 自动在 `.worktrees/<ticket-id>` 创建独立物理检出并挂载 `ticket/<ticket-id>` 分支；
-   - 自动维护 `.gitignore` 与依赖缓存软链接（`node_modules`、`target`、`.venv`）；
+1. **零配置极速分配（Allocate / Create）**：
+   - `allocate <ticket-id>` 自动在 `.worktrees/<ticket-id>` 创建独立物理检出并挂载 `ticket/<ticket-id>` 分支；
+   - `create <type>/<scope>/<desc>` 以三段式分支（前缀白名单 `feat/fix/docs/test/chore/arch`）创建托管树，硬拦截 `main/master`，强制落仓内 `.worktrees/<slug>`；
+   - 自动维护 `.gitignore` 与依赖缓存软链接（`node_modules`、`target`、`.venv`，可 `--link-runtime` 扩展）；
    - 支持可选 `--scope` / `--exclude` / `--ttl-hours` / `--owner` 约束声明。
 2. **全景巡检与防混装（Audit / List --all）**：
-   - 基于 `git worktree list --porcelain` 统一盘点 `.worktrees/` 与外部目录（`.codex/worktrees/*`、`../<repo>-worktrees/*` 等）；
+   - 基于 `git worktree list --porcelain` 统一盘点 `.worktrees/` 与外部目录（`.codex/worktrees/*`、`../<repo>-worktrees/*` 等），显式分类 `main / managed / legacy-external`（`legacyKind` 保留 `codex/sibling/other` 细节）；
    - 自动计算相对基准分支的 `ahead/behind`、HEAD 是否已合入 `main`（僵尸树识别）、未提交 `dirty` 数与超期 TTL 告警（默认 72h）；
    - 检出 **Scope 越界修改** 与 **跨活跃 worktree 热点文件重叠预警**（支持 `--strict` / `--fail-on` 阻断退出）。
 3. **零工作区污染 Scope 管理与单树快速拦截（Scope / Scope Check）**：
@@ -39,6 +40,10 @@
    - 任意 Bash / `run_command` 脚本不做不可靠的静态写路径猜测，默认不由该 Hook 覆盖。消费方必须在四锁记录中写明此旁路，并用沙箱、提交门禁等措施补足；不能将模板存在视为锁已验证。
 5. **安全闭环回收（Prune）**：
    - 工单验收合并后，安全卸载工作目录、Scope 元数据与关联分支；未提交/未合并改动保护需显式 `--force`。
+   - `legacy-external` 仓外旧树只读兼容、绝不搬迁，按路径原地安全清理并支持 `--delete-branch`（只 `-d` 不强删）。
+6. **只读复核零写验证（Verify-Zero-Write）**：
+   - `verify-zero-write <W> [--shadow <relpath>]... -- <cmd>` 外置 `/tmp`、隔离 `HOME/XDG_*/GIT_CONFIG_GLOBAL`、默认 `GIT_OPTIONAL_LOCKS=0` 阻止 `git status` 刷新 `.git/index`；
+   - 可选 `--shadow` 物化可写运行态文件，并以 `find "$W" -newer "$MARKER"` 实证目标树零写入；发现写入即非零退出。
 
 ---
 
@@ -48,7 +53,10 @@
 # 1. 为工单分配隔离工作区（可选绑定允许修改的 glob 范围）
 baton-worktree allocate 05-feat-login --scope "src/auth/**,tests/auth/**" --owner arch --session-id "$BATON_SESSION_ID"
 
-# 2. 列出隔离工作区（--all 包含外部宿主的 worktree）
+# 1b. 以三段式分支创建托管树（硬拦截 main/master，强制落仓内 .worktrees/<slug>）
+baton-worktree create feat/auth/login --scope "src/auth/**" --owner impl --base main [--link-runtime .uv]
+
+# 2. 列出隔离工作区（--all 显式分类 main / managed / legacy-external）
 baton-worktree list [--all] [--json]
 
 # 3. 全景巡检：僵尸树 / dirty / TTL / Scope 越界 / 热点文件重叠
@@ -77,6 +85,10 @@ baton-worktree status 05-feat-login
 
 # 6. 任务完成安全回收
 baton-worktree prune 05-feat-login
+
+# 7. 只读复核零写验证（实证目标树零写入，失败非零退出）
+baton-worktree verify-zero-write .worktrees/05-feat-login -- git status --short
+baton-worktree verify-zero-write .worktrees/05-feat-login --shadow .pytest_cache -- pytest
 ```
 
 三种宿主适配器均调用上述 Scope CLI；`--host` 控制各自 Hook 的输入/输出协议。建议配置 `--require-scope --protect-main`，并由消费方按本仓策略设置 `--allow-main`。WorkBuddy 配置使用 `.codebuddy/settings.json`；Antigravity App、CLI 和 IDE 使用工作区 `.agents/hooks.json`；Codex 使用 `.codex/hooks.json`。模板命令中的 `$(lab path worktree)` 适用于 POSIX shell，Windows 消费方应替换为 ReasonWeave Unit 的绝对路径。
@@ -104,13 +116,14 @@ WorkBuddy 在新设备安装 ReasonWeave 或升级既有设备时，可复制仓
   │   └── reasonweave-worktree-scopes/  # Scope 声明存储（零工作区污染）
   ├── .gitignore                        # 自动声明 .worktrees/
   └── .worktrees/                       # 物理隔离目录（Git 忽略）
-      ├── ticket-101/                   # 分支: ticket/ticket-101
+      ├── ticket-101/                   # allocate 分支: ticket/ticket-101
+      ├── feat-demo-smoke/              # create 分支: feat/demo/smoke (slug 化)
       └── ticket-102/
 ```
 
 ### 安全兼容说明
 
-allocate 使用原样的合法任务 ID，始终登记 Scope。重入不覆盖已有登记，指定不同 owner 或范围时先协调。外部树用 scope set ID --path PATH 显式绑定。prune 要求登记、分支和路径一致，即使 --force 也保留锁定、含忽略文件及未知目录。旧树先人工核验再补登记。--force 仍可丢弃已登记分支的普通脏改动和提交，仅限明确授权的手工操作。自动化不得调用强删或 clean-all。
+allocate 使用原样的合法任务 ID，始终登记 Scope。create 以三段式分支（前缀白名单 `feat/fix/docs/test/chore/arch`，小写）创建托管树，硬拦截 `main/master`，slug 经安全白名单校验并强制落仓内 `.worktrees/`。重入不覆盖已有登记，指定不同 owner 或范围时先协调。外部树用 scope set ID --path PATH 显式绑定，`list --all` / `audit` 统一归类为 `legacy-external`（`legacyKind` 保留 `codex/sibling/other` 细节），只读兼容、绝不搬迁，回收按路径原地安全清理。prune 要求登记、分支和路径一致，即使 --force 也保留锁定、含忽略文件及未知目录。旧树先人工核验再补登记。--force 仍可丢弃已登记分支的普通脏改动和提交，仅限明确授权的手工操作。自动化不得调用强删或 clean-all。
 
 ### Delivery v1 (opt-in)
 
