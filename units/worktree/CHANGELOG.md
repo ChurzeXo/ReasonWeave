@@ -25,6 +25,11 @@
 
 ## [Unreleased]
 
+### Fixed & Changed
+- Scope Hook 对每个目标文件按真实路径解析对应 Git worktree，仓外非 Git artifact 不再套用当前仓主干策略；软链指回主仓仍按真实目标拦截。
+- `scope check` 新增重复 `--file`、owner lane / writer session 校验与 `owner_mismatch` 拒绝；保留旧 `--files` 逗号列表兼容。
+- 三宿主示例将主干交接白名单收窄到 `.handoffs/handoffs/*.md` 和 `.handoffs/receipts/*.md`，补充 Codex `.git` 最小写权限说明。
+
 ## [2.10.0] - 2026-12-09
 
 ### Fixed & Changed

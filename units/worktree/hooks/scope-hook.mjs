@@ -124,9 +124,6 @@ function classifyWrite(host, event) {
     files = collectPaths(tool.args, 0, [], TEXT_PAYLOAD_KEYS_BY_TOOL[normalizedName] || null);
   }
   if (!files.length) return { error: `Scope guard cannot identify a target path for ${tool.name}; write blocked.` };
-  if (files.some((file) => file.includes(','))) {
-    return { error: 'Scope guard cannot safely represent a target path containing a comma; write blocked.' };
-  }
   return { files };
 }
 
@@ -140,11 +137,44 @@ function eventCwd(host, event) {
   return '';
 }
 
+function resolveExistingRealpath(targetPath) {
+  const absolute = path.resolve(targetPath);
+  try { return fs.realpathSync(absolute); } catch {}
+  const pending = [];
+  let current = absolute;
+  while (true) {
+    const parent = path.dirname(current);
+    if (parent === current) return absolute;
+    pending.unshift(path.basename(current));
+    current = parent;
+    try { return path.join(fs.realpathSync(current), ...pending); } catch {}
+  }
+}
+
+function findGitRoot(directory) {
+  let probeDir = path.resolve(directory);
+  while (true) {
+    try {
+      if (fs.statSync(probeDir).isDirectory()) break;
+    } catch {}
+    const parent = path.dirname(probeDir);
+    if (parent === probeDir) return { root: '' };
+    probeDir = parent;
+  }
+  probeDir = resolveExistingRealpath(probeDir);
+  const result = spawnSync('git', ['-C', probeDir, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' });
+  if (result.error) return { error: result.error.message };
+  if (result.status !== 0 || !result.stdout.trim()) return { root: '' };
+  return { root: resolveExistingRealpath(result.stdout.trim()) };
+}
+
 function runScopeCheck(repoRoot, file, options) {
-  const args = [WORKTREE_BIN, 'scope', 'check', '--path', repoRoot, '--files', file, '--json'];
+  const args = [WORKTREE_BIN, 'scope', 'check', '--path', repoRoot, '--file', file, '--json'];
   if (options.requireScope) args.push('--require-scope');
   if (options.protectMain) args.push('--protect-main');
   if (options.allowMain) args.push('--allow-main', options.allowMain);
+  if (options.owner) args.push('--owner', options.owner);
+  if (options.sessionId) args.push('--session-id', options.sessionId);
   const result = spawnSync(process.execPath, args, {
     cwd: repoRoot,
     encoding: 'utf8',
@@ -196,14 +226,37 @@ export function runScopeHook(host, args = process.argv.slice(2)) {
     outputDenied(host, 'Scope guard could not identify the active worktree; write blocked.');
     return;
   }
-  const rootResult = spawnSync('git', ['-C', cwd, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' });
-  if (rootResult.status !== 0 || !rootResult.stdout.trim()) {
+  const currentRepo = findGitRoot(resolveExistingRealpath(cwd));
+  if (currentRepo.error || !currentRepo.root) {
     outputDenied(host, 'Scope guard could not identify the active Git worktree; write blocked.');
     return;
   }
-  const repoRoot = rootResult.stdout.trim();
+  const optionsWithIdentity = {
+    ...options,
+    owner: process.env.HANDOFF_LANE || '',
+    sessionId: event.session_id || event.sessionId || event.thread_id || event.threadId
+      || event.conversation_id || event.conversationId || process.env.BATON_SESSION_ID
+      || process.env.CODEX_THREAD_ID || process.env.CODEX_SESSION_ID
+      || process.env.WORKBUDDY_CONVERSATION_ID || process.env.WORKBUDDY_SESSION_ID
+      || process.env.ANTIGRAVITY_CONVERSATION_ID || '',
+  };
   for (const file of request.files) {
-    const reason = runScopeCheck(repoRoot, file, options);
+    const absoluteFile = resolveExistingRealpath(path.resolve(cwd, file));
+    let targetDir = absoluteFile;
+    try {
+      if (!fs.statSync(absoluteFile).isDirectory()) targetDir = path.dirname(absoluteFile);
+    } catch {
+      targetDir = path.dirname(absoluteFile);
+    }
+    const targetRepo = findGitRoot(targetDir);
+    if (targetRepo.error) {
+      outputDenied(host, `Scope guard could not resolve the target Git worktree: ${targetRepo.error}`);
+      return;
+    }
+    // Host artifact paths and other targets outside Git do not inherit the current repository's branch policy.
+    if (!targetRepo.root) continue;
+
+    const reason = runScopeCheck(targetRepo.root, absoluteFile, optionsWithIdentity);
     if (reason) {
       outputDenied(host, reason);
       return;

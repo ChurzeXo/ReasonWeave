@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$(lab path worktree)/hooks/scope-hook.mjs\" --host workbuddy --require-scope --protect-main --allow-main \"docs/**,*.md\"",
+            "command": "node \"$(lab path worktree)/hooks/scope-hook.mjs\" --host workbuddy --require-scope --protect-main --allow-main \"docs/**,*.md,.handoffs/handoffs/*.md,.handoffs/receipts/*.md\"",
             "timeout": 10
           }
         ]

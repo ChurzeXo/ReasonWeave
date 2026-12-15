@@ -199,6 +199,7 @@ function writeScopeForWorktree(commonDir, wtPath, scopeData) {
     ticketId: scopeData.ticketId ?? prev.ticketId ?? path.basename(wtPath),
     branch: scopeData.branch ?? prev.branch ?? '',
     owner: scopeData.owner ?? prev.owner ?? '',
+    writerSession: scopeData.writerSession ?? prev.writerSession ?? '',
     include: scopeData.include ?? prev.include ?? [],
     exclude: scopeData.exclude ?? prev.exclude ?? [],
     ttlHours: scopeData.ttlHours !== undefined ? scopeData.ttlHours : (prev.ttlHours ?? null),
@@ -446,6 +447,7 @@ function inspectWorktreeDetails(entry, { repoRoot, commonDir, baseRef, ttlHours,
     ttlExceeded,
     scope: scope ? {
       owner: scope.owner || '',
+      writerSession: scope.writerSession || '',
       include: scope.include || [],
       exclude: scope.exclude || [],
       ttlHours: scope.ttlHours ?? null,
@@ -539,6 +541,7 @@ function allocate(ticketId, options = {}) {
         ticketId: cleanId,
         branch: branchName,
         owner: options.owner || '',
+        writerSession: options.writerSession || '',
         include: options.include || [],
         exclude: options.exclude || [],
         ttlHours: options.ttlHours,
@@ -957,9 +960,10 @@ function handleScopeCommand(subArgs) {
     const saved = writeScopeForWorktree(commonDir, targetPath, {
       ticketId: sanitizeId(opts.positionals[0]) || matched?.ticketId || path.basename(targetPath),
       branch: matched?.shortBranch || '',
-      owner: opts.owner || '',
-      include: opts.include || [],
-      exclude: opts.exclude || [],
+      owner: opts.owner,
+      writerSession: opts.writerSession,
+      include: opts.include.length ? opts.include : undefined,
+      exclude: opts.exclude.length ? opts.exclude : undefined,
       ttlHours: opts.ttlHours,
     });
     if (opts.json) {
@@ -988,7 +992,7 @@ function handleScopeCommand(subArgs) {
     console.log(`ℹ️ 暂无 Scope 声明: ${targetPath}`);
   } else {
     console.log(`📌 Worktree Scope (${scope.path}):`);
-    console.log(`   owner=${scope.owner || '-'} | include=[${(scope.include || []).join(', ')}] | exclude=[${(scope.exclude || []).join(', ')}] | ttl=${scope.ttlHours ?? 'default'}`);
+    console.log(`   owner=${scope.owner || '-'} | writerSession=${scope.writerSession || '-'} | include=[${(scope.include || []).join(', ')}] | exclude=[${(scope.exclude || []).join(', ')}] | ttl=${scope.ttlHours ?? 'default'}`);
   }
 }
 
@@ -1140,7 +1144,8 @@ function runScopeCheck(opts = {}) {
   let checkedFiles = [];
   if (opts.hasFilesFlag) {
     mode = 'files';
-    checkedFiles = [...new Set(opts.files.map((f) => normalizeCheckFilePath(f, worktreeRoot)).filter(Boolean))];
+    checkedFiles = [...new Set([...opts.files, ...opts.singleFiles]
+      .map((f) => normalizeCheckFilePath(f, worktreeRoot)).filter(Boolean))];
   } else if (opts.staged) {
     mode = 'staged';
     checkedFiles = [...new Set(getStagedFiles(worktreeRoot))];
@@ -1167,6 +1172,15 @@ function runScopeCheck(opts = {}) {
   if (scope?.baseSha && scope.branch !== branch) violations.push({file:'',reason:'lease_branch'});
   const allowMain = opts.allowMain || [];
   let protectMainBlocked = false;
+
+  if (scope?.owner) {
+    const actualOwner = String(opts.owner || process.env.HANDOFF_LANE || '').trim();
+    if (actualOwner !== scope.owner) violations.push({ file: '', reason: 'owner_mismatch' });
+  }
+  if (scope?.writerSession) {
+    const actualSession = String(opts.sessionId || process.env.BATON_SESSION_ID || '').trim();
+    if (actualSession !== scope.writerSession) violations.push({ file: '', reason: 'owner_mismatch' });
+  }
 
   if (opts.protectMain && isMainBranch) {
     for (const file of checkedFiles) {
@@ -1213,6 +1227,7 @@ function runScopeCheck(opts = {}) {
     checkedFiles,
     scope: scope ? {
       owner: scope.owner || '',
+      writerSession: scope.writerSession || '',
       include: scope.include || [],
       exclude: scope.exclude || [],
       ttlHours: scope.ttlHours ?? null,
@@ -1241,7 +1256,9 @@ function runScopeCheck(opts = {}) {
 
   console.error(`❌ Scope 校验阻断 [${mode}] (分支: ${report.worktree.branch}, 违规: ${violations.length} 项):`);
   for (const v of violations) {
-    if (v.reason === 'protected_main') {
+    if (v.reason === 'owner_mismatch') {
+      console.error('  - [owner_mismatch: 当前 lane 或会话不匹配 Scope 唯一写入方]');
+    } else if (v.reason === 'protected_main') {
       console.error(`  - ${v.file} [protected_main: 禁止直接修改主干分支，未命中 --allow-main 白名单]`);
     } else if (v.reason === 'missing_scope') {
       console.error('  - [missing_scope: 当前特性分支未声明 Scope，--require-scope 已阻断]');
@@ -1251,7 +1268,9 @@ function runScopeCheck(opts = {}) {
       console.error(`  - ${v.file} [outside_include: 超出允许范围 include=[${(scope?.include || []).join(', ')}]]`);
     }
   }
-  if (protectMainBlocked) {
+  if (violations.some((v) => v.reason === 'owner_mismatch')) {
+    console.error('  👉 由 Scope owner 使用 baton-worktree scope set --owner <lane> [--session-id <id>] 显式移交唯一写入权。');
+  } else if (protectMainBlocked) {
     console.error('  👉 请为任务分配独立工作树: baton-worktree allocate <ticket-id> --scope "<globs>"');
   } else if (violations.some((v) => v.reason === 'missing_scope')) {
     console.error('  👉 请先声明当前工作树 Scope: baton-worktree scope set --include "<globs>"');
@@ -1320,10 +1339,10 @@ Baton Worktree CLI — Agent 物理隔离调度引擎 (units/worktree v${WORKTRE
       Scope 越界修改与跨 worktree 热点文件重叠预警。
 
   baton-worktree scope <pause|resume|renew> ID --owner LANE [--path PATH] [--ttl-hours N] [--json]
-  baton-worktree scope <set|show|clear> [<ticket-id>] [--path <dir>] [--include <globs>] [--exclude <globs>] [--ttl-hours <n>] [--owner <lane>] [--json]
+  baton-worktree scope <set|show|clear> [<ticket-id>] [--path <dir>] [--include <globs>] [--exclude <globs>] [--ttl-hours <n>] [--owner <lane>] [--session-id <id>] [--json]
       管理指定 worktree 的允许修改文件范围声明（存放在 .git 公共目录，零工作区污染）。
 
-  baton-worktree scope check [<ticket-id>] [--path <dir>] [--staged] [--files <p1,p2,...>] [--protect-main] [--allow-main <globs>] [--require-scope] [--json]
+  baton-worktree scope check [<ticket-id>] [--path <dir>] [--staged] [--files <p1,p2,...>] [--file <path> ...] [--owner <lane>] [--session-id <id>] [--protect-main] [--allow-main <globs>] [--require-scope] [--json]
       单工作树快速 Scope 与主干写保护拦截（适用于 Git pre-commit 与 AI Agent PreToolUse）；
       只校验目标 worktree，绝不因同仓其他并行 worktree 状态误报。
 
@@ -1342,7 +1361,7 @@ Baton Worktree CLI — Agent 物理隔离调度引擎 (units/worktree v${WORKTRE
 function parseCliArgsStrict(argv) {
   const parsed = parseCliArgs(argv, {
     booleanFlags: ['--json', '--force', '-f', '--all', '-a', '--strict', '--staged', '--protect-main', '--require-scope'],
-    valueFlags: ['--base', '--ttl-hours', '--scope', '--include', '--exclude', '--owner', '--path', '--fail-on', '--files', '--allow-main'],
+    valueFlags: ['--base', '--ttl-hours', '--scope', '--include', '--exclude', '--owner', '--session-id', '--path', '--fail-on', '--files', '--file', '--allow-main'],
   });
   if (!parsed.ok) {
     console.error(`❌ ${parsed.message}`);
@@ -1365,11 +1384,13 @@ function parseCliArgsStrict(argv) {
   for (const val of (parsed.multiValues['--exclude'] || [])) {
     exclude.push(...parsePatterns(val));
   }
-  const hasFilesFlag = (parsed.multiValues['--files'] || []).length > 0;
+  const hasFilesFlag = (parsed.multiValues['--files'] || []).length > 0
+    || (parsed.multiValues['--file'] || []).length > 0;
   const files = [];
   for (const val of (parsed.multiValues['--files'] || [])) {
     files.push(...parsePatterns(val));
   }
+  const singleFiles = (parsed.multiValues['--file'] || []).map((val) => String(val).trim()).filter(Boolean);
   const allowMain = [];
   for (const val of (parsed.multiValues['--allow-main'] || [])) {
     allowMain.push(...parsePatterns(val));
@@ -1388,8 +1409,11 @@ function parseCliArgsStrict(argv) {
     exclude,
     hasFilesFlag,
     files,
+    singleFiles,
     allowMain,
     owner: parsed.values['--owner'],
+    writerSession: parsed.values['--session-id'],
+    sessionId: parsed.values['--session-id'],
     path: parsed.values['--path'],
     failOn: parsed.values['--fail-on'],
     positionals: parsed.positionals,
