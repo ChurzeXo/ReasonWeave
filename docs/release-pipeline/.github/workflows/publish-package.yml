@@ -3,8 +3,9 @@ name: Publish Package to npm
 # 单一发版入口：推送 v* tag 即完成 test → pack → npm publish → GitHub Release → 五项核验。
 # 为什么不用 release:published 触发发包：Release 是发布的下游产物，用它触发等于
 # 「先建 Release 再发包」，一旦包已存在就长期红灯。
-# workflow_dispatch 仅用于「tag 已推但工作流未跑成功」的补发场景（对应 tag 必须已推送，
-# 且 main 的 package.json 版本仍是目标版本）。
+# workflow_dispatch 仅用于「tag 已推但工作流未跑成功」的失败续办：必须从 main 触发，
+# 发布前校验 tag 存在、tag 与 main 的 package.json 均为目标版本、tag 提交已合入 origin/main，
+# 并切换到 tag commit 的源码执行；禁止手工 npm publish 或 gh release create。
 on:
   push:
     tags: ['v*']
@@ -19,7 +20,8 @@ permissions:
   contents: write   # 建 Release 必需
 
 concurrency:
-  group: publish-${{ github.ref }}
+  # tag 发布与 workflow_dispatch 续办必须串行，否则幂等检查可能并发穿透。
+  group: publish-package
   cancel-in-progress: false
 
 jobs:
@@ -49,9 +51,11 @@ jobs:
 
       - name: Resolve version
         id: ver
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            VERSION="${{ inputs.version }}"
+            VERSION="$INPUT_VERSION"
           else
             VERSION="${GITHUB_REF_NAME#v}"   # tag 触发时取 ref 名，去掉 v 前缀
           fi
@@ -74,6 +78,39 @@ jobs:
               process.exit(1);
             }
           ' "$TARGET"
+
+      - name: Validate workflow_dispatch recovery source
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          TARGET_VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "workflow_dispatch 只允许从 main 续办"
+            exit 1
+          fi
+
+          git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
+          git fetch --no-tags origin "refs/tags/v${TARGET_VERSION}:refs/tags/v${TARGET_VERSION}"
+
+          TAG_COMMIT=$(git rev-parse "refs/tags/v${TARGET_VERSION}^{commit}")
+          MAIN_VERSION=$(git show origin/main:package.json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).version))')
+          TAG_VERSION=$(git show "${TAG_COMMIT}:package.json" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).version))')
+
+          if [ "$MAIN_VERSION" != "$TARGET_VERSION" ]; then
+            echo "main package.json=$MAIN_VERSION，目标版本=$TARGET_VERSION；拒绝补发"
+            exit 1
+          fi
+          if [ "$TAG_VERSION" != "$TARGET_VERSION" ]; then
+            echo "tag v$TARGET_VERSION package.json=$TAG_VERSION；拒绝补发"
+            exit 1
+          fi
+          git merge-base --is-ancestor "$TAG_COMMIT" origin/main || {
+            echo "tag v$TARGET_VERSION 不在 origin/main 历史中；拒绝补发"
+            exit 1
+          }
+
+          # 续办必须重放 tag 的确切源码，不能发布 tag 之后 main 上的其他改动。
+          git checkout --detach "$TAG_COMMIT"
 
       - name: Run tests
         run: npm test

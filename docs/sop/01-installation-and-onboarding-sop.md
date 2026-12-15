@@ -9,7 +9,7 @@
 ```sh
 node --version
 npm prefix -g
-npm install -g reasonweave@2.17.2
+npm install -g reasonweave@2.17.3
 lab --version
 lab doctor --json
 baton link --check
@@ -23,7 +23,7 @@ baton link --check
 |---|---|
 | 无提交、无索引条目的新项目 | 确认允许生成文件后执行 `lab init`，逐项审查脚手架与 Hook 模板。 |
 | 已有提交、已暂存文件或已有接入桩 | 运行下方只读命令。保留手写段、自定义 Hook 和未提交工作。不要重跑初始化或批量刷新桩。 |
-| 多个项目 | `lab sync-consumers <父目录>` 只清点直接子项目。逐项查看未验证、版本冲突和自定义内容。 |
+| 多个项目 | `lab sync-consumers <父目录>` 只读清点直接子项目，不写文件、Hook 或链接，也没有批量更新模式。逐项查看未验证、版本冲突和自定义内容；需要更新时按 Playbook §30 逐仓 plan/apply。 |
 
 ```sh
 lab consumer inspect --json

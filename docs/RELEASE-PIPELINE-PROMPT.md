@@ -3,7 +3,8 @@
 > **用途**：把「单一 tag 入口 + 五项独立核验 + 幂等发布」的发版模式复制到任何 GitHub 仓库。
 > **来源**：ReasonWeave v2.11.x 实战验证（ADR-0029）。CI 端到端实测 13 步全绿，四次真实发版踩过的坑已内联。
 > **本版修正**：原模板三处照抄必炸的缺陷已修——① 工作流里 `${PKG_NAME}` 从未定义（改为 `jobs.env` 单点声明）；② 核验「PR 合流」依赖 `Merge pull request #` 提交消息正则，squash/rebase 合流必假失败（改为「tag 提交是 `main` 的祖先」判据，合并策略无关）；③ 核验前未显式拉取 `origin/main`（tag 触发时 checkout 是 detached HEAD，`origin/main` 不在场）。详见 §2/§3 注释。
-> **成品参考包**：本目录 `release-pipeline/` 已提供无占位符、24/24 单测通过的工作流 + 两个脚本，可直接复制落地，见 §8。
+> **发布恢复硬化**：`workflow_dispatch` 仅用于已推送 tag 的失败续办，必须从 `main` 触发并在任何测试/发布步骤前校验 tag、tag/main 包版本与祖先关系，随后切到 tag commit 源码执行；发布使用单一 `concurrency` 组串行。禁止手工 `npm publish` 或 `gh release create`。
+> **成品参考包**：本目录 `release-pipeline/` 已提供无占位符、26/26 单测通过的工作流 + 两个脚本 + 三份测试，可直接复制落地，见 §8。
 
 ---
 
@@ -30,6 +31,11 @@
 7. 核验必须逐项独立执行，不允许由一项推断另一项（npm 成功 ≠ Release 已建 ≠ latest 已更新）。
 8. 核验「发布提交已合入 main」用 git merge-base --is-ancestor（祖先判据），
    不得用「main HEAD 是 Merge pull request 提交」这类提交消息正则——squash/rebase 合流会假失败。
+9. workflow_dispatch 仅用于已推送 tag 的失败续办：必须从 main 触发；发布前校验远端 tag 存在、
+   tag 与 main 的 package.json 均为目标版本、tag 提交是 origin/main 祖先，并 checkout 到 tag commit；
+   任一不满足即失败，不能用它回填已前进到下一版本的 main，也不得从特性分支触发。
+10. 禁止手工 npm publish 或 gh release create / UI 新建 Release 补做缺失对象；失败从最后一个成功阶段续办。
+11. 工作流用单一 concurrency 组（cancel-in-progress: false）串行 tag 发布与补发，防止幂等检查并发穿透。
 
 【必须交付】
 - .github/workflows/publish-package.yml（包名/仓库名/标题/Node 版本用 jobs.env 单点声明，其余步骤只引用变量）
@@ -39,6 +45,7 @@
 - 实测证据：至少一次真实 tag 触发的运行记录（run id + conclusion）
 
 【禁止】
+- 手工 `npm publish`、`gh release create` 或在 GitHub UI 新建/发布 Release 来绕开工作流或补对象。
 - 用 || true、continue-on-error、跳过测试、放宽断言来让门禁变绿。
 - 在 CI 里硬编码 token 明文。
 - 发版前不验证 package.json 版本与 tag 一致、不做 semver 校验。
@@ -79,6 +86,10 @@ on:
 permissions:
   contents: write             # 建 Release 必需
 
+concurrency:
+  group: publish-package      # 串行 tag 发布与失败续办，防止幂等检查并发穿透
+  cancel-in-progress: false
+
 jobs:
   publish:
     runs-on: ubuntu-latest
@@ -104,9 +115,11 @@ jobs:
 
       - name: Resolve version
         id: ver
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            VERSION="${{ inputs.version }}"
+            VERSION="$INPUT_VERSION"
           else
             VERSION="${GITHUB_REF_NAME#v}"
           fi
@@ -120,6 +133,40 @@ jobs:
           [ "$PKG_VERSION" = "$TARGET" ] || { echo "::error::版本不一致"; exit 1; }
           node -e 'const v=process.argv[1]; /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/.test(v)||process.exit(1)' "$TARGET" \
             || { echo "::error::非法的 semver 版本号: $TARGET"; exit 1; }
+
+      # ★ 补发前置校验：不满足 tag/main 版本与祖先条件必须在测试和发布前失败。
+      - name: Validate workflow_dispatch recovery source
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          TARGET_VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "workflow_dispatch 只允许从 main 续办"
+            exit 1
+          fi
+
+          git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
+          git fetch --no-tags origin "refs/tags/v${TARGET_VERSION}:refs/tags/v${TARGET_VERSION}"
+
+          TAG_COMMIT=$(git rev-parse "refs/tags/v${TARGET_VERSION}^{commit}")
+          MAIN_VERSION=$(git show origin/main:package.json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).version))')
+          TAG_VERSION=$(git show "${TAG_COMMIT}:package.json" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).version))')
+
+          if [ "$MAIN_VERSION" != "$TARGET_VERSION" ]; then
+            echo "main package.json=$MAIN_VERSION，目标版本=$TARGET_VERSION；拒绝补发"
+            exit 1
+          fi
+          if [ "$TAG_VERSION" != "$TARGET_VERSION" ]; then
+            echo "tag v$TARGET_VERSION package.json=$TAG_VERSION；拒绝补发"
+            exit 1
+          fi
+          git merge-base --is-ancestor "$TAG_COMMIT" origin/main || {
+            echo "tag v$TARGET_VERSION 不在 origin/main 历史中；拒绝补发"
+            exit 1
+          }
+
+          # 续办必须重放 tag 的确切源码，不能发布 tag 之后 main 上的其他改动。
+          git checkout --detach "$TAG_COMMIT"
 
       - name: Run tests
         run: npm test
@@ -158,7 +205,7 @@ jobs:
           REPO: ${{ env.REPO }}
 ```
 
-### 四个必须避开的坑（全部真实踩过）
+### 五个必须避开的坑（全部真实踩过）
 
 1. **核验步骤漏 `GH_TOKEN`**：`gh release view` 在 CI 里没有 token 会直接报错。上面显式传了。
 2. **`fetch-depth: 0` 不能省**：祖先判定需要完整历史，浅克隆会让核验误判。
@@ -166,6 +213,8 @@ jobs:
 4. **npm 发布是异步的（最坑的一个）**：`npm publish` 打印 `+ pkg@ver` 只代表提交成功，不代表 registry 已可查。实测 v2.11.1 发布步骤 `09:14:16` 成功，核验 `09:14:21` 查询拿到 `E404`，约 `155s` 后才可见。**核验紧跟发布必须带 `--wait` 重试**。
 
    > 判据细节：`npm view <pkg> dist-tags` 在版本未生效时**依然成功返回旧 latest**，所以重试条件必须是「`latest` 不等于目标版本」，不能只看命令是否失败。
+
+5. **`workflow_dispatch` 不能只是换一个 ref 直接跑**：它可被任意分支/旧提交触发，若不校验 tag 存在、tag 与 `main` 的 `package.json` 版本一致、tag 提交是 `origin/main` 祖先，就会把未合入源码或错版本发出去。必须像上面一样在测试/发布前校验并 `git checkout --detach "$TAG_COMMIT"`，同时用单一 `concurrency` 组与 tag 发布串行。
 
 ---
 
@@ -188,7 +237,9 @@ jobs:
 
 **第 3、4 项必须支持 `--wait` 重试**，原因见 §2 第 4 坑。建议：对 npm 两项按 15s 间隔重试至多 20 次（≈5 分钟），默认不重试（避免掩盖真实缺陷）；git / gh 两项永不重试——它们立刻一致，重试只会把真问题拖成超时。
 
-任一失败 → exit 1。**核验未通过不得宣称发布完成。**
+任一失败 → exit 1。**核验未通过不得宣称发布完成。** 本机因网络/TLS/registry 不可达导致核验失败时，保留失败项为 `NOT_VERIFIED`，网络恢复后重跑 `--wait`；不得把本机网络错误当成对象缺失，也不得转而手工发布。
+
+**失败续办前置（`workflow_dispatch`）**：仅当 ① 触发 ref 是 `main`；② 远端已存在对应 `vX.Y.Z` tag；③ `origin/main` 与 tag 的 `package.json` 版本都等于目标版本；④ tag 解引用提交是 `origin/main` 祖先；⑤ 通过后切到该 tag commit 源码。任一不满足即失败；不能用于 `main` 已前进到下一版本后的旧版本回填。
 
 实现建议：把命令执行器与 sleep 都做成可注入参数（`verifyRelease(version, { exec, attempts, sleep })`），单测用桩执行器，不依赖网络、不真实等待。
 
@@ -225,14 +276,14 @@ jobs:
 | 断点 | 正确动作 | 禁止动作 |
 |---|---|---|
 | CI 在测试步骤失败 | 读 `gh run view <id> --log-failed` 定位真实用例，修代码或修测试 | 跳过用例、`continue-on-error`、放宽断言 |
-| publish 报 EOTP | 请人在官方终端执行 publish | Agent 索取验证码、尝试绕过 2FA |
-| publish 成功但 404 | 重查 registry（等待 2–5 分钟）；这是异步传播，不是失败 | 重复 publish 同一版本（版本不可覆盖） |
+| publish 报 EOTP | 维护者在官方终端修复 npm 凭证/2FA 配置，满足恢复前置后用 `workflow_dispatch` 从 `main` 续办 | Agent 索取验证码、绕过 2FA、改为手工 `npm publish` |
+| publish 成功但 404 | 用 `verify --wait` 重查 registry（等待 1–3 分钟）；这是异步传播，不是失败 | 重复 publish 同一版本（版本不可覆盖） |
 | 核验报 npm 404 但 publish 步骤绿 | 看 publish 日志是否有 `+ pkg@ver`：有则等传播，重跑核验即可 | 重新打 tag、重新 publish |
-| Release 未创建 | 复用已推 tag 单独 `gh release create` 或重跑 `workflow_dispatch` | 重新打 tag（tag 不可移动） |
-| 核验失败 | 定位缺失对象，只补缺失的那一项 | 口头宣称完成、用旧记录充数 |
-| 工作流整体红灯 | 用 `workflow_dispatch(version)` 补发 | 把幂等步骤误判为失败而重复处理 |
+| Release 未创建 | 修复工作流权限/配置，满足恢复前置后用 `workflow_dispatch` 重跑整条门禁 | 手工 `gh release create`、在 UI 补建 Release、重新打 tag（tag 不可移动） |
+| 核验失败 | 定位缺失对象，只补缺失的那一项；本机网络不可达记 `NOT_VERIFIED`，恢复后重跑 `verify --wait` | 口头宣称完成、用旧记录充数、把网络错误当对象缺失 |
+| 工作流整体红灯 | 确认恢复前置满足后用 `workflow_dispatch(version)` 从 `main` 续办 | 从特性分支 dispatch、绕过前置校验、把幂等步骤误判为失败而重复处理 |
 
-> `workflow_dispatch` 补发的前提：对应 tag 已推送，**且 `main` 的 `package.json` 版本仍是目标版本**——否则版本一致性检查会失败。补发不能用于「main 已前进到下一个版本」时回填旧版本。
+> `workflow_dispatch` 续办的前提（工作流会在测试/发布前强制校验）：从 `main` 触发；远端已推送目标 tag；tag 与 `origin/main` 的 `package.json` 均为目标版本；tag 提交是 `origin/main` 祖先；通过后切到 tag commit 源码。不满足时停止，不得用于「main 已前进到下一个版本」时回填旧版本，也不得用任何手工发布替代。
 
 ---
 
@@ -244,6 +295,8 @@ jobs:
 - [ ] 五项核验各自有独立观测值（tag / 合入 main / npm 精确版本 / latest / Release），无互相推断
 - [ ] Release 说明来自 CHANGELOG，非手写
 - [ ] 版本一致性 + semver 校验均在 CI 生效
+- [ ] `workflow_dispatch` 仅从 `main` 触发，且不满足 tag/main 版本与祖先前置时在测试、发布前失败；通过后从 tag commit 源码执行
+- [ ] 发布动作在单一 `concurrency` 组串行，恢复路径不依赖手工 `npm publish` / `gh release create`
 - [ ] 核验脚本单测全绿（含各失败分支与 `--wait` 重试）
 - [ ] SOP 已落文档并在 AGENTS.md 挂指针
 - [ ] 至少一条真实 tag 触发的 run 记录作为证据
@@ -256,6 +309,10 @@ jobs:
 |---|---|
 | `release: published` 触发发包 | 与发布顺序相反，包已存在必红灯 |
 | Agent 手工 `npm publish` 绕过 CI | 绕过测试门禁，且会与 CI 抢同版本 |
+| 手工 `gh release create` 或在 UI 补建 Release | 绕开单一入口，与幂等工作流竞争并可能基于错误 tag |
+| `workflow_dispatch` 不校验 tag/main 版本/祖先或从特性分支触发 | 可能发布未合入源码或旧版本，违背 ADR-0029 |
+| tag 发布与 `workflow_dispatch` 未串行（缺单一 concurrency 组） | 幂等检查被并发穿透，出现重复 publish 冲突 |
+| 把本机网络超时当作对象缺失并手工补发 | 网络失败应记 `NOT_VERIFIED`，恢复后重跑 `verify --wait` |
 | 用 `latest` 已更新判断发布成功 | `latest` 有传播延迟，且精确版本可能未上传 |
 | 核验紧跟 publish 且不带重试 | npm 异步处理需 1–3 分钟生效，必出假红灯 |
 | tag commit 必须等于 main HEAD | 发版后 main 前进即误报，应判祖先关系 |
@@ -270,13 +327,13 @@ jobs:
 
 本目录旁的 `release-pipeline/` 是本文档对应的**可直接落地、无占位符、已通过单测**的成品：
 
-- `.github/workflows/publish-package.yml` —— §2 骨架的完整版，四变量 `jobs.env` 单点声明
+- `.github/workflows/publish-package.yml` —— §2 骨架的完整版，四变量 `jobs.env` 单点声明，补发前置校验与单一 concurrency 组
 - `scripts/verify-release.mjs` —— §3 五项核验门禁（含 semver 校验、`--wait` 重试、可注入 exec/sleep）
 - `scripts/extract-release-notes.mjs` —— CHANGELOG 段提取（缺失/空段明确报错）
-- `tests/*.test.mjs` —— 24/24 单测（各失败分支 + 重试 + semver + merge-agnostic 祖先判据）
+- `tests/*.test.mjs` —— 26/26 单测（各失败分支 + 重试 + semver + merge-agnostic 祖先判据 + workflow_dispatch 恢复前置 + 并发串行策略）
 - `landing-snippets.md` —— 「让 Agent 自主识别发布方式」的 AGENTS.md / README.md 落库片段（两条可直接复制）
 - `LANDING-PROMPT.md` —— 「已有成品包 → 落地配置」的可投喂提示词（一次性执行指令，非运行期规则）
 
-落地只需：复制 5 个文件 → 改 §1 四个变量 → 配 `NPM_TOKEN` → 开 branch protection。文件清单与前置条件见 [`release-pipeline/README.md`](release-pipeline/README.md)；**可直接投喂给目标仓 Agent 的完整落地指令**见 [`release-pipeline/LANDING-PROMPT.md`](release-pipeline/LANDING-PROMPT.md) §2（含工序、禁止项与验收判据）。
+落地只需：复制 6 个文件 → 改 §1 四个变量 → 配 `NPM_TOKEN` → 开 branch protection。文件清单与前置条件见 [`release-pipeline/README.md`](release-pipeline/README.md)；**可直接投喂给目标仓 Agent 的完整落地指令**见 [`release-pipeline/LANDING-PROMPT.md`](release-pipeline/LANDING-PROMPT.md) §2（含工序、禁止项与验收判据）。
 
 **关键：要让目标仓的 Agent 自主识别发布方式，不能只靠本文档（一次性投喂）**。Agent 冷启动只读 `AGENTS.md`，不会主动翻本提示词。三条硬规则——唯一 tag 入口、严禁手工 `npm publish`、收尾五项核验——必须落进目标仓的 `AGENTS.md`，并在 `README.md` 挂指针。可直接复制的片段见 [`release-pipeline/landing-snippets.md`](release-pipeline/landing-snippets.md)。

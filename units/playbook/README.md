@@ -4,6 +4,8 @@
 
 [§28 单一运行时与隔离验证](docs/28-runtime-ownership.md)
 
+发布授权、唯一 tag 入口和失败续办见 [SOP-05](../../docs/sop/05-release-pr-merge-github-release-sop.md) 与 [Agent 自主 Git 交付](docs/25-agent-autonomous-git-operations.md)。
+
 **用途**：开一个多端、多智能体协作的新项目时，照这本手册从 0 搭目录、写宪法、装工具、跑生命周期。
 
 **性质**：这是**执行手册**，不是框架本体。框架权威是 `references/Agent-Engineering-Framework-AEF-v1.0.md`（下称 **AEF**），本手册只讲"怎么落地"，并在每处标注 AEF 原文章节号。
@@ -124,7 +126,9 @@ playbook/
 │   ├── 22-multi-unit-git-branching.md 多 Unit Git 分支管理与提交原子性
 │   ├── 23-goal-driven-execution.md 项目事实源上的目标驱动长任务执行 ← 新增
 │   ├── 24-workspace-management-four-locks.md 多工作区管理与四锁接入 SOP ← 新增
-│   └── 25-agent-autonomous-git-operations.md Agent 自主 Git 交付与发布边界
+│   ├── 25-agent-autonomous-git-operations.md Agent 自主 Git 交付与发布边界
+│   ├── 28-runtime-ownership.md 单一运行时、发布验证与只读消费方清点
+│   └── 30-consumer-upgrade.md 消费方逐仓升级、计划门禁与恢复
 ├── templates/                可直接改写的模板
 ├── references/               AEF 原文 + 外部链接索引
 └── examples/owisel.md        真实案例拆解

@@ -3,6 +3,7 @@
 ## [2.17.0] - Unreleased
 
 - 新增本地候选升级和恢复入口。
+- 发布 SOP 联动：补齐唯一 tag 入口、`workflow_dispatch` 失败续办前置、`lab sync-consumers` 只读边界与发布后自身载体复核。
 
 ## [2.16.1] - 2026-12-13
 

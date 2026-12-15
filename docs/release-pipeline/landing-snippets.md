@@ -29,7 +29,8 @@
 - **发版顺序（不可调换）**：升版（`package.json` + 所有 `VERSION.md` + `CHANGELOG` 把
   `[Unreleased]` 改名 `[X.Y.Z]`）→ PR 合入 `main` → 干净 `main` 上
   `git tag -a vX.Y.Z && git push origin vX.Y.Z`。tag 必须在代码合入 main 之后打。
-- **幂等**：npm 精确版本 / Release 已存在即跳过；重跑工作流不得重复发版、不得因「已存在」失败。
+- **幂等**：npm 精确版本 / Release 已存在即跳过；重跑工作流不得重复发版、不得因「已存在」失败；发布动作在单一 `concurrency` 组串行。
+- **失败续办**：`workflow_dispatch` 仅当从 `main` 触发、目标 tag 已推送、tag 与 `main` 的 `package.json` 均为目标版本、tag 提交是 `origin/main` 祖先时可用；工作流在测试/发布前校验并切到 tag commit 源码，不满足即失败。禁止手工 `npm publish` 或 `gh release create` 补发/补建。
 - **合入判据**：tag 锚定提交是 `main` 的**祖先**（`git merge-base --is-ancestor`），
   不依赖 commit message 格式；「变更经 PR 审查」由 branch protection（Require pull request）保证。
 - **收尾强制核验**：`node scripts/verify-release.mjs X.Y.Z --wait`，
