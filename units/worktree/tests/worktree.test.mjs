@@ -120,14 +120,16 @@ describe('units/worktree: 隔离、回收诚实状态与全景巡检测试', () 
       assert.equal(defaultList.length, 1);
       assert.equal(defaultList[0].ticketId, 'T-ACTIVE');
 
-      // list --all --json 包含 main + managed + external:codex + external:sibling
+      // list --all --json 包含 main + managed + 2× legacy-external（legacyKind 保留 codex/sibling 细节）
       const allList = JSON.parse(runWt(repoDir, ['list', '--all', '--json']).stdout);
       assert.equal(allList.length, 4);
       const sources = new Set(allList.map((e) => e.source));
       assert.ok(sources.has('main'));
       assert.ok(sources.has('managed'));
-      assert.ok(sources.has('external:codex'));
-      assert.ok(sources.has('external:sibling'));
+      assert.ok(sources.has('legacy-external'));
+      const legacyKinds = new Set(allList.filter((e) => e.source === 'legacy-external').map((e) => e.legacyKind));
+      assert.ok(legacyKinds.has('codex'));
+      assert.ok(legacyKinds.has('sibling'));
 
       // 故意回拨 activeWt 目录时间 + --ttl-hours 0 测试 TTL 告警
       const oldTime = new Date(Date.now() - 5 * 3600 * 1000);
@@ -527,4 +529,46 @@ it('A10 lease operations preserve identity, enforce pause and refuse takeover', 
     assert.equal(renewed.owner,'impl');
     assert.equal(run(...allocate).status,0);
   } finally {fs.rmSync(root,{recursive:true,force:true});}
+});
+
+it('create enforces 三段式 branch whitelist, hard-blocks main/master and lands in .worktrees/<slug>', () => {
+  const root = initRepo('wt-create-');
+  try {
+    fs.writeFileSync(path.join(root, '.gitignore'), '/.worktrees/\n');
+    execFileSync('git', ['add', '.gitignore'], { cwd: root, stdio: 'pipe' });
+    execFileSync('git', ['commit', '-m', 'gitignore'], { cwd: root, stdio: 'pipe' });
+
+    const ok = runWt(root, ['create', 'feat/demo/smoke', '--json']);
+    assert.equal(ok.status, 0, ok.stderr);
+    const created = JSON.parse(ok.stdout);
+    assert.equal(created.branch, 'feat/demo/smoke');
+    assert.equal(created.slug, 'feat-demo-smoke');
+    assert.ok(fs.existsSync(path.join(root, '.worktrees', 'feat-demo-smoke')));
+
+    for (const bad of ['main', 'master', 'bad/foo/bar', 'feat/onlytwo', 'Feat/Demo/Smoke']) {
+      const res = runWt(root, ['create', bad]);
+      assert.equal(res.status, 1, `${bad} should be blocked`);
+      assert.match(res.stderr, /Blocked/);
+    }
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+it('verify-zero-write passes read-only commands and flags any write to the target worktree', () => {
+  const root = initRepo('wt-zw-');
+  try {
+    fs.writeFileSync(path.join(root, '.gitignore'), '/.worktrees/\n');
+    execFileSync('git', ['add', '.gitignore'], { cwd: root, stdio: 'pipe' });
+    execFileSync('git', ['commit', '-m', 'gitignore'], { cwd: root, stdio: 'pipe' });
+    assert.equal(runWt(root, ['create', 'feat/zw/probe']).status, 0);
+    const wt = path.join(root, '.worktrees', 'feat-zw-probe');
+
+    const pass = runWt(root, ['verify-zero-write', wt, '--', 'git', 'status', '--short']);
+    assert.equal(pass.status, 0, pass.stderr);
+    assert.match(pass.stdout, /ZERO_WRITE_PASS/);
+
+    const violation = runWt(root, ['verify-zero-write', wt, '--', 'touch', 'forbidden.txt']);
+    assert.equal(violation.status, 1);
+    assert.match(violation.stderr, /ZERO_WRITE_VIOLATION/);
+    assert.ok(fs.existsSync(path.join(wt, 'forbidden.txt')));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
