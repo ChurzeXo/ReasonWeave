@@ -77,6 +77,7 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
         to_lane: { type: 'string', description: '接收方角色 (如 audit, impl, arch)' },
         type: { type: 'string', description: '工单类型 (如 task, bug, feature)' },
         title: { type: 'string', description: '工单业务标题 (母题必须恒定)' },
+        body: { type: 'string', description: '可选 Markdown 工单正文；提供后直接替代默认模板，由创建工单的 origin_session 一次写入 draft' },
         from_lane: { type: 'string', description: '发起方角色 (默认自动推导)' },
         workspace: { type: 'string', enum: ['same', 'separate', 'worktree'], description: '工作区隔离模式' },
         profile: { type: 'string', enum: ['full', 'readonly'], description: '工具写权限档位' },
@@ -87,6 +88,7 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
     async (args, ctx) => {
       const cwd = resolveBridgeCwd(args, bridgeOptions);
       const cliArgs = ['new', args.to_lane, args.type, args.title];
+      if (args.body !== undefined) cliArgs.push('--body', args.body);
       if (args.from_lane) cliArgs.push('--from', args.from_lane);
       if (args.workspace) cliArgs.push('--workspace', args.workspace);
       if (args.profile) cliArgs.push('--profile', args.profile);

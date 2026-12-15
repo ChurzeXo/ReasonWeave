@@ -2,6 +2,11 @@
 
 All notable changes to this unit will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- MCP `baton_new` 新增可选 `body`，无 shell 拼接地透传至 Handoffs CLI，在建单时一次写入 Markdown 正文。
+
 ## [2.17.1] - 2026-12-13
 
 - 消费方检查支持大型 CLI 报告，子进程输出不完整时返回阻断。

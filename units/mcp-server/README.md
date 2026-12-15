@@ -117,7 +117,7 @@ units/mcp-server/
 | Bridge | 工具名 | 用途说明 | 关键参数 / 权限 |
 |---|---|---|---|
 | **Task** | `baton_status` | 查看工单流转状态与待办 | `cwd`, `session_id`, `as`, `current`, `active`, `json`（只读） |
-| **Task** | `baton_new` | 新建工程工单并锚定会话 | `to_lane`, `type`, `title`, `from_lane`, `workspace`, `profile` |
+| **Task** | `baton_new` | 新建工程工单并锚定会话；可选 `body` 在 draft 创建时一次写入 Markdown 正文 | `to_lane`, `type`, `title`, `body`, `from_lane`, `workspace`, `profile` |
 | **Task** | `baton_progress` | 向开放的仓内工单追加进度 / 阻断 / 证据与下一步，不改变 FSM | `ticket_id`, `as`, `state`, `summary`, `next`, `evidence_paths`, `rejected` |
 | **Task** | `baton_show` | 读取工单摘要、判据与驳回流水（支持已归档工单） | `ticket_id`, `json`, `nonce`（只读） |
 | **Task** | `baton_forward` | 转递工单并同步 MCP Task（长等待请配合 CLI `baton forward <id> --wait`） | `ticket_id`, `blind`, `round`, `as`, `force_session` |
