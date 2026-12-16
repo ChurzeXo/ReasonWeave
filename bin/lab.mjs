@@ -502,6 +502,63 @@ function doctor(doctorArgs = []) {
     }
   }
 
+  // 7. Git 工作区健康检查：detached HEAD / 落后 origin/main / main 被其他 worktree 占用。
+  //    三者任一命中都可能导致「已发布但本地工作区失联」——发布在旁路 worktree 完成、
+  //    main 被废弃 worktree 锁死、主工作区长期 detached 于旧版。
+  log('\n  [Git 工作区健康]');
+  try {
+    const isGitRepo = (() => { try { runCmd('git rev-parse --git-dir'); return true; } catch { return false; } })();
+    if (!isGitRepo) {
+      log(`  ℹ️  ${'Git 工作区'.padEnd(28)}: 非 git 仓库，跳过`);
+    } else {
+      // (a) detached HEAD
+      let onBranch = true;
+      try { runCmd('git symbolic-ref -q HEAD'); } catch { onBranch = false; }
+      if (!onBranch) {
+        failures++;
+        log(`  ⚠️  \x1b[33m${'HEAD 状态'.padEnd(28)}\x1b[0m: detached HEAD → git checkout main`);
+      } else {
+        log(`  ✅ \x1b[32m${'HEAD 状态'.padEnd(28)}\x1b[0m: 已挂载分支`);
+      }
+      // (b) 落后 origin/main
+      let behind = -1;
+      try { behind = parseInt(runCmd('git rev-list --count HEAD..origin/main'), 10); } catch { behind = -1; }
+      if (behind > 0) {
+        failures++;
+        log(`  ⚠️  \x1b[33m${'落后 origin/main'.padEnd(28)}\x1b[0m: ${behind} 提交 → git checkout main && git pull --ff-only`);
+      } else if (behind === 0) {
+        log(`  ✅ \x1b[32m${'落后 origin/main'.padEnd(28)}\x1b[0m: 已对齐`);
+      } else {
+        log(`  ℹ️  ${'落后 origin/main'.padEnd(28)}: 无 origin/main，跳过`);
+      }
+      // (c) main 被其他 worktree 占用（仅当本工作区不在 main 上时检查）
+      let currentBranch = '';
+      try { currentBranch = runCmd('git symbolic-ref -q --short HEAD'); } catch { currentBranch = ''; }
+      if (currentBranch === 'main') {
+        log(`  ✅ \x1b[32m${'main 分支占用'.padEnd(28)}\x1b[0m: 本工作区持有 main`);
+      } else {
+        let mainOwner = '';
+        try {
+          const wtLines = runCmd('git worktree list --porcelain').split('\n');
+          let cur = '';
+          for (const ln of wtLines) {
+            if (ln.startsWith('worktree ')) cur = ln.slice('worktree '.length);
+            else if (ln.startsWith('branch refs/heads/main')) { mainOwner = cur; break; }
+          }
+        } catch { mainOwner = ''; }
+        if (mainOwner) {
+          failures++;
+          log(`  ⚠️  \x1b[33m${'main 分支占用'.padEnd(28)}\x1b[0m: main 被其他 worktree 占用 (${mainOwner}) → 清理后在主工作区 checkout main`);
+        } else {
+          log(`  ✅ \x1b[32m${'main 分支占用'.padEnd(28)}\x1b[0m: main 未被其他 worktree 占用`);
+        }
+      }
+    }
+  } catch (err) {
+    failures++;
+    log(`  ❌ \x1b[31m${'Git 工作区健康'.padEnd(28)}\x1b[0m: 检测异常 (${err.message})`);
+  }
+
   if (isJson) {
     console.log(JSON.stringify({ ...runtime, ok: failures === 0, details }));
     process.exitCode = failures ? 1 : 0;
