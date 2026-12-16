@@ -1,5 +1,24 @@
 # ReasonWeave Release Notes
 
+## [2.20.2] - 2026-12-17
+
+### ① 摘要与桩、MCP 影响
+
+纯文档改动。为四锁状态词表新增 `未配置（平台限制）` 降级状态：当平台/计划明确不支持某服务端能力（如 GitHub Free 私有仓调用分支保护/Ruleset API 返回 403「Upgrade to GitHub Pro or make this repository public...」）且已留 API 回读证据时使用，视同未验证并须登记补偿措施。接入桩正文未变，无需运行 `baton install`；MCP 工具契约未变。
+
+### ② 按 Unit 变更
+
+- **playbook**：`units/playbook/docs/24-workspace-management-four-locks.md` §四把锁状态表补 `未配置（平台限制）` 示例（适用 / 必录 / 必录补偿三栏 + 视同未验证口径），明确「不得写成已验证、亦不得写成待核验」。
+- **group/architecture/adr**：`group/architecture/adr/0027-adr-0027.md` §2.5 补状态区分——权限不足/无法读取 → `待核验`；平台/计划明确不支持且已留 API 证据 → `未配置（平台限制）`；状态枚举补齐为四项。
+
+### ③ E1 实测证据
+
+PR #61（`80eb0be`）合入 main 前 `npm test` 全量隔离测试 109/109（Exit 0）；`scope check`（两改动文件）violations 为空；两次提交均过本地 pre-commit 门禁（15-worktree-scope + 30-orphan-guard）。
+
+### ④ 注意事项
+
+纯文档，无代码/CLI/契约/行为变化；消费方登记锁 4 服务端保护时可用新状态词 `未配置（平台限制）`。此改动不把锁 4 改为「默认必须配置服务端保护」，仅补降级登记与补偿要求。
+
 ## [2.20.1] - 2026-12-16
 
 ### ① 摘要与桩、MCP 影响
