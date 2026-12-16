@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readToolkitVersion } from '../../../bin/version.mjs';
+import { isDirectExecution, maybeDispatchPinnedToolchain } from '../../../bin/toolchain-dispatch.mjs';
 import { hasHelpFlag, hasVersionFlag, parseCliArgs } from '../../../bin/cli-args.mjs';
 import { Solver } from '../core/solver.mjs';
 import { SolverProtocol } from '../core/protocol-s1-s3.mjs';
@@ -20,6 +21,13 @@ import { OrphanDepsSolver } from '../core/orphan-deps.mjs';
 
 const SCRIPT_ROOT = path.dirname(fileURLToPath(import.meta.url));
 const ORPHAN_VERSION = readToolkitVersion(path.resolve(SCRIPT_ROOT, '..'));
+if (isDirectExecution(import.meta.url)) {
+  maybeDispatchPinnedToolchain({
+    binName: 'lab-orphan',
+    currentVersion: ORPHAN_VERSION,
+    pkgRoot: path.resolve(SCRIPT_ROOT, '..', '..', '..'),
+  });
+}
 
 const args = process.argv.slice(2);
 const command = args[0] || 'help';

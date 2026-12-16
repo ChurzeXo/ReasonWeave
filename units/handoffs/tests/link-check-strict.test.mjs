@@ -93,7 +93,7 @@ it('linked checkout cannot replace user shims, including Windows gitdir markers'
   const home = sandbox();
   try {
     const root = path.join(home, 'release');
-    for (const rel of ['package.json', 'bin/version.mjs', 'units/handoffs/handoff.mjs',
+    for (const rel of ['package.json', 'bin/version.mjs', 'bin/toolchain-dispatch.mjs', 'units/handoffs/handoff.mjs',
       'units/handoffs/shim-resolver.mjs', 'units/handoffs/path-boundary.mjs']) {
       fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
       fs.copyFileSync(path.join(REPO_ROOT, rel), path.join(root, rel));

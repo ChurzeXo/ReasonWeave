@@ -11,12 +11,20 @@ import path from 'node:path';
 import { execSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { readToolkitVersion } from '../../bin/version.mjs';
+import { isDirectExecution, maybeDispatchPinnedToolchain } from '../../bin/toolchain-dispatch.mjs';
 import { hasHelpFlag, parseCliArgs } from '../../bin/cli-args.mjs';
 import { buildCleanRunnerEnv } from './clean-runner-env.mjs';
 import { doctorReviewGate, installOpenGrep } from './opengrep-installer.mjs';
 
 const SCRIPT_ROOT = path.dirname(fileURLToPath(import.meta.url));
 const REVIEW_GATE_VERSION = readToolkitVersion(SCRIPT_ROOT);
+if (isDirectExecution(import.meta.url)) {
+  maybeDispatchPinnedToolchain({
+    binName: 'baton-audit-runner',
+    currentVersion: REVIEW_GATE_VERSION,
+    pkgRoot: path.resolve(SCRIPT_ROOT, '..', '..'),
+  });
+}
 
 const args = process.argv.slice(2);
 const command = args[0] || 'help';

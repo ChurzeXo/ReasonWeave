@@ -237,7 +237,7 @@ rw-mcp inspect    # 检视 MCP 工具、Tasks、Skills over MCP 与 Elicitation 
 
 ### 4.0 逐仓升级
 
-先核实安装的是含此功能的版本。已发布的 2.13.0 仍有旧批量写行为。不要在旧版运行同步。每个项目使用独立工具前缀，先读[迁移与恢复手册](units/playbook/docs/30-consumer-upgrade.md)。
+先核实安装的是含此功能的版本。已发布的 2.13.0 仍有旧批量写行为。不要在旧版运行同步。固定版本的消费方在仓库根目录运行 `rw use`（或 `lab use <X.Y.Z>`）自动安装并命中独立版本前缀（ADR-0039），详见[迁移与恢复手册](units/playbook/docs/30-consumer-upgrade.md)。
 
 ```bash
 lab doctor --json
@@ -268,6 +268,7 @@ lab --version                   # 打印当前 Toolkit 引擎版本
 lab list                        # 列出全部 11 个工程单元
 lab path [unit]                 # 动态解析 Unit / lab 根绝对路径
 lab doctor                      # 防御性环境体检（包含 Node/Git/OpenGrep 候选目录嗅探与各 Unit CLI 完备性）
+lab use [ver|选项]              # 按仓库锁定并安装独立 reasonweave 版本前缀（--status/--print-bin/--exec，ADR-0039）
 lab sync-consumers <dir>        # 只读清点
 lab mcp <start|inspect>         # 启动或检视 MCP 2.0 协议服务器（等价 rw-mcp）
 lab board --lane impl           # 跨窗口冷启动只读投影（BLOCKED 时非零退出）

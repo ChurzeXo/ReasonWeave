@@ -4,12 +4,20 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { readToolkitVersion } from '../../bin/version.mjs';
+import { isDirectExecution, maybeDispatchPinnedToolchain } from '../../bin/toolchain-dispatch.mjs';
 import { hasHelpFlag, hasVersionFlag, parseCliArgs } from '../../bin/cli-args.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const VERSION = readToolkitVersion(__dirname);
+if (isDirectExecution(import.meta.url)) {
+  maybeDispatchPinnedToolchain({
+    binName: 'lab-skills',
+    currentVersion: VERSION,
+    pkgRoot: path.resolve(__dirname, '..', '..'),
+  });
+}
 const CATALOG_DIR = path.join(__dirname, 'catalog');
 
 // 各宿主发现 Skill 的目录根（--project 相对 cwd，--global 相对用户 home）。

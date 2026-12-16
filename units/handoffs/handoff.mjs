@@ -24,10 +24,18 @@ import { fileURLToPath } from 'node:url';
 import { isPathInside } from './path-boundary.mjs';
 import { execFileSync, execSync, spawn, spawnSync } from 'node:child_process';
 import { readToolkitVersion } from '../../bin/version.mjs';
+import { isDirectExecution, maybeDispatchPinnedToolchain } from '../../bin/toolchain-dispatch.mjs';
 import { withFileRetry, isDirInPath, whichBin, resolvesToEngine, inspectShimStatus } from './shim-resolver.mjs';
 
 const SCRIPT_ROOT = path.dirname(fileURLToPath(import.meta.url));
 const BATON_VERSION = readToolkitVersion(SCRIPT_ROOT);
+if (isDirectExecution(import.meta.url)) {
+  maybeDispatchPinnedToolchain({
+    binName: 'baton',
+    currentVersion: BATON_VERSION,
+    pkgRoot: path.resolve(SCRIPT_ROOT, '..', '..'),
+  });
+}
 
 // ── Workspace Provider 扩展驱动挂载（微内核解耦 · ADR-0003）──────────────────
 function resolveWorkspaceDriver() {

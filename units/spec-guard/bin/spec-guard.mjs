@@ -12,6 +12,7 @@ import path from 'node:path';
 import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { readToolkitVersion } from '../../../bin/version.mjs';
+import { isDirectExecution, maybeDispatchPinnedToolchain } from '../../../bin/toolchain-dispatch.mjs';
 import { hasHelpFlag, hasVersionFlag, parseCliArgs } from '../../../bin/cli-args.mjs';
 import {
   buildAndCheckMatrix,
@@ -28,6 +29,13 @@ import { traceAllAdrsWiring } from '../core/wiring_tracer.mjs';
 const PKG_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TEMPLATES_DIR = path.join(PKG_ROOT, 'templates');
 const SPEC_GUARD_VERSION = readToolkitVersion(PKG_ROOT);
+if (isDirectExecution(import.meta.url)) {
+  maybeDispatchPinnedToolchain({
+    binName: 'spec-guard',
+    currentVersion: SPEC_GUARD_VERSION,
+    pkgRoot: path.resolve(PKG_ROOT, '..', '..'),
+  });
+}
 
 const args = process.argv.slice(2);
 const command = args[0] || 'check';

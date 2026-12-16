@@ -14,10 +14,18 @@ import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { readToolkitVersion } from '../../bin/version.mjs';
+import { isDirectExecution, maybeDispatchPinnedToolchain } from '../../bin/toolchain-dispatch.mjs';
 import { hasHelpFlag, hasVersionFlag, parseCliArgs } from '../../bin/cli-args.mjs';
 
 const SCRIPT_ROOT = path.dirname(fileURLToPath(import.meta.url));
 const WORKTREE_VERSION = readToolkitVersion(SCRIPT_ROOT);
+if (isDirectExecution(import.meta.url)) {
+  maybeDispatchPinnedToolchain({
+    binName: 'baton-worktree',
+    currentVersion: WORKTREE_VERSION,
+    pkgRoot: path.resolve(SCRIPT_ROOT, '..', '..'),
+  });
+}
 const DEFAULT_TTL_HOURS = Number(process.env.BATON_WORKTREE_TTL_HOURS) > 0
   ? Number(process.env.BATON_WORKTREE_TTL_HOURS)
   : 72;

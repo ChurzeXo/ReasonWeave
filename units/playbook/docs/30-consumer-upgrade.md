@@ -15,7 +15,14 @@
 
 ## 固定版本的项目
 
-每个项目单独选取长期稳定的版本前缀。试迁时用临时 HOME、USERPROFILE、npm_config_cache、npm_config_userconfig 和独立 prefix 安装旧版与候选包。只在子进程 PATH 首位放对应 bin（Windows 用 prefix 本身），MCP 也用对应绝对入口并重启。分别运行 lab doctor --json 和项目原检查，核对全部命令物理来源。不要 npm link 到任务树。
+每个项目在 `.reasonweave/consumer.json` 声明精确版本（`{"version":"2.17.3"}`，保持 exact pin 语义，见 `bin/consumer.schema.json`），通过一等命令 `rw use` / `lab use` 自动完成独立 prefix 安装与运行时对齐（ADR-0039），无需手工修改 `PATH` 或 `npm link` 到任务树：
+
+- `rw use`：读取当前仓 `.reasonweave/consumer.json` 的 `version`，自动在 `~/.reasonweave/versions/<X.Y.Z>/`（可用 `REASONWEAVE_HOME` 覆盖）完成隔离安装与包完整性校验，不修改仓内文件。
+- `rw use <X.Y.Z>`：安装并校验独立 prefix，同时写入/更新当前仓 `.reasonweave/consumer.json` 的 `version`（加 `--install-only` 仅安装不写仓内文件）。
+- `rw use --status [--json]`：只读检查当前运行版本、仓库锁定版本与本地 prefix 是否对齐；`rw use --print-bin` 输出已校验 bin 路径；`rw use --exec -- <cmd...>` 在前置该 bin 的子进程中执行命令。
+- **自动分发与 fail-closed**：全局 `rw`/`lab`/`baton`/`lab-orphan`/`baton-worktree`/`spec-guard`/`baton-audit-runner`/`adr-init`/`lab-skills` 在含 `.reasonweave/consumer.json` 的仓库内自动将对应版本 bin 置入子进程 `PATH` 首位（POSIX 为 `<prefix>/bin`，Windows 为 `<prefix>`）并拉起该版本入口；若目标 prefix 未安装或校验损坏，默认 fail-closed（Exit 1）并给出当前版本、锁定版本与 `rw use` 对齐指引（仅在有意跨版本操作时通过 `REASONWEAVE_ALLOW_VERSION_MISMATCH=1` 显式放行）。MCP 仍需在宿主配置对应绝对入口并重启。
+
+试迁时若需离线或双版本对照，仍可使用独立 `REASONWEAVE_HOME` / `HOME` 与 `rw use <ver> --from <tarball>`，分别运行 `lab doctor --json` 和项目原检查，核对全部命令物理来源，禁止 `npm link` 到任务树。
 
 1. 从干净基准创建独立任务树。用 baton-worktree scope set 登记工单、负责人、期限和明确文件清单。保留未跟踪证据。用旧环境验证旧基准，用新环境验证旧固定版本确实拒绝。
 2. 保持严格校验，由项目维护者评审并同步修改精确 pin、CI、文档与必要政策。可选的 .reasonweave/consumer.json 示例为 `{"version":"2.13.0","deliveryRequired":true}`，字段见 bin/consumer.schema.json。版本范围、其他脚本和动态配置需人工核对。未要求 delivery 时缺失为 FEATURE_NOT_ENABLED，单独调用 delivery 仍会要求有效策略。
