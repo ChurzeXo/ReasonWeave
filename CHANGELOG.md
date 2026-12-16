@@ -1,5 +1,27 @@
 # ReasonWeave Release Notes
 
+## [2.20.0] - 2026-12-16
+
+### ① 摘要与桩、MCP 影响
+
+根治「已发布但本地工作区失联」问题（发布在旁路 worktree 完成、`main` 被废弃 worktree 锁死、主工作区长期 detached 于旧版，导致消费方报旧版本号）。在发布后强制收尾门禁 `lab release verify` 新增第 6 项「本地工作区对齐」，`lab doctor` 新增「Git 工作区健康」软提示，`post-checkout` hook 进入 detached HEAD 时告警。接入桩正文未变，无需运行 `baton install`；MCP 工具契约未变。
+
+### ② 按 Unit 变更
+
+- **global / scripts**：`scripts/release-verify.mjs` 新增第 6 项「本地工作区对齐」（`merge-base --is-ancestor tag HEAD`），发布收尾时本地 HEAD 必须已包含 tag 锚定提交，否则 exit 1。
+- **global / bin**：`bin/lab.mjs` doctor 新增「Git 工作区健康」检查（detached HEAD / 落后 origin/main / main 被其他 worktree 占用），均为软提示（⚠️ 仅日志、不改 `failures`/退出码），保住 doctor「体检语义 exit 0」契约，避免连锁触发 sync-consumers 的 fail-closed 门禁。
+- **global / hooks**：新增 `.githooks/post-checkout`，进入 detached HEAD 时告警（只告警不拦截，exit 0）。
+- **docs**：`docs/sop/05` 发布 SOP 收尾固化 `git checkout main && git pull --ff-only`，明确禁止 `git checkout origin/main`；DoD 五项→六项。
+- **tests**：`tests/release-verify.test.mjs` 5→6 项断言，新增「本地工作区落后于 tag 即失败」用例。
+
+### ③ E1 实测证据
+
+PR #58（`b8378fe`）合入 main 前通过 CI `Workspace/governance` 全绿；`tests/release-verify.test.mjs` 17/17（含六项断言与「落后 tag 即失败」负向用例）、`tests/consumer-integrity.test.mjs` 4/4、`tests/consumer-package.test.mjs` 1/1；本地复现 isolated worktree 场景确认 doctor 不再因「main 被占用」返回非零（修复回归）。发布门禁 `npm test`、`npm pack --dry-run --json`、`node units/handoffs/handoff.mjs link --check`、`node scripts/test-isolated.mjs doctor --json` 全绿。
+
+### ④ 注意事项
+
+消费方升级至 2.20.0 后，`lab doctor` 新增「Git 工作区健康」提示（软提示，不改变退出码）；发布者执行 `lab release verify` 时由五项变为六项核验，第 6 项要求发布后主工作区对齐新 tag（`git checkout main && git pull --ff-only`，禁止 `git checkout origin/main`）。
+
 ## [2.19.0] - 2026-12-16
 
 ### ① 摘要与桩、MCP 影响
