@@ -505,6 +505,9 @@ function doctor(doctorArgs = []) {
   // 7. Git 工作区健康检查：detached HEAD / 落后 origin/main / main 被其他 worktree 占用。
   //    三者任一命中都可能导致「已发布但本地工作区失联」——发布在旁路 worktree 完成、
   //    main 被废弃 worktree 锁死、主工作区长期 detached 于旧版。
+  //    注意：这里只做「软提示」，不改 failures / 退出码。doctor 的契约是「体检语义 exit 0」
+  //    （工具链本身故障才非零），工作区状态不是工具链故障；且 doctor 非零会被 sync-consumers
+  //    当作 fail-closed 门禁（见 scripts/sync-all-consumers.mjs 自检），误升级会连锁卡死下游同步。
   log('\n  [Git 工作区健康]');
   try {
     const isGitRepo = (() => { try { runCmd('git rev-parse --git-dir'); return true; } catch { return false; } })();
@@ -515,7 +518,6 @@ function doctor(doctorArgs = []) {
       let onBranch = true;
       try { runCmd('git symbolic-ref -q HEAD'); } catch { onBranch = false; }
       if (!onBranch) {
-        failures++;
         log(`  ⚠️  \x1b[33m${'HEAD 状态'.padEnd(28)}\x1b[0m: detached HEAD → git checkout main`);
       } else {
         log(`  ✅ \x1b[32m${'HEAD 状态'.padEnd(28)}\x1b[0m: 已挂载分支`);
@@ -524,7 +526,6 @@ function doctor(doctorArgs = []) {
       let behind = -1;
       try { behind = parseInt(runCmd('git rev-list --count HEAD..origin/main'), 10); } catch { behind = -1; }
       if (behind > 0) {
-        failures++;
         log(`  ⚠️  \x1b[33m${'落后 origin/main'.padEnd(28)}\x1b[0m: ${behind} 提交 → git checkout main && git pull --ff-only`);
       } else if (behind === 0) {
         log(`  ✅ \x1b[32m${'落后 origin/main'.padEnd(28)}\x1b[0m: 已对齐`);
@@ -547,7 +548,6 @@ function doctor(doctorArgs = []) {
           }
         } catch { mainOwner = ''; }
         if (mainOwner) {
-          failures++;
           log(`  ⚠️  \x1b[33m${'main 分支占用'.padEnd(28)}\x1b[0m: main 被其他 worktree 占用 (${mainOwner}) → 清理后在主工作区 checkout main`);
         } else {
           log(`  ✅ \x1b[32m${'main 分支占用'.padEnd(28)}\x1b[0m: main 未被其他 worktree 占用`);
@@ -555,8 +555,7 @@ function doctor(doctorArgs = []) {
       }
     }
   } catch (err) {
-    failures++;
-    log(`  ❌ \x1b[31m${'Git 工作区健康'.padEnd(28)}\x1b[0m: 检测异常 (${err.message})`);
+    log(`  ⚠️  \x1b[33m${'Git 工作区健康'.padEnd(28)}\x1b[0m: 检测异常 (${err.message})`);
   }
 
   if (isJson) {
