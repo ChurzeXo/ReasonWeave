@@ -20,6 +20,14 @@ set -uo pipefail
 REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
 cd "$REPO_ROOT" || exit 0
 
+# 若仓库通过 .reasonweave/consumer.json 锁定版本，将已安装的独立前缀 bin 置入 PATH 首位（未安装时 fail-closed 阻断）
+if [ -f ".reasonweave/consumer.json" ] && [ "${REASONWEAVE_ALLOW_VERSION_MISMATCH:-}" != "1" ] && command -v rw >/dev/null 2>&1; then
+  PINNED_BIN=$(rw use --print-bin) || exit 1
+  if [ -n "$PINNED_BIN" ] && [ -d "$PINNED_BIN" ]; then
+    export PATH="$PINNED_BIN:$PATH"
+  fi
+fi
+
 DIR="${PRECOMMIT_D:-.githooks/pre-commit.d}"
 if [ ! -d "$DIR" ]; then
   echo "⚠️  no dispatcher dir at $DIR — allowing commit (nothing to run)."
