@@ -1,5 +1,24 @@
 # ReasonWeave Release Notes
 
+## [2.20.1] - 2026-12-16
+
+### ① 摘要与桩、MCP 影响
+
+根治「scope 写保护门禁误拦 `.gitignore` 忽略的非仓库资产」问题。`baton-worktree scope check` 的 `--protect-main` 与 scope include/exclude 检查此前把 `.worktrees/`、`.workbuddy/` 等被忽略文件也当作 main 分支代码保护，导致 WorkBuddy 记忆日志（`.workbuddy/memory/`）等在 main 上无法写入。本次让文件级检查只针对 git 跟踪的文件。接入桩正文未变，无需运行 `baton install`；MCP 工具契约未变。
+
+### ② 按 Unit 变更
+
+- **worktree**：`units/worktree/worktree.mjs` 的 `runScopeCheck` 新增 `isGitIgnored`（`git check-ignore -q`），将 `checkedFiles` 过滤为 `trackedFiles`，`--protect-main` 与 scope include/exclude 检查仅针对非 git-ignored 文件；工作区级检查（`lease_paused` / `lease_expired` / `lease_branch` / `owner_mismatch`）保持不变。
+- **tests**：`units/worktree/tests/scope-hooks.test.mjs` 新增「git-ignored 文件（如 `.workbuddy/` memory）在 main 上放行、受保护源码仍拦截」用例。
+
+### ③ E1 实测证据
+
+PR 合入 main 前 `units/worktree/tests/scope-hooks.test.mjs` 13/13（含新增用例），全量 `npm test` 全绿；`npm pack --dry-run --json` 无泄漏、`baton link --check`、`node scripts/test-isolated.mjs doctor --json` 全绿。
+
+### ④ 注意事项
+
+消费方升级至 2.20.1 后，`baton-worktree scope check --protect-main` 不再拦 `.worktrees/`、`.workbuddy/` 等 git-ignored 文件的写（工作区级 lease/owner 检查仍生效）；写保护对 git 跟踪的代码文件行为不变。
+
 ## [2.20.0] - 2026-12-16
 
 ### ① 摘要与桩、MCP 影响

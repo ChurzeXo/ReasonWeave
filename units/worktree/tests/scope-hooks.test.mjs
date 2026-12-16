@@ -254,6 +254,27 @@ describe('worktree scope pre-write host adapters', () => {
     }
   });
 
+  it('lets git-ignored files (e.g. .workbuddy/ memory) bypass main protection and scope include', () => {
+    const { repo } = initRepo();
+    try {
+      fs.mkdirSync(path.join(repo, '.workbuddy', 'memory'), { recursive: true });
+      fs.writeFileSync(path.join(repo, '.workbuddy', 'memory', '2026-12-16.md'), '# log\n');
+      fs.appendFileSync(path.join(repo, '.gitignore'), '.workbuddy/\n');
+
+      // 被 .gitignore 忽略的文件在 main 上写应放行（不触发 protected_main）。
+      const memory = runHook('antigravity', payloadFor('antigravity', repo, path.join(repo, '.workbuddy', 'memory', '2026-12-16.md')));
+      assert.equal(memory.status, 0, memory.stderr);
+      assert.equal(isDenied('antigravity', memory), false, memory.stdout || memory.stderr);
+
+      // 对照：受保护的源码仍应拦截。
+      const source = runHook('antigravity', payloadFor('antigravity', repo, 'src/app.js'));
+      assert.equal(isDenied('antigravity', source), true, source.stdout);
+      assert.match(JSON.parse(source.stdout).reason, /protected_main/);
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
   it('applies a separate Git repository’s own main protection to an external target', () => {
     const { repo } = initRepo();
     const external = initRepo();

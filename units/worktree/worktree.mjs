@@ -1285,6 +1285,12 @@ function getStagedFiles(worktreeRoot) {
   return out.split('\0').filter(Boolean);
 }
 
+// 被 .gitignore 忽略的文件（.worktrees/、.workbuddy/ 等非仓库资产）不参与 main 保护与 scope include 约束。
+function isGitIgnored(worktreeRoot, relFile) {
+  if (!relFile) return false;
+  return runGitOk(['check-ignore', '-q', '--', relFile], { cwd: worktreeRoot });
+}
+
 function runScopeCheck(opts = {}) {
   if (opts.hasFilesFlag && opts.staged) {
     console.error('❌ --staged 与 --files 不能同时使用，请二选一。');
@@ -1337,6 +1343,12 @@ function runScopeCheck(opts = {}) {
   const allowMain = opts.allowMain || [];
   let protectMainBlocked = false;
 
+  // 被 .gitignore 忽略的文件（.worktrees/、.workbuddy/ 等非仓库资产）不参与 main 保护与 scope include 约束。
+  // 仅显式 --file/--files 模式需要过滤：working-tree/staged 模式的文件来自 git status/diff，本身不含 ignored 文件。
+  const trackedFiles = mode === 'files'
+    ? checkedFiles.filter((f) => !isGitIgnored(worktreeRoot, f))
+    : checkedFiles;
+
   if (scope?.owner) {
     const actualOwner = String(opts.owner || process.env.HANDOFF_LANE || '').trim();
     if (actualOwner !== scope.owner) violations.push({ file: '', reason: 'owner_mismatch' });
@@ -1347,7 +1359,7 @@ function runScopeCheck(opts = {}) {
   }
 
   if (opts.protectMain && isMainBranch) {
-    for (const file of checkedFiles) {
+    for (const file of trackedFiles) {
       const allowed = allowMain.length > 0 && matchesAnyPattern(file, allowMain);
       if (!allowed) {
         protectMainBlocked = true;
@@ -1360,7 +1372,7 @@ function runScopeCheck(opts = {}) {
     const inc = scope.include || [];
     const exc = scope.exclude || [];
     const blockedFiles = new Set(violations.map((v) => v.file));
-    for (const file of checkedFiles) {
+    for (const file of trackedFiles) {
       if (blockedFiles.has(file)) continue;
       const outsideInclude = inc.length > 0 && !matchesAnyPattern(file, inc);
       const hitExclude = exc.length > 0 && matchesAnyPattern(file, exc);
