@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readToolkitVersion } from '../../../bin/version.mjs';
+import { isDirectExecution, maybeDispatchPinnedToolchain } from '../../../bin/toolchain-dispatch.mjs';
 import { hasHelpFlag, hasVersionFlag, parseCliArgs } from '../../../bin/cli-args.mjs';
 import { matchAdrs } from './adr-match.mjs';
 import { reserveAdr, checkAdrCollisions, manageReservations } from './adr-registry.mjs';
@@ -10,6 +11,13 @@ import { reserveAdr, checkAdrCollisions, manageReservations } from './adr-regist
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_ADR_HOME = path.resolve(SCRIPT_DIR, '..');
 const ADR_VERSION = readToolkitVersion(DEFAULT_ADR_HOME);
+if (isDirectExecution(import.meta.url)) {
+  maybeDispatchPinnedToolchain({
+    binName: 'adr-init',
+    currentVersion: ADR_VERSION,
+    pkgRoot: path.resolve(DEFAULT_ADR_HOME, '..', '..'),
+  });
+}
 
 function showHelp() {
   console.log(`
