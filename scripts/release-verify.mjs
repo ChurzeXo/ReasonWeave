@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// ReasonWeave 发布后核验门禁：PR 合流 / tag 指向 / npm 精确版本与 dist-tag / GitHub Release。
+// ReasonWeave 发布后核验门禁：PR 合流 / tag 指向 / npm 精确版本与 dist-tag / GitHub Release / 本地工作区对齐。
 // 任一项缺失即 exit 1，杜绝「命令没抛异常」被误读为「发布完成」。
 // 执行器可注入（deps.exec），便于沙箱单测不触碰真实仓库与网络。
 import { execFileSync } from 'node:child_process';
@@ -130,6 +130,27 @@ export function verifyRelease(version, deps = {}) {
   const releaseOk = release.ok && releaseInfo.tagName === tag && !releaseInfo.isDraft && !releaseInfo.isPrerelease;
   checks.push(makeCheck('GitHub Release', release, releaseOk,
     releaseOk ? `${tag} ${releaseInfo.url || ''}`.trim() : `${tag} 的正式 Release 不存在或仍为草稿/预发布`));
+
+  // 6. 本地工作区对齐：发布收尾时本地 HEAD 必须已包含 tag 锚定提交，
+  //    否则本地工作区落后于刚发布的版本（常见：main 被其他 worktree 占用、
+  //    发布在旁路 worktree 完成、主工作区停留在旧版）。复用本强制门禁使对齐不可跳过。
+  const localHead = exec('git', ['rev-parse', 'HEAD']);
+  const localHeadSha = localHead.ok ? localHead.out.trim() : '';
+  let workspaceOk = true;
+  let workspaceDetail = '';
+  if (!fullDeref) {
+    workspaceDetail = '跳过（tag 未推送，见「Git tag 指向」）';
+  } else if (!localHead.ok) {
+    workspaceOk = false;
+    workspaceDetail = '无法读取本地 HEAD，无法判定工作区对齐';
+  } else {
+    const aligned = exec('git', ['merge-base', '--is-ancestor', fullDeref, localHeadSha]);
+    workspaceOk = aligned.ok;
+    workspaceDetail = aligned.ok
+      ? `本地 HEAD ${localHeadSha.slice(0, 7)} 已包含 ${tag}（工作区已对齐）`
+      : `本地 HEAD ${localHeadSha.slice(0, 7)} 落后于 ${tag} → git checkout main && git pull --ff-only`;
+  }
+  checks.push(makeCheck('本地工作区对齐', { ok: workspaceOk, err: '' }, workspaceOk, workspaceDetail));
 
   return { version, tag, ok: checks.every((c) => c.ok), checks };
 }

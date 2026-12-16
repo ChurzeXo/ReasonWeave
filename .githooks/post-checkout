@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# post-checkout 告警：进入 detached HEAD 时即时提示（只告警不拦截）。
+#
+# 背景：发布收尾误用 `git checkout origin/main`（而非 `git checkout main`）会让
+# 主工作区进入 detached HEAD 并永久停留在旧版，且无人察觉（对应 release verify
+# 第 6 项「本地工作区对齐」与 SOP-05 §7 要拦截的失联场景）。本 hook 在 checkout
+# 后即时提示，避免「切了但没回分支」被静默忽略。
+#
+# 只告警不拦截（exit 0）：checkout 某个 tag/commit 审查是合法操作，不能阻断。
+set -uo pipefail
+
+if ! git symbolic-ref -q HEAD >/dev/null 2>&1; then
+  echo ""
+  echo "⚠️  当前进入 detached HEAD（未挂载任何分支）。"
+  echo "    若这是发布/维护工作区，请切回分支并同步："
+  echo "      git checkout main && git pull --ff-only"
+  echo "    （注意：git checkout origin/main 同样会进入 detached，应避免。）"
+  echo "    仅审查某个 tag/commit 时，可忽略本提示。"
+  echo ""
+fi
+exit 0

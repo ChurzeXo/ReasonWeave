@@ -29,15 +29,32 @@ function stubExec(overrides = {}) {
   };
 }
 
-test('release verify: 五项齐备判定通过', () => {
+test('release verify: 六项齐备判定通过', () => {
   const report = verifyRelease('2.11.0', { exec: stubExec() });
   assert.equal(report.ok, true);
-  assert.equal(report.checks.length, 5);
+  assert.equal(report.checks.length, 6);
   assert.deepEqual(report.checks.map((c) => c.name), [
-    'main 合流证据', 'Git tag 指向', 'npm 精确版本', 'npm latest 标签', 'GitHub Release',
+    'main 合流证据', 'Git tag 指向', 'npm 精确版本', 'npm latest 标签', 'GitHub Release', '本地工作区对齐',
   ]);
   assert.match(report.checks[1].detail, /v2\.11\.0 → 1fd9972 已合入 origin\/main/);
   assert.match(report.checks[4].detail, /releases\/tag\/v2\.11\.0/);
+  assert.match(report.checks[5].detail, /工作区已对齐/);
+});
+
+test('release verify: 本地工作区落后于 tag 即失败（tag 未合入本地 HEAD）', () => {
+  const exec = stubExec({
+    [`git merge-base --is-ancestor ${SHA}`]: (command, args) => {
+      // 第 1 项（args[3]==='origin/main'）查 tag 是否合入 origin/main，应通过；
+      // 第 6 项（args[3]===本地 HEAD）查 tag 是否合入本地 HEAD，模拟本地落后。
+      if (args[3] === 'origin/main') return { ok: true, out: '' };
+      return { ok: false, out: '', err: 'not an ancestor' };
+    },
+  });
+  const report = verifyRelease('2.11.0', { exec });
+  assert.equal(report.checks[0].ok, true);
+  assert.equal(report.checks[5].ok, false);
+  assert.equal(report.ok, false);
+  assert.match(report.checks[5].detail, /落后于 v2\.11\.0/);
 });
 
 test('release verify: npm 精确版本缺失即失败，不因 dist-tag 通过而假绿', () => {
