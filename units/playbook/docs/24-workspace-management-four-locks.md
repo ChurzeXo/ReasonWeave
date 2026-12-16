@@ -119,7 +119,15 @@ baton-worktree prune <ticket-id>
 | 3. 写入前拦截 | Agent/IDE `PreToolUse` 或等价 Hook | 宿主、事件与 matcher、加载/信任状态、覆盖工具、允许/阻断样例、旁路 | 消费方按宿主配置；ReasonWeave 提供 Scope CLI 与 Codex / WorkBuddy / Antigravity 适配器模板 |
 | 4. 远端保护 | Git 服务端 Ruleset/Branch protection | 真实服务端配置、目标分支、PR/MR、强推限制、必需 CI 及查询时间 | 消费方仓库管理员 |
 
-状态使用 `未配置`、`已配置待验证`、`待核验`、`已验证`。缺权限或无法读取服务端配置时写 `待核验`，不得从文档、工作流 YAML 或仓库可见性推断远端设置。
+状态使用 `未配置`、`已配置待验证`、`待核验`、`已验证`，另含降级状态 `未配置（平台限制）`。缺权限或无法读取服务端配置时写 `待核验`，不得从文档、工作流 YAML 或仓库可见性推断远端设置。
+
+**`未配置（平台限制）`**：平台/计划明确不支持该服务端能力，且已有 API 回读证据（例如 GitHub Free 私有仓调用分支保护/Ruleset API 返回 403「Upgrade to GitHub Pro or make this repository public to enable this feature」）。这是「服务端能力确实不存在」的确定事实，与「权限不足/读不到」不同，因此**不写 `待核验`**；同时因缺少服务端保护，**也不得写成 `已验证`**——此状态视同「未验证」。
+
+| 项 | 要求 |
+|---|---|
+| 适用 | 平台/计划明确不支持该服务端能力，且已有 API 回读证据 |
+| 必录 | API 错误原文 + 查询日期 + 平台/计划/仓库可见性 |
+| 必录补偿 | 其余三锁状态 + 人审与合并权限边界 + 建议本地 pre-push 拦 `main`（并说明其可被 `--no-verify` 绕过，不替代服务端保护） |
 
 ## ReasonWeave 本仓接入快照
 
