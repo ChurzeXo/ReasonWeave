@@ -1,5 +1,26 @@
 # ReasonWeave Release Notes
 
+## [2.19.0] - 2026-12-16
+
+### ① 摘要与桩、MCP 影响
+
+落地 ADR-0039「仓库级工具链版本锁定、独立 Prefix 安装与 CLI 自动分发」，将 Playbook §30 产品化为一等命令 `rw use` / `lab use` 与全 CLI 自动分发机制，解决全局 `reasonweave` 升级击穿消费方精确版本锁定的问题。接入桩正文未变，无需运行 `baton install`；MCP 工具契约未变。
+
+### ② 按 Unit 变更
+
+- **global / bin**：新增 `bin/toolchain-dispatch.mjs` 与 `bin/toolchain-use.mjs`，提供 `rw use [X.Y.Z]`（`--install-only` / `--reinstall` / `--from` / `--status [--json]` / `--print-bin` / `--exec -- <cmd...>`）；在含 `.reasonweave/consumer.json` 的仓库内自动校验并分发至独立前缀 `~/.reasonweave/versions/<X.Y.Z>/`（可用 `REASONWEAVE_HOME` 覆盖），未安装或校验损坏时保持 **fail-closed（Exit 1）** 并输出当前版本、锁定版本与 `rw use` 对齐指引（`REASONWEAVE_ALLOW_VERSION_MISMATCH=1` 显式放行）；`consumer inspect` 在 `INCOMPATIBLE` 时补充对齐指引。
+- **handoffs / orphan / worktree / spec-guard / review-gate / adr / skills**：各 Unit CLI 入口接入仓库级自动分发，不污染全局环境、不依赖 `npm link` 或手工修改 `PATH`。
+- **preflight**：`units/preflight/templates/pre-commit` 增加可选前置探测，命中 `.reasonweave/consumer.json` 时优先将 `rw use --print-bin` 置于 Hook 进程 `PATH` 首位（未安装时 fail-closed 阻断）。
+- **playbook / docs**：更新 Playbook §30（`30-consumer-upgrade.md`）、`README.md`、`INSTALL.md`、`使用说明.md` 与 `ADR-0039`。
+
+### ③ E1 实测证据
+
+PR #56（`d7ec917`）在合入 `main` 前通过全量隔离测试 `npm test`（108/108 root tests + 全部 11 个 Unit 套件，Exit 0）、`tests/toolchain-pin.test.mjs` + `tests/cli-contract.test.mjs`（54/54，覆盖 `2.17.3` 锁定、未安装 fail-closed、`rw use` 隔离安装、`git commit` pre-commit 门禁命中 `2.17.3`、全局升级兼容、篡改 prefix 阻断及 Windows 布局/CRLF 模拟测试）、`adr check`（38 个编号通过）与 CI `Workspace/governance` 全绿；本发布 PR 复跑 `npm test`、`npm pack --dry-run --json`、`baton link --check` 与 `node scripts/test-isolated.mjs doctor --json`。
+
+### ④ 注意事项
+
+消费方保留 `.reasonweave/consumer.json` 的精确版本（`X.Y.Z`）语义不变；升级全局安装至 `2.19.0+` 后，在锁定旧版本的消费方仓库根目录执行一次 `rw use` 即可自动安装独立前缀并恢复全套 CLI 与 `pre-commit` 门禁。MCP 宿主进程仍需按对应绝对入口配置并重启。
+
 ## [2.18.0] - 2026-12-15
 
 ### ① 摘要与桩、MCP 影响
