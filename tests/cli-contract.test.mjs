@@ -275,7 +275,7 @@ it('creating and pruning a sandbox release checkout leaves stable CLI entries in
       assert.equal(r.status, 0, r.stderr);
     };
     git('init', '-q');
-    for (const rel of new Set(['package.json', 'bin/version.mjs', 'units/handoffs/path-boundary.mjs',
+    for (const rel of new Set(['package.json', 'bin/version.mjs', 'bin/toolchain-dispatch.mjs', 'units/handoffs/path-boundary.mjs',
       'units/handoffs/shim-resolver.mjs', ...Object.values(PKG.bin)])) {
       fs.mkdirSync(path.dirname(path.join(main, rel)), { recursive: true });
       fs.copyFileSync(path.join(REPO_ROOT, rel), path.join(main, rel));
@@ -330,4 +330,15 @@ it('Baton forward advertises policy allocation options', () => {
 it('worktree exposes lease controls via the standard CLI', () => {
   const help = execSync('node units/worktree/worktree.mjs --help',{cwd:REPO_ROOT,encoding:'utf8'});
   assert.match(help,/pause\|resume\|renew/);
+});
+
+it('lab use exposes repo-scoped toolchain pinning contract', () => {
+  const help = execSync('node bin/lab.mjs use --help', { cwd: REPO_ROOT, encoding: 'utf8' });
+  assert.match(help, /--status/);
+  assert.match(help, /--print-bin/);
+  assert.match(help, /--exec/);
+  const status = JSON.parse(execSync('node bin/lab.mjs use --status --json', { cwd: REPO_ROOT, encoding: 'utf8' }));
+  assert.equal(status.engine, 'toolchain');
+  assert.equal(status.fallback, false);
+  assert.equal(status.version, PKG.version);
 });

@@ -9,6 +9,8 @@ import { hasHelpFlag, parseCliArgs } from './cli-args.mjs';
 import { inspectRuntime } from './runtime.mjs';
 import { auditMcpConfigs } from './mcp-doctor.mjs';
 import { inspectRepo as inspectPreflightRepo } from '../units/preflight/preflight-cli.mjs';
+import { isDirectExecution, maybeDispatchPinnedToolchain } from './toolchain-dispatch.mjs';
+import { runUseCommand } from './toolchain-use.mjs';
 
 const PKG_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const UNITS_DIR = path.join(PKG_ROOT, 'units');
@@ -17,6 +19,15 @@ const TEMPLATES_DIR = path.join(UNITS_DIR, 'playbook', 'templates');
 const LAB_VERSION = readToolkitVersion();
 
 const args = process.argv.slice(2);
+if (isDirectExecution(import.meta.url)) {
+  maybeDispatchPinnedToolchain({
+    binName: 'lab',
+    currentVersion: LAB_VERSION,
+    pkgRoot: PKG_ROOT,
+    argv: args,
+    skipCommands: ['use'],
+  });
+}
 const command = args[0] || 'help';
 
 function showHelp() {
@@ -29,6 +40,7 @@ ReasonWeave CLI · v${LAB_VERSION} (AEF v1.0 · alias: lab, rw)
   lab list [选项]             分级列出可用 Unit（--adopted / --pointers / --json）
   lab path [unit]             获取某个 Unit (或 lab 根目录) 的安装绝对路径
   lab doctor [--mcp] [--json] 检查 PATH 与引擎一致性（--mcp 体检本机 MCP 宿主配置重复挂载/失效路径）
+  lab use [ver|选项]          按仓库锁定并安装独立 reasonweave 版本前缀（--status/--print-bin/--exec/--install-only）
   lab sync-consumers [dir]    只读清点指定目录下消费方
   lab consumer inspect|plan|dispatch|probe-hooks <ticket> <owner>|apply|recover|workflow|review-inputs|verify
   lab release verify [ver]    核验发布四对象 (PR 合流/tag/npm/Release)，缺任一项非零退出
@@ -1058,6 +1070,11 @@ switch (command) {
   case 'check':
     doctor(args.slice(1));
     break;
+  case 'use': {
+    const code = runUseCommand(args.slice(1), { currentVersion: LAB_VERSION });
+    if (code !== 0) process.exit(code);
+    break;
+  }
   case 'consumer':
     forwardToBinary(path.join(UNITS_DIR,'handoffs','handoff.mjs'),args);
     break;
