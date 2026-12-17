@@ -43,6 +43,10 @@
 
 ## [Unreleased]
 
+### Fixed & Changed
+- Scope Hook 会话 lane 解析与 hub 落点对齐：`resolveLaneFromSession` 由「只读主仓根 `.handoffs/.sessions/`」改为两级回退——先读主仓根（老会话向后兼容），未命中再读当前工作树根（`--show-toplevel`）。修复 hub 落在工作树本地（workspace=same / 工作树内 `.handoffs`）时，跨客户端接收方新会话写文件被 `owner_mismatch` 误拦的问题。
+- `scope check` owner 降级兜底：owner 解析为空（会话 lane 解析失败）但写者锁 session 精确匹配 `scope.writerSession` 时放行，不把「解析失败」误判成「越权」；owner 非空不匹配或 session 不匹配仍 `owner_mismatch`，fail-closed 不削弱。
+
 ## [2.10.0] - 2026-12-09
 
 ### Fixed & Changed

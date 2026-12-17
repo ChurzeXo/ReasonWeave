@@ -370,4 +370,49 @@ describe('worktree scope pre-write host adapters', () => {
       fs.rmSync(repo, { recursive: true, force: true });
     }
   });
+
+  it('从工作树本地的会话文件解析 lane（hub 落在工作树本地、主仓根无此会话）', () => {
+    const { repo } = initRepo();
+    try {
+      const ownerAlloc = spawnSync(process.execPath, [WORKTREE_BIN, 'allocate', 'LOCAL-OWNED', '--scope', 'src/**', '--owner', 'impl'], {
+        cwd: repo,
+        encoding: 'utf8',
+      });
+      assert.equal(ownerAlloc.status, 0, ownerAlloc.stderr);
+      const owned = path.join(repo, '.worktrees', 'LOCAL-OWNED');
+      const sessionId = 'conv-local-5678';
+
+      // 会话文件只落在工作树本地 .handoffs/.sessions/，主仓根 .handoffs/.sessions/ 无此文件。
+      fs.mkdirSync(path.join(owned, '.handoffs', '.sessions'), { recursive: true });
+      fs.writeFileSync(path.join(owned, '.handoffs', '.sessions', `${sessionId}.json`), JSON.stringify({ lane: 'impl' }));
+      assert.equal(fs.existsSync(path.join(repo, '.handoffs', '.sessions', `${sessionId}.json`)), false);
+
+      const event = {
+        hookEventName: 'PreToolUse',
+        toolCall: { name: 'write_file', args: { Path: 'src/local-owned.js', Content: 'new' } },
+        cwd: owned,
+        workspacePaths: [owned],
+        conversationId: sessionId,
+      };
+      const runWithEnv = () => spawnSync(process.execPath, [HOOK_BIN, '--host', 'antigravity', ...SCOPE_ARGS], {
+        cwd: owned,
+        input: JSON.stringify(event),
+        encoding: 'utf8',
+        env: { ...process.env, HANDOFF_LANE: '' },
+      });
+
+      // 工作树本地的会话文件 lane=impl 与 scope.owner=impl 一致 → 放行（跨客户端接收方无需手动锁身份）。
+      const allowed = runWithEnv();
+      assert.equal(allowed.status, 0, allowed.stderr);
+      assert.equal(isDenied('antigravity', allowed), false, allowed.stdout || allowed.stderr);
+
+      // 删除工作树本地会话文件 → owner 落空 → owner_mismatch 拦截（证明落点确实被读取）。
+      fs.rmSync(path.join(owned, '.handoffs', '.sessions', `${sessionId}.json`));
+      const blocked = runWithEnv();
+      assert.equal(isDenied('antigravity', blocked), true, blocked.stdout || blocked.stderr);
+      assert.match(JSON.parse(blocked.stdout).reason, /owner_mismatch/);
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
 });

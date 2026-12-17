@@ -198,7 +198,8 @@ function runScopeCheck(repoRoot, file, options) {
  * 当事件已携带 sessionId（如 Antigravity conversationId）但环境缺 HANDOFF_LANE 时，
  * 从 `.handoffs/.sessions/<sessionId>.json` 解析已锁定 lane 作为 owner，避免 owner_mismatch 误拦。
  * 会话 ID 须与 handoff.mjs getSessionId() 的清洗规则一致（非 [a-zA-Z0-9_-] 字符替换为 '_'）。
- * 会话粘性锁位于主仓库根（`--git-common-dir` 的 .git 父目录），而非工作树根（`--show-toplevel`）。
+ * 会话粘性锁落点与 hub 落点对齐：hub 落在主仓根时写主仓根 `.handoffs/.sessions/`，
+ * 落在工作树本地（workspace=same / 工作树内 .handoffs）时写工作树 `.handoffs/.sessions/`。
  */
 function findMainRepoRoot(directory) {
   const probeDir = resolveExistingRealpath(directory);
@@ -211,20 +212,31 @@ function findMainRepoRoot(directory) {
   return commonDir;
 }
 
-function resolveLaneFromSession(sessionId, startDir) {
-  if (!sessionId || !startDir || sessionId === 'global' || sessionId.startsWith('ppid-')) return '';
-  const key = String(sessionId).replace(/[^a-zA-Z0-9_-]/g, '_');
-  if (!key) return '';
-  const mainRoot = findMainRepoRoot(startDir);
-  if (!mainRoot) return '';
+function readSessionLane(file) {
   try {
-    const f = path.join(mainRoot, '.handoffs', '.sessions', `${key}.json`);
-    if (!fs.existsSync(f)) return '';
-    const data = JSON.parse(fs.readFileSync(f, 'utf8')) || {};
+    if (!fs.existsSync(file)) return '';
+    const data = JSON.parse(fs.readFileSync(file, 'utf8')) || {};
     return data.lane ? String(data.lane).toLowerCase() : '';
   } catch {
     return '';
   }
+}
+
+function resolveLaneFromSession(sessionId, startDir) {
+  if (!sessionId || !startDir || sessionId === 'global' || sessionId.startsWith('ppid-')) return '';
+  const key = String(sessionId).replace(/[^a-zA-Z0-9_-]/g, '_');
+  if (!key) return '';
+  // 两级回退：先读主仓根（老会话向后兼容），未命中再读当前工作树根
+  // （`--show-toplevel`，跨客户端新会话只在工作树本地注册）。与 hub 实际落点对齐。
+  const candidates = [];
+  const mainRoot = findMainRepoRoot(startDir);
+  if (mainRoot) candidates.push(path.join(mainRoot, '.handoffs', '.sessions', `${key}.json`));
+  candidates.push(path.join(startDir, '.handoffs', '.sessions', `${key}.json`));
+  for (const file of new Set(candidates)) {
+    const lane = readSessionLane(file);
+    if (lane) return lane;
+  }
+  return '';
 }
 
 export function runScopeHook(host, args = process.argv.slice(2)) {

@@ -1385,12 +1385,18 @@ function runScopeCheck(opts = {}) {
     ? checkedFiles.filter((f) => !isGitIgnored(worktreeRoot, f))
     : checkedFiles;
 
+  const actualSession = String(opts.sessionId || process.env.BATON_SESSION_ID || '').trim();
   if (scope?.owner) {
     const actualOwner = String(opts.owner || process.env.HANDOFF_LANE || '').trim();
-    if (actualOwner !== scope.owner) violations.push({ file: '', reason: 'owner_mismatch' });
+    // 降级兜底：owner 为空意味着「会话 lane 解析失败」（而非确证越权）。若写者锁 session
+    // 精确匹配 scope.writerSession，sessionId 本身已证明写者身份，不把解析失败误判成 owner_mismatch。
+    // fail-closed 仅在 owner 非空且不匹配、或 session 不匹配时触发，不削弱越界拦截。
+    const identityProvenBySession = !actualOwner && Boolean(scope.writerSession) && actualSession === scope.writerSession;
+    if (actualOwner !== scope.owner && !identityProvenBySession) {
+      violations.push({ file: '', reason: 'owner_mismatch' });
+    }
   }
   if (scope?.writerSession) {
-    const actualSession = String(opts.sessionId || process.env.BATON_SESSION_ID || '').trim();
     if (actualSession !== scope.writerSession) violations.push({ file: '', reason: 'owner_mismatch' });
   }
 
