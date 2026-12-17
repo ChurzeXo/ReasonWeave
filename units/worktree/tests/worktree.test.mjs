@@ -18,11 +18,12 @@ function initRepo(prefix = 'wt-test-') {
   return tmpDir;
 }
 
-function runWt(cwd, args) {
+function runWt(cwd, args, env = {}) {
   const res = spawnSync(process.execPath, [WORKTREE_BIN, ...args], {
     cwd,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, ...env },
   });
   return {
     status: res.status ?? 1,
@@ -529,6 +530,54 @@ it('A10 lease operations preserve identity, enforce pause and refuse takeover', 
     assert.equal(renewed.owner,'impl');
     assert.equal(run(...allocate).status,0);
   } finally {fs.rmSync(root,{recursive:true,force:true});}
+});
+
+it('scope transfer 移交写者锁：baseSha 非空放行、授权校验防抢占（ADR-0040）', () => {
+  const root = initRepo('wt-transfer-');
+  try {
+    const git = (...args) => execFileSync('git', args, { cwd: root, stdio: 'pipe' });
+    const file = path.join(root, '.reasonweave', 'delivery.json');
+    fs.mkdirSync(path.dirname(file));
+    fs.writeFileSync(file, JSON.stringify({ version: 1, base: 'main', repository: 'acme/app', checks: ['test'], gates: [], maxActive: 3 }));
+    fs.writeFileSync(path.join(root, '.gitignore'), '.worktrees/\n');
+    git('init', '--bare', 'remote.git');
+    git('remote', 'add', 'origin', path.join(root, 'remote.git'));
+    git('push', 'origin', 'main');
+    git('remote', 'set-url', 'origin', 'https://github.com/acme/app.git');
+
+    const allocate = runWt(root, ['allocate', 'demo', '--owner', 'alice', '--scope', 'src/**', '--base', 'origin/main', '--session-id', 'writer-a', '--json']);
+    assert.equal(allocate.status, 0, allocate.stderr);
+    assert.ok(JSON.parse(allocate.stdout).scope.baseSha, 'allocate 应锁定 baseSha（交付基线）');
+
+    // 无授权（非持锁者、无 --force）→ 拒绝
+    const noAuth = runWt(root, ['scope', 'transfer', 'demo', '--owner', 'bob', '--session-id', 'writer-b', '--json'], { HANDOFF_LANE: 'mallory', BATON_SESSION_ID: 'writer-x' });
+    assert.equal(noAuth.status, 1);
+    assert.match(noAuth.stderr, /TRANSFER_NOT_AUTHORIZED/);
+
+    // 持锁者自证（HANDOFF_LANE 匹配 owner）→ 放行，baseSha/include 保留
+    const selfAuth = runWt(root, ['scope', 'transfer', 'demo', '--owner', 'bob', '--session-id', 'writer-b', '--json'], { HANDOFF_LANE: 'alice', BATON_SESSION_ID: 'writer-a' });
+    assert.equal(selfAuth.status, 0, selfAuth.stderr);
+    const selfScope = JSON.parse(selfAuth.stdout).scope;
+    assert.equal(selfScope.owner, 'bob');
+    assert.equal(selfScope.writerSession, 'writer-b');
+    assert.ok(selfScope.baseSha, 'transfer 应保留 baseSha（交付基线不可动）');
+    assert.deepEqual(selfScope.include, ['src/**']);
+
+    // 协调方授权（--force）→ 免持锁自证
+    const coordAuth = runWt(root, ['scope', 'transfer', 'demo', '--owner', 'carol', '--session-id', 'writer-c', '--force', '--json'], { HANDOFF_LANE: 'intruder', BATON_SESSION_ID: 'writer-x' });
+    assert.equal(coordAuth.status, 0, coordAuth.stderr);
+    const coordScope = JSON.parse(coordAuth.stdout).scope;
+    assert.equal(coordScope.owner, 'carol');
+    assert.equal(coordScope.writerSession, 'writer-c');
+    assert.ok(coordScope.baseSha, '--force 移交后 baseSha 仍保留');
+
+    // 无 Scope 声明 → 拒绝
+    const noScope = runWt(root, ['scope', 'transfer', 'ghost', '--owner', 'bob', '--force', '--json']);
+    assert.equal(noScope.status, 1);
+    assert.match(noScope.stderr, /TRANSFER_NO_SCOPE/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 it('create enforces 三段式 branch whitelist, hard-blocks main/master and lands in .worktrees/<slug>', () => {
