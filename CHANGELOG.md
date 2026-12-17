@@ -1,5 +1,24 @@
 # ReasonWeave Release Notes
 
+## [2.22.0] - 2026-12-17
+
+### ① 摘要与桩、MCP 影响
+
+修复 scope-hook 会话 lane 解析与 hub 落点不一致导致的跨客户端接收方误拦。hub 落在工作树本地（`workspace=same` / 工作树内 `.handoffs`）时，`baton lane` 把会话锁写到工作树 `.handoffs/.sessions/`，而 `resolveLaneFromSession` 只读主仓根同名目录，跨客户端新会话解析落空 → owner fail-closed → `owner_mismatch`。本次让解析落点与 hub 对齐，并为 owner 解析失败补 session 身份兜底。这是 v2.21.0「写者锁移交」遗留的另一半缺口（锁能移交，但 lane 解析仍读错目录）。接入桩正文未变，无需运行 `baton install`；MCP 工具契约未变。
+
+### ② 按 Unit 变更
+
+- **worktree**：`hooks/scope-hook.mjs` 的 `resolveLaneFromSession` 改为两级回退——先读主仓根 `.handoffs/.sessions/`（老会话向后兼容），未命中再读当前工作树根（`--show-toplevel`）同名目录；`worktree.mjs` 的 `scope check` 新增降级兜底：owner 解析为空但 `--session-id` 精确等于 `scope.writerSession` 时视为合法写者放行，不把「解析失败」误判成「越权」。
+- **tests**：`scope-hooks.test.mjs` 新增「会话文件仅在工作树本地、主仓根无」回归用例；`worktree.test.mjs` 新增 owner 空兜底与 session 不匹配仍拦截用例。
+
+### ③ E1 实测证据
+
+PR #65 合入 main 前：`units/worktree/tests/*.test.mjs` 34/34 通过（含 2 条新增回归）；pre-commit 门禁（10-review-gate SAST + 15-worktree-scope + 30-orphan-guard）3 项全过；对照实证 `scope check --owner ""` 由 `owner_mismatch` 转为放行、`--owner impl` 放行不变。注：handoff 完整套件 13 个失败与顶层 `lab-init` 1 个失败均为 pre-existing（本机全局 `baton link` shim 缺失导致 CLI 可达性检查失败，main 分支复跑同样失败），与本改动无关。
+
+### ④ 注意事项
+
+升级至 2.22.0 后，跨客户端接收方认领工单写工作树文件无需再手动 `baton lane <lane>` 或在宿主注入 `HANDOFF_LANE`（即 v2.21.0 注意事项里那条人工兜底作废）。`owner` 仍维持 fail-closed：owner 非空不匹配、或 `--session-id` 与 `scope.writerSession` 不匹配时依旧 `owner_mismatch`，越界路径仍 `outside_include` 拦截，写保护未削弱。会话文件落点仍以 hub 为准，主从两级回退只解决「读」的落点，「写」的落点统一（改会话锁写到 `--git-common-dir` 可解析位置）留待后续评估。
+
 ## [2.21.0] - 2026-12-17
 
 ### ① 摘要与桩、MCP 影响
