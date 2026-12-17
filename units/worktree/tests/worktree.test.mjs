@@ -399,6 +399,28 @@ describe('units/worktree: 隔离、回收诚实状态与全景巡检测试', () 
     }
   });
 
+  it('owner 解析为空但 writerSession 精确匹配时放行，session 不匹配仍 owner_mismatch（fail-closed 不削弱）', () => {
+    const tmpDir = initRepo('wt-scope-session-fallback-');
+    try {
+      assert.equal(runWt(tmpDir, [
+        'allocate', 'T-SFALLBACK', '--scope', 'src/**', '--owner', 'arch', '--session-id', 'writer-a',
+      ]).status, 0);
+      const wt = path.join(tmpDir, '.worktrees', 'T-SFALLBACK');
+
+      // owner 缺省（等价于会话 lane 解析失败落空），但 session 精确匹配 writerSession → 放行，不误判为 owner_mismatch。
+      const sessionMatch = runWt(wt, ['scope', 'check', '--file', 'src/ok.js', '--session-id', 'writer-a', '--json']);
+      assert.equal(sessionMatch.status, 0, sessionMatch.stderr);
+      assert.ok(!JSON.parse(sessionMatch.stdout).violations.some((v) => v.reason === 'owner_mismatch'));
+
+      // session 不匹配 → 仍 owner_mismatch（fail-closed 不因兜底被削弱）。
+      const sessionMismatch = runWt(wt, ['scope', 'check', '--file', 'src/ok.js', '--session-id', 'writer-b', '--json']);
+      assert.equal(sessionMismatch.status, 1, sessionMismatch.stderr);
+      assert.ok(JSON.parse(sessionMismatch.stdout).violations.some((v) => v.reason === 'owner_mismatch'));
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
   it('scope check --protect-main 放行白名单文档、阻断源码，且不阻断特性分支', () => {
     const tmpDir = initRepo('wt-protect-main-');
     try {
