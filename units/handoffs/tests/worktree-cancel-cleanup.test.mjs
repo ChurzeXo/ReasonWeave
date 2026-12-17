@@ -63,6 +63,12 @@ function ticketIdFrom(stdout) {
   return m[1];
 }
 
+function scopeShow(tmpDir, id) {
+  const res = spawnSync(process.execPath, [path.resolve('units/worktree/worktree.mjs'), 'scope', 'show', id, '--json'], { cwd: tmpDir, encoding: 'utf8' });
+  assert.equal(res.status, 0, res.stderr);
+  return JSON.parse(res.stdout).scope;
+}
+
 function branchExists(tmpDir, branch) {
   const res = spawnSync('git', ['rev-parse', '--verify', `refs/heads/${branch}`], { cwd: tmpDir, encoding: 'utf8' });
   return res.status === 0;
@@ -180,6 +186,32 @@ describe('Worktree & .handoffs cancel/archive residue prevention', () => {
     runBaton(tmpDir, ['lane', 'impl'], { BATON_SESSION_ID: sRecv });
     const rRecvProg = runBaton(tmpDir, ['progress', id, '--as', 'impl', '--state', 'in_progress', '--summary', '接收方合法记录进度'], { BATON_SESSION_ID: sRecv });
     assert.equal(rRecvProg.status, 0, rRecvProg.stderr);
+  });
+
+  it('5. 认领 worktree 工单后自动移交写者锁：owner/session 切到接收方（ADR-0040）', () => {
+    const sInit = '01a23c03-8888-4888-8888-888888888801';
+    const sRecv = '01a23c03-9999-4999-8999-999999999902';
+
+    const rNew = runBaton(tmpDir, ['new', 'impl', 'task', '写者锁移交', '--from', 'coordinator', '--workspace', 'worktree'], { BATON_SESSION_ID: sInit });
+    assert.equal(rNew.status, 0, rNew.stderr);
+    const id = ticketIdFrom(rNew.stdout);
+
+    assert.equal(runBaton(tmpDir, ['forward', id, '--no-wait', '--as', 'coordinator'], { BATON_SESSION_ID: sInit }).status, 0);
+    assert.ok(fs.existsSync(path.join(tmpDir, '.worktrees', id)), 'forward 应分配隔离 worktree');
+
+    // forward 后：owner=接收方 lane，session 留空（接收方会话彼时未知）
+    const beforeScope = scopeShow(tmpDir, id);
+    assert.equal(beforeScope.owner, 'impl');
+    assert.equal(beforeScope.writerSession || '', '');
+
+    // 接收方回执 → 触发 claimAssigneeSession 自动移交写者锁
+    runBaton(tmpDir, ['lane', 'impl'], { BATON_SESSION_ID: sRecv });
+    const rReceipt = runBaton(tmpDir, ['receipt', id, '-n', '## 状态 / 结论\n- **结论**：INCOMPLETE\n进行中', '--evidence-note', 'wip'], { BATON_SESSION_ID: sRecv });
+    assert.equal(rReceipt.status, 0, rReceipt.stderr);
+
+    const afterScope = scopeShow(tmpDir, id);
+    assert.equal(afterScope.owner, 'impl');
+    assert.equal(afterScope.writerSession, sRecv, '认领后 writerSession 应切到接收方会话');
   });
 });
 
