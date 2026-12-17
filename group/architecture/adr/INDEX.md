@@ -44,6 +44,7 @@
 | 0037 | 消费方执行观测与授权隔离 | Proposed | 2026-12-13 | global / worktree / MCP | `0037-consumer-observation.md` |
 | 0038 | 托管 Worktree 协作规范与零写复核契约 | Accepted | 2026-12-15 | worktree / playbook / global | `0038-managed-worktree-collaboration-and-zero-write-verification.md` |
 | 0039 | 仓库级工具链版本锁定、独立 Prefix 安装与 CLI 自动分发 | Accepted | 2026-12-16 | global / bin / preflight / playbook | `0039-repo-scoped-toolchain-pin-and-auto-dispatch.md` |
+| 0040 | 写者锁移交机制与交付基线保护分离 | Accepted | 2026-12-17 | worktree / handoffs / playbook / global | `0040-worktree-writer-lease-transfer.md` |
 
 ## 状态说明
 - **Proposed** — 已起草，等待评审。不入 Agent 上下文。

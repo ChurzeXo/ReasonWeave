@@ -1083,8 +1083,8 @@ function resolveTargetWorktreePath(repoRoot, idOrPath, explicitPath) {
 
 function handleScopeCommand(subArgs) {
   const action = subArgs[0] || 'show';
-  if (!['set', 'show', 'clear', 'rm', 'check', 'renew', 'pause', 'resume'].includes(action)) {
-    console.error(`❌ 未知 scope 子命令: ${action}（须为 set | show | clear | rm | check | renew | pause | resume）`);
+  if (!['set', 'show', 'clear', 'rm', 'check', 'renew', 'pause', 'resume', 'transfer'].includes(action)) {
+    console.error(`❌ 未知 scope 子命令: ${action}（须为 set | show | clear | rm | check | renew | pause | resume | transfer）`);
     process.exit(2);
   }
   const opts = parseCliArgsStrict(subArgs.slice(1));
@@ -1111,6 +1111,42 @@ function handleScopeCommand(subArgs) {
       paused:action === 'pause', ttlHours:opts.ttlHours ?? (prior.ttlHours || DEFAULT_TTL_HOURS),
     });
     console.log(JSON.stringify({ok:true,action,scope}));
+    return;
+  }
+  if (action === 'transfer') {
+    // 写者锁移交（ADR-0040）：只改 owner/writerSession，与交付基线（baseSha/作用域）正交，
+    // 故在 LEASE_PROTECTED 之前处理——baseSha 非空 / paused 也放行（set 仍保持 LEASE_PROTECTED）。
+    if (!opts.owner) {
+      console.error('❌ scope transfer 必须指定 --owner <lane>（目标写入方 lane）。');
+      process.exit(2);
+    }
+    if (!prior) {
+      console.error('TRANSFER_NO_SCOPE: 目标 worktree 无 Scope 声明，无法移交写者锁。');
+      process.exit(1);
+    }
+    // 授权校验（防抢占）：--force 为协调方授权（handoff 认领流程已验证工单归属，免持锁自证）；
+    // 否则须持锁者自证——当前 lane/session 必须匹配 Scope 现有 owner/writerSession，绝不静默让位。
+    if (!opts.force) {
+      const callerOwner = String(process.env.HANDOFF_LANE || '').trim();
+      const callerSession = String(process.env.BATON_SESSION_ID || '').trim();
+      if (prior.owner && callerOwner !== prior.owner) {
+        console.error('TRANSFER_NOT_AUTHORIZED: 当前 lane 非 Scope owner，拒绝无凭据移交（协调方授权请加 --force）。');
+        process.exit(1);
+      }
+      if (prior.writerSession && callerSession !== prior.writerSession) {
+        console.error('TRANSFER_NOT_AUTHORIZED: 当前会话非 Scope writerSession，拒绝无凭据移交（协调方授权请加 --force）。');
+        process.exit(1);
+      }
+    }
+    const transferred = writeScopeForWorktree(commonDir, targetPath, {
+      owner: opts.owner,
+      writerSession: opts.writerSession ?? '',
+    });
+    if (opts.json) {
+      console.log(JSON.stringify({ ok: true, action: 'transfer', scope: transferred }, null, 2));
+    } else {
+      console.log(`✅ 已移交 Scope 写者锁: ${transferred.path} → owner=${transferred.owner} | writerSession=${transferred.writerSession || '-'}`);
+    }
     return;
   }
   if (action !== 'show' && prior && (prior.paused || prior.baseSha)) {
@@ -1445,7 +1481,7 @@ function runScopeCheck(opts = {}) {
     }
   }
   if (violations.some((v) => v.reason === 'owner_mismatch')) {
-    console.error('  👉 由 Scope owner 使用 baton-worktree scope set --owner <lane> [--session-id <id>] 显式移交唯一写入权。');
+    console.error('  👉 由 Scope owner 使用 baton-worktree scope transfer <ticket-id> --owner <lane> [--session-id <id>] 显式移交唯一写入权。');
   } else if (protectMainBlocked) {
     console.error('  👉 请为任务分配独立工作树: baton-worktree allocate <ticket-id> --scope "<globs>"');
   } else if (violations.some((v) => v.reason === 'missing_scope')) {
@@ -1630,6 +1666,9 @@ Baton Worktree CLI — Agent 物理隔离调度引擎 (units/worktree v${WORKTRE
   baton-worktree scope <pause|resume|renew> ID --owner LANE [--path PATH] [--ttl-hours N] [--json]
   baton-worktree scope <set|show|clear> [<ticket-id>] [--path <dir>] [--include <globs>] [--exclude <globs>] [--ttl-hours <n>] [--owner <lane>] [--session-id <id>] [--json]
       管理指定 worktree 的允许修改文件范围声明（存放在 .git 公共目录，零工作区污染）。
+
+  baton-worktree scope transfer <ticket-id> --owner <lane> [--session-id <id>] [--force] [--json]
+      仅移交 Scope 写者锁（owner/writerSession），baseSha 非空 / paused 也放行；--force 为协调方授权（免持锁自证）。
 
   baton-worktree scope check [<ticket-id>] [--path <dir>] [--staged] [--files <p1,p2,...>] [--file <path> ...] [--owner <lane>] [--session-id <id>] [--protect-main] [--allow-main <globs>] [--require-scope] [--json]
       单工作树快速 Scope 与主干写保护拦截（适用于 Git pre-commit 与 AI Agent PreToolUse）；

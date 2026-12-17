@@ -80,6 +80,25 @@ function invokeWorkspaceDriver(action, ticketId, extraArgs = []) {
   }
 }
 
+// 写者锁自动移交（ADR-0040）：worktree 工单认领成功后，把 scope 的 owner/writerSession 切到接收方。
+// 走协调方授权（--force）：工单归属已由 forward→claim 流程验证，接收方无需持有旧写者锁自证。
+// 失败降级为人工提示，绝不阻断认领、绝不静默吞错（ADR-0040 Invariant #4）。
+function transferWorkspaceScope(workspaceId, lane, sessionId) {
+  try {
+    const raw = invokeWorkspaceDriver('scope', 'transfer', [
+      workspaceId, '--owner', lane, '--session-id', sessionId, '--force',
+    ]);
+    if (raw && raw.error) {
+      console.warn(`⚠️ [Worktree] 写者锁自动移交失败（降级为人工 scope transfer）: ${raw.error}`);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.warn(`⚠️ [Worktree] 写者锁自动移交异常（降级为人工 scope transfer）: ${err.message}`);
+    return false;
+  }
+}
+
 // ── 作用域根解析（仓内模式 ⊃ 同工作区，提案 PROPOSAL-2026-10-09-intra-repo-mode.md）──
 // 命中 `.handoff-hub.json` 时优先尊重显式 `mode`，缺省按仓内模式处理；否则回退 lab Hub（cross）。
 // 关键不变量：当前全网没有任何 `.handoff-hub.json` 存在 ⇒ resolveRoot 恒回退 lab Hub，跨仓行为逐字不变。
@@ -1988,8 +2007,13 @@ function claimAssigneeSession(ticketId, fm, lane) {
     if (!fs.existsSync(file)) return;
     const fresh = readFM(safeReadFileWithRetry(file, 'utf8')) || {};
     if (fresh.assignee_session === cur) return;
-    setFM(file, { assignee_session: cur, assignee_lane: String(lane).toLowerCase().trim() });
-    logStateJournal(ticketId, 'assignee_claimed', { assignee_session: cur, lane: String(lane).toLowerCase().trim() });
+    const normalizedLane = String(lane).toLowerCase().trim();
+    setFM(file, { assignee_session: cur, assignee_lane: normalizedLane });
+    logStateJournal(ticketId, 'assignee_claimed', { assignee_session: cur, lane: normalizedLane });
+    // 写者锁自动移交（ADR-0040）：worktree 工单认领成功后，把 scope 的 owner/writerSession 切到接收方。
+    if (fm.workspace === 'worktree') {
+      transferWorkspaceScope(fm.workspace_id || ticketId, normalizedLane, cur);
+    }
   } catch {}
 }
 

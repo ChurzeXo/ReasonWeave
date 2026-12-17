@@ -50,7 +50,17 @@ baton-worktree scope show <ticket-id> --json
 
 共享依赖只读保护；可变构建产物、临时数据库、服务端口和实验状态应隔离或显式定义共享策略。
 
-**单写者铁律**：每个托管 Worktree 只允许一个写入方（owner lane + writer session）。切换写入方必须走交接单/回执（`baton forward` / `baton receipt`），由 `scope set --owner <lane> --session-id <id>` 显式移交租约，绝不静默让位。owner 是角色标签，不证明会话身份；Session 级约束用 writer session 补齐。
+**单写者铁律**：每个托管 Worktree 只允许一个写入方（owner lane + writer session）。切换写入方必须走交接单/回执（`baton forward` / `baton receipt`），绝不静默让位。owner 是角色标签，不证明会话身份；Session 级约束用 writer session 补齐。
+
+**写者锁移交（ADR-0040）**：写者身份（`owner`/`writerSession`，可移交）与租约/作用域身份（`baseSha`/`paused`/`include`/`exclude`/`ticketId`/`branch`，不可轻动）正交。`scope set` 是「作用域声明」，`baseSha` 非空或 `paused` 时仍 `LEASE_PROTECTED`；**移交写者锁必须用 `scope transfer`**，只改 `owner`/`writerSession`，`baseSha` 非空也放行：
+
+```bash
+baton-worktree scope transfer <ticket-id> --owner <lane> [--session-id <id>] [--force]
+```
+
+- 常规移交须持锁者自证：当前 `HANDOFF_LANE`/`BATON_SESSION_ID` 必须匹配 Scope 现有 `owner`/`writerSession`，否则拒绝（防抢占）。
+- `--force` 为协调方授权（工单归属已由 `forward`→`claim` 流程验证），免持锁自证；handoff 认领（`receipt`/`deliver` 的 `claimAssigneeSession`）自动走此路径，把 `owner` 设为接收方 lane、`writerSession` 设为接收方会话。
+- 跨客户端接续：owner 解析维持 fail-closed（owner 落空即 `owner_mismatch`），新会话须先 `baton lane <lane>` 锁身份或显式设 `HANDOFF_LANE`。
 
 ### 3. 写入前核对
 

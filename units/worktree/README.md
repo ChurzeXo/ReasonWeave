@@ -73,8 +73,9 @@ baton-worktree scope check --staged --protect-main --allow-main "docs/**,*.md"
 # 示例 B：AI Agent PreToolUse 写前快速拦截（零 Git 子进程快路径，支持相对/绝对路径）
 baton-worktree scope check --file "$TARGET_FILE" --protect-main --allow-main "docs/**,*.md" --json
 
-# Scope 声明可以锁定 lane 与唯一写入 session；owner 用 scope set 显式移交
-baton-worktree scope set --path .worktrees/05-feat-login --owner impl --session-id "$NEXT_WRITER_SESSION_ID"
+# Scope 声明可以锁定 lane 与唯一写入 session；写者锁用 scope transfer 显式移交（只改 owner/session，baseSha 非空也放行）
+baton-worktree scope transfer 05-feat-login --owner impl --session-id "$NEXT_WRITER_SESSION_ID"
+# 协调方授权（handoff 认领自动移交）免持锁自证时追加 --force
 baton-worktree scope check --file "src/file,with-comma.js" --owner arch --session-id "$BATON_SESSION_ID" --json
 
 # 多宿主 PreToolUse 适配器（消费方复制 hooks/examples 中对应的 Hook 配置）
@@ -138,7 +139,7 @@ Place the reviewed example beside the primary checkout's .git as .reasonweave/de
 
 ### 租约与证据边界
 
-使用 `baton-worktree scope pause ID --owner LANE` 暂停，`scope resume ID --owner LANE` 恢复，`scope renew ID --owner LANE --ttl-hours 72` 续期。外部树附加 --path。先核对 Baton 身份和正式交接，owner 是角色标签，不能证明会话身份。已暂停的树不能用 renew 解锁。受策略保护的登记禁止通过 set/clear 覆盖。策略树禁止 prune，保留到独立复核。
+使用 `baton-worktree scope pause ID --owner LANE` 暂停，`scope resume ID --owner LANE` 恢复，`scope renew ID --owner LANE --ttl-hours 72` 续期。外部树附加 --path。先核对 Baton 身份和正式交接，owner 是角色标签，不能证明会话身份。已暂停的树不能用 renew 解锁。受策略保护的登记禁止通过 set/clear 覆盖。写者锁移交走 `scope transfer ID --owner LANE [--session-id ID] [--force]`（ADR-0040），只改 owner/writerSession，不触 baseSha/作用域；`--force` 为协调方授权。策略树禁止 prune，保留到独立复核。
 
 delivery 的 ciPassed 只针对 checkedSha，ok 只覆盖本命令可验证的检查。声明了必需本地 gates 时，文件存在也不能证明执行，返回 HOOK_EXECUTION_UNVERIFIED 和退出码 1。保留 gates 清单，独立核对真实门禁日志及审计回执。deliveryReady、mergeAuthorized、retireAuthorized 均保持 false，禁止据此合并或清理。
 
