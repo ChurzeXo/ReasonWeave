@@ -1,5 +1,27 @@
 # ReasonWeave Release Notes
 
+## [2.21.0] - 2026-12-17
+
+### ① 摘要与桩、MCP 影响
+
+新增 worktree「写者锁移交」机制，根治跨客户端、跨仓工单交接被 `owner_mismatch` 拒绝的问题（ADR-0040）。此前启用 delivery policy 的 `allocate` 树（`baseSha` 非空）写者锁没有任何可执行移交路径——`scope set` 被 `LEASE_PROTECTED` 硬拒绝，`renew/pause/resume` 又不能改 `owner`/`writerSession`。本次按「字段两分法」新增专职移交原语：写者身份（`owner`/`writerSession`，可移交）与租约/作用域身份（`baseSha`/`paused`/`include`/`exclude`/`ticketId`/`branch`，不可轻动）正交。接入桩正文未变，无需运行 `baton install`；MCP 工具契约未变。
+
+### ② 按 Unit 变更
+
+- **worktree**：新增 `scope transfer <target> --owner <lane> [--session-id <id>] [--force]` 子命令，专职移交写者身份、只改 `owner`/`writerSession`，`baseSha` 非空也放行；授权校验防抢占（调用者须持锁自证或协调方 `--force`）；`runScopeCheck` 的 `owner_mismatch` 提示由 `scope set` 改为 `scope transfer`；`scope set` 语义不变（`baseSha` 非空仍 `LEASE_PROTECTED`）。
+- **handoffs**：`claimAssigneeSession` 在 `fm.workspace === 'worktree'` 时认领成功后自动执行 `scope transfer`（owner=接收方 lane、writerSession=接收方 session，协调方授权 `--force`），失败降级人工提示、不阻断认领。
+- **group/architecture/adr**：ADR-0040 状态 Proposed → Accepted；`INDEX.md` 同步。
+- **playbook**：`units/playbook/docs/24-workspace-management-four-locks.md` §单写者铁律后补「写者锁移交（ADR-0040）」契约。
+- **tests**：`worktree.test.mjs` 新增 transfer 用例（baseSha 非空放行 / 无授权拒绝 / 持锁自证放行 / `--force` 协调方放行 / 无 scope 拒绝）；`worktree-cancel-cleanup.test.mjs` 新增认领自动移交用例。
+
+### ③ E1 实测证据
+
+PR #63 合入 main 前：`units/worktree/tests/worktree.test.mjs` 16/16（含新增 transfer 用例）、`units/handoffs/tests/worktree-cancel-cleanup.test.mjs` 6/6（含认领自动移交）、`tests/cli-contract.test.mjs` 51/51、orphan test-solver S1–S3 通过；三次提交均过本地 pre-commit 门禁（15-worktree-scope + 30-orphan-guard）。注：handoff 完整套件存在 13 个 pre-existing 失败（shim 环境缺全局 `baton link`，`git checkout main` 单独复跑同样失败），与本改动无关。
+
+### ④ 注意事项
+
+消费方升级至 2.21.0 后，跨客户端/跨仓工单交接时接收方认领工单会自动移交写者锁，无需再手动 `scope set`；手动移交场景改用 `scope transfer`。`scope set` 的 `LEASE_PROTECTED` 保护（`baseSha` 非空拒绝）保持不变，交付基线保护不因本改动而削弱。跨客户端接续仍须先 `baton lane <lane>` 锁身份或显式 `HANDOFF_LANE`（owner 解析维持 fail-closed）。
+
 ## [2.20.2] - 2026-12-17
 
 ### ① 摘要与桩、MCP 影响
