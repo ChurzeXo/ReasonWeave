@@ -1,7 +1,7 @@
 <!-- adr-template v1.0 · tier: standard · source: reasonweave/units/adr -->
 # ADR-0040: 写者锁移交机制与交付基线保护分离
 
-- **状态（Status）**：Proposed
+- **状态（Status）**：Accepted
 - **Supersedes**：无（在 ADR-0027 / ADR-0033 / ADR-0038 之上增量补契约，不改变既有 `set` / `allocate` / `pause|resume|renew` 语义）
 - **日期**：2026-12-17
 - **决策人**：用户 + Agent
@@ -45,12 +45,12 @@
 
 | 项 | 状态 | 说明 |
 |---|---|---|
-| `scope transfer` 子命令 | ❌ 未实现 | 本 ADR 为 Proposed，契约待拍板 |
-| handoff `claimAssigneeSession` 自动移交 | ❌ 未实现 | 同上 |
-| Playbook §24「写者锁移交」段落 | ❌ 未实现 | 同上 |
-| 单测（transfer 保留 baseSha / 授权拒绝 / 认领自动移交） | ❌ 未实现 | 同上 |
+| `scope transfer` 子命令 | ✅ 已实现 | `worktree.mjs` `handleScopeCommand` 新增 transfer 分支，只改 owner/writerSession，baseSha 非空也放行；`set` 保持 LEASE_PROTECTED |
+| handoff `claimAssigneeSession` 自动移交 | ✅ 已实现 | `handoff.mjs` 认领成功后 `transferWorkspaceScope`（协调方授权 `--force`），失败降级人工提示不阻断认领 |
+| Playbook §24「写者锁移交」段落 | ✅ 已实现 | `units/playbook/docs/24-*.md` 第 53 行后补写者锁移交契约；`units/worktree/README.md` 同步 |
+| 单测（transfer 保留 baseSha / 授权拒绝 / 认领自动移交） | ✅ 已实现 | `worktree.test.mjs` 新增 transfer 用例；`worktree-cancel-cleanup.test.mjs` 新增认领自动移交用例 |
 
-> 结论：仅完成契约草案与根因证据，代码落地（ADR 第 6 节 ①）待本 ADR 转 Accepted 后执行。
+> 结论：契约草案、代码落地与单测均已完成（ADR 第 6 节 ①）。
 
 ---
 
@@ -74,7 +74,7 @@
 
 ## 6. Future（后续实现任务，不在本决策变更范围）
 
-- **① 落地代码**：`scope transfer` 子命令 + `claimAssigneeSession` 自动移交 + 授权校验 + 单测（含 baseSha 非空树 transfer 成功、无授权 transfer 拒绝、认领自动移交）。
-- Playbook §24 补「写者锁移交」段落与跨客户端接续操作契约。
+- ✅ **① 落地代码**：`scope transfer` 子命令 + `claimAssigneeSession` 自动移交 + 授权校验 + 单测（含 baseSha 非空树 transfer 成功、无授权 transfer 拒绝、认领自动移交）。
+- ✅ Playbook §24 补「写者锁移交」段落与跨客户端接续操作契约。
 - 评估 `renew/pause/resume` 与 `transfer` 的授权逻辑抽取复用（当前分散于 `handleScopeCommand` 各分支）。
 - 排查并修复 release 流程在主仓根残留 scope 的回收缺口（本 ADR 实证案例）。
