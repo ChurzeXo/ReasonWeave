@@ -118,8 +118,9 @@ gh release create "vX.Y.Z" \
 1. 运行 `lab release verify X.Y.Z`（CI 用 `--json`）作为强制收尾门禁：逐项查询发布提交已进入 `origin/main` 历史（`git merge-base --is-ancestor`，合并策略无关；PR 审查由 branch protection 保证）、tag 解引用指向、npm 精确版本、dist-tag、正式非草稿 Release、本地工作区对齐。任一项缺失即 exit 1，**不得口头宣称发布完成**；核验通过后写入交付记录。
 2. 将发布用工作区与主工作区 fast-forward 到新 tag：`git checkout main && git pull --ff-only`，并核对 `git rev-parse HEAD` 为 tag 锚定提交（或其后代）。**禁止 `git checkout origin/main`**——它会让 HEAD 进入 detached 状态并永久停留在旧版（即 release verify 第 6 项「本地工作区对齐」要拦截的失联场景）。若 `main` 被其他 worktree 占用导致无法 checkout，先处理该占用（废弃则 `git worktree remove`），不得绕过。
 3. 核对新版本命令后按授权运行只读 `lab sync-consumers <parent>` 和 `lab doctor`。记录结果与退出码。`lab doctor` 的「Git 工作区健康」应显示 HEAD 挂载分支、落后 0、main 由本工作区持有。逐仓升级须独立授权。
-4. **只从最后一个已验证阶段续办**：OTP 阻断后不重打 tag；npm 成功后不重复 publish；Release 创建失败后复用已有 tag 和包继续创建 Release。
-5. 终端成功行、网页缓存、`latest` 标签和 GitHub Release 页面可能处于不同传播状态。分别记录观测值，不把一种状态说成另一种状态，也不把尚未观测到的 CDN 延迟当作确定根因。
+4. **发版自动升锁（ADR-0041）**：带 `.reasonweave/consumer.json` pin 的消费仓由本流程统一升锁——`node scripts/consumer-pin-bump.mjs X.Y.Z`（先 `--dry-run` 预览）。脚本会钉装 `~/.reasonweave/versions/X.Y.Z`、改 pin、跑各仓工具链校验并建 Draft PR；合流归各消费仓，lab 侧只发起与记录证据。无 pin 仓不受影响。
+5. **只从最后一个已验证阶段续办**：OTP 阻断后不重打 tag；npm 成功后不重复 publish；Release 创建失败后复用已有 tag 和包继续创建 Release。
+6. 终端成功行、网页缓存、`latest` 标签和 GitHub Release 页面可能处于不同传播状态。分别记录观测值，不把一种状态说成另一种状态，也不把尚未观测到的 CDN 延迟当作确定根因。
 
 ## DoD
 
