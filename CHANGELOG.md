@@ -1,5 +1,25 @@
 # ReasonWeave Release Notes
 
+## [2.24.0] - 2026-12-18
+
+### ① 摘要与桩、MCP 影响
+
+发版自动升锁（ADR-0041）：带 `.reasonweave/consumer.json` pin 的消费仓由发版收尾流程统一升锁——发现 → 钉装 `~/.reasonweave/versions/<v>` → 改 pin → 跑各仓工具链校验 → 建 Draft PR，幂等可回退。解决每版发版后逐个人工转达消费仓升锁的重复劳动，同时保留 pin 的 CI 基线防线与确定性回退能力。接入桩正文未变，无需运行 `baton install`；MCP 工具契约未变。
+
+### ② 按 Unit 变更
+
+- **global（scripts）**：新增 `scripts/consumer-pin-bump.mjs`，支持 `--dry-run` / `--json` / `--repos`；钉装目录只增不删；升锁 PR 默认 Draft，合流归消费仓；无 pin / 非 git 仓自动跳过。
+- **tests**：新增 `tests/consumer-pin-bump.test.mjs` 4 个沙箱单测（os.tmpdir 隔离 + finally 清场）。
+- **docs**：ADR-0041 冻结 + INDEX 登记；SOP-05 §7 新增第 4 步「发版自动升锁」。
+
+### ③ E1 实测证据
+
+PR #69 合入 main 前：`npm test` 118/118 通过（含 4 新增）；真实环境干跑 `--dry-run 2.23.0` 精确命中唯一带锁仓 Cowbell Math Pad（would bump 2.22.0 -> 2.23.0）；ADR 占号经 `lab adr reserve`，撞号门禁 `check --staged` 预检通过。
+
+### ④ 注意事项
+
+发版收尾（SOP-05 §7 第 4 步）需执行 `node scripts/consumer-pin-bump.mjs X.Y.Z`（先 `--dry-run` 预览）。升锁 PR 只改 pin 与钉装目录，合流由各消费仓自行决定；钉装目录 `~/.reasonweave/versions/` 只增不删，回退 = revert 升锁 commit。
+
 ## [2.23.0] - 2026-12-18
 
 ### ① 摘要与桩、MCP 影响
