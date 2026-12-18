@@ -32,6 +32,12 @@ const DEFAULT_TTL_HOURS = Number(process.env.BATON_WORKTREE_TTL_HOURS) > 0
 // 托管工作树（create）分支规范：三段式 <type>/<scope>/<desc>，前缀白名单，硬拦截 main/master。
 const ALLOWED_BRANCH_PREFIXES = ['feat/', 'fix/', 'docs/', 'test/', 'chore/', 'arch/'];
 const PROTECTED_BRANCHES = new Set(['main', 'master']);
+// 落位守卫：对外 JSON 用 UPPER_SNAKE 违规码，violations.reason 沿用既有 snake_case。
+const MAIN_WORKTREE_BRANCH_CODE = 'MAIN_WORKTREE_NON_MAIN_BRANCH';
+const UNREGISTERED_BRANCH_CODE = 'UNREGISTERED_FEATURE_BRANCH';
+const MAIN_WORKTREE_BRANCH_REASON = 'main_worktree_branch';
+const UNREGISTERED_BRANCH_REASON = 'unregistered_feature_branch';
+const MAIN_WORKTREE_POLICIES = new Set(['allow', 'warn', 'block']);
 const MANAGED_BRANCH_PATTERN = /^(feat|fix|docs|test|chore|arch)\/[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/;
 const WORKTREE_SLUG_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 
@@ -463,6 +469,7 @@ function inspectWorktreeDetails(entry, { repoRoot, commonDir, baseRef, ttlHours,
     ageHours,
     ttlHours: effectiveTtlHours,
     ttlExceeded,
+    hasScope: Boolean(scope),
     scope: scope ? {
       owner: scope.owner || '',
       writerSession: scope.writerSession || '',
@@ -927,6 +934,17 @@ function runAudit(options = {}) {
       ttlHours: w.ttlHours,
     }));
 
+  // 仓外(legacy-external)且无 scope 元数据的 worktree：默认巡检告警，--strict 纳入阻断。
+  const unregisteredWorktrees = nonMain
+    .filter((w) => w.source === 'legacy-external' && !w.hasScope)
+    .map((w) => ({
+      ticketId: w.ticketId,
+      path: w.path,
+      source: w.source,
+      branch: w.shortBranch || 'detached',
+      legacyKind: w.legacyKind,
+    }));
+
   const scopeViolations = [];
   for (const w of nonMain) {
     for (const v of w.scopeViolations) {
@@ -971,7 +989,7 @@ function runAudit(options = {}) {
   const failTypes = new Set(
     options.failOn
       ? parsePatterns(options.failOn).map((s) => s.toLowerCase())
-      : (options.strict ? ['zombie', 'ttl', 'scope', 'overlap', 'prunable'] : [])
+      : (options.strict ? ['zombie', 'ttl', 'scope', 'overlap', 'prunable', 'unregistered'] : [])
   );
 
   const triggeredFailures = [];
@@ -980,8 +998,9 @@ function runAudit(options = {}) {
   if (failTypes.has('scope') && scopeViolations.length > 0) triggeredFailures.push(`scope:${scopeViolations.length}`);
   if (failTypes.has('overlap') && overlaps.length > 0) triggeredFailures.push(`overlap:${overlaps.length}`);
   if (failTypes.has('prunable') && prunableWorktrees.length > 0) triggeredFailures.push(`prunable:${prunableWorktrees.length}`);
+  if (failTypes.has('unregistered') && unregisteredWorktrees.length > 0) triggeredFailures.push(`unregistered:${unregisteredWorktrees.length}`);
 
-  const hasAlerts = zombies.length > 0 || ttlAlerts.length > 0 || scopeViolations.length > 0 || overlaps.length > 0 || prunableWorktrees.length > 0;
+  const hasAlerts = zombies.length > 0 || ttlAlerts.length > 0 || scopeViolations.length > 0 || overlaps.length > 0 || prunableWorktrees.length > 0 || unregisteredWorktrees.length > 0;
   const ok = triggeredFailures.length === 0;
 
   const report = {
@@ -1005,10 +1024,12 @@ function runAudit(options = {}) {
       scopeViolations: scopeViolations.length,
       overlaps: overlaps.length,
       prunable: prunableWorktrees.length,
+      unregistered: unregisteredWorktrees.length,
     },
     worktrees,
     zombies,
     ttlAlerts,
+    unregisteredWorktrees,
     scopeViolations,
     overlaps,
     prunableWorktrees,
@@ -1027,6 +1048,7 @@ function runAudit(options = {}) {
     if (w.dirtyCount > 0) flags.push(`dirty:${w.dirtyCount}`);
     if (w.ttlExceeded) flags.push(`⏰ ttl:${w.ageHours}h>${w.ttlHours}h`);
     if (w.scopeViolations.length > 0) flags.push(`🚧 out-of-scope:${w.scopeViolations.length}`);
+    if (w.source === 'legacy-external' && !w.hasScope) flags.push('🚫 unregistered');
     if (w.prunable || !w.exists) flags.push('💀 prunable');
     const suffix = flags.length > 0 ? ` [${flags.join(', ')}]` : '';
     console.log(`  • [${w.source.padEnd(16)}] ${(w.shortBranch || 'detached').padEnd(32)} (${w.head || 'none'}) ↑${w.ahead}/↓${w.behind}${suffix}`);
@@ -1048,6 +1070,13 @@ function runAudit(options = {}) {
     for (const t of ttlAlerts) {
       console.log(`  - ${t.ticketId} (${t.source}): ${t.ageHours}h > ${t.ttlHours}h (${t.path})`);
     }
+  }
+  if (unregisteredWorktrees.length > 0) {
+    console.log(`\n🚫 仓外未登记 worktree (${unregisteredWorktrees.length}) — 不在 <repo>/.worktrees/ 且无 scope 元数据:`);
+    for (const u of unregisteredWorktrees) {
+      console.log(`  - ${u.branch} (${u.legacyKind || 'other'}): ${u.path}`);
+    }
+    console.log('  👉 baton-worktree scope set --path <dir> --include "<globs>" 补登记，或 baton-worktree prune <dir> 回收。');
   }
   if (scopeViolations.length > 0) {
     console.log(`\n🚧 Scope 越界修改 (${scopeViolations.length}):`);
@@ -1302,6 +1331,71 @@ function resolveWorktreeFast(startDir) {
   };
 }
 
+// 落位守卫：判定「当前树是否主工作树」「分支是否主干」「是否登记 scope」，
+// 并按并发托管树数量决定默认策略（有并发→block，单树→warn），显式策略优先。
+// 主工作树判定用 worktreeRoot === dirname(commonDir)：主树的公共 .git 直接位于工作树根；
+// linked 树位于 <repo>/.worktrees/*。不能用 gitDir === commonDir——Git 钩子会设置 GIT_DIR，
+// 此时 resolveWorktreeFast 走 fallback 并把 gitDir 置为 commonDir，会把托管树误判为主树。
+function evaluatePlacementGuard(ctx, options = {}) {
+  const { worktreeRoot, commonDir, branch, usedGitFallback } = ctx;
+  const isMainWorktree = normalizePathKey(worktreeRoot) === normalizePathKey(path.dirname(commonDir));
+  const isMainBranch = branch === 'main' || branch === 'master';
+  const scope = options.scope ?? readScopeForWorktree(commonDir, worktreeRoot);
+  const hasScope = Boolean(scope && (
+    (scope.include && scope.include.length) ||
+    (scope.exclude && scope.exclude.length) ||
+    scope.ticketId || scope.branch
+  ));
+
+  const requested = String(options.mainWorktreePolicy || '').toLowerCase();
+  let activeManagedWorktrees = 0;
+  let policy = MAIN_WORKTREE_POLICIES.has(requested) ? requested : '';
+  if (isMainWorktree && !isMainBranch) {
+    if (!policy) {
+      const { repoRoot } = getGitContext();
+      activeManagedWorktrees = parsePorcelainWorktrees(repoRoot).filter((e) =>
+        e.source === 'managed' && !e.prunable && !e.locked && fs.existsSync(e.path)
+      ).length;
+      policy = activeManagedWorktrees > 0 ? 'block' : 'warn';
+    }
+  } else if (!policy) {
+    policy = 'warn';
+  }
+
+  const findings = [];
+  if (isMainWorktree && !isMainBranch && policy !== 'allow') {
+    findings.push({
+      code: MAIN_WORKTREE_BRANCH_CODE,
+      reason: MAIN_WORKTREE_BRANCH_REASON,
+      level: policy,
+      branch: branch || 'detached',
+      activeManagedWorktrees,
+      message: `主工作树停在非主干分支 ${branch || 'detached'}（活跃托管树 ${activeManagedWorktrees}，策略 ${policy}）；请用 baton-worktree create/allocate 隔离任务并将主工作树切回 main。`,
+    });
+  }
+  if (!isMainBranch && !hasScope) {
+    findings.push({
+      code: UNREGISTERED_BRANCH_CODE,
+      reason: UNREGISTERED_BRANCH_REASON,
+      level: 'warn',
+      branch: branch || 'detached',
+      message: `分支 ${branch || 'detached'} 无对应 Scope 元数据，可能绕过 allocate/create 手工建立。`,
+    });
+  }
+
+  return {
+    isMainWorktree,
+    isMainBranch,
+    hasScope,
+    policy,
+    activeManagedWorktrees,
+    findings,
+    blocking: findings.filter((f) => f.level === 'block'),
+    warnings: findings.filter((f) => f.level === 'warn'),
+    usedGitFallback,
+  };
+}
+
 function normalizeCheckFilePath(rawFile, worktreeRoot) {
   const trimmed = String(rawFile || '').trim();
   if (!trimmed) return '';
@@ -1343,7 +1437,7 @@ function runScopeCheck(opts = {}) {
     targetDir = process.cwd();
   }
 
-  const { worktreeRoot, commonDir, branch, usedGitFallback } = resolveWorktreeFast(targetDir);
+  const { worktreeRoot, gitDir, commonDir, branch, usedGitFallback } = resolveWorktreeFast(targetDir);
   const isMainBranch = branch === 'main' || branch === 'master';
 
   let mode = 'working-tree';
@@ -1376,6 +1470,15 @@ function runScopeCheck(opts = {}) {
   if (scope?.paused) violations.push({file:'',reason:'lease_paused'});
   if (expired(scope)) violations.push({file:'',reason:'lease_expired'});
   if (scope?.baseSha && scope.branch !== branch) violations.push({file:'',reason:'lease_branch'});
+
+  const placement = evaluatePlacementGuard(
+    { worktreeRoot, gitDir, commonDir, branch, usedGitFallback },
+    { scope, mainWorktreePolicy: opts.mainWorktreePolicy }
+  );
+  for (const finding of placement.blocking) {
+    violations.push({ file: '', reason: finding.reason, code: finding.code });
+  }
+
   const allowMain = opts.allowMain || [];
   let protectMainBlocked = false;
 
@@ -1456,6 +1559,13 @@ function runScopeCheck(opts = {}) {
       blocked: protectMainBlocked,
     },
     requireScope: Boolean(opts.requireScope),
+    mainWorktreeGuard: {
+      isMainWorktree: placement.isMainWorktree,
+      policy: placement.policy,
+      activeManagedWorktrees: placement.activeManagedWorktrees,
+    },
+    findings: placement.findings,
+    warnings: placement.warnings.map((f) => ({ code: f.code, reason: f.reason, file: '' })),
     violations,
     elapsedMs,
   };
@@ -1466,6 +1576,9 @@ function runScopeCheck(opts = {}) {
     return;
   }
 
+  for (const warning of report.warnings) {
+    console.warn(`⚠️ ${warning.code}: ${placement.findings.find((f) => f.code === warning.code)?.message || ''}`);
+  }
   if (ok) {
     const note = !hasScope && !opts.protectMain ? '（未声明 scope，默认放行）' : '';
     console.log(`✅ Scope 校验通过 [${mode}] (${checkedFiles.length} 个文件, 分支: ${report.worktree.branch}, ${elapsedMs}ms)${note}`);
@@ -1480,6 +1593,8 @@ function runScopeCheck(opts = {}) {
       console.error(`  - ${v.file} [protected_main: 禁止直接修改主干分支，未命中 --allow-main 白名单]`);
     } else if (v.reason === 'missing_scope') {
       console.error('  - [missing_scope: 当前特性分支未声明 Scope，--require-scope 已阻断]');
+    } else if (v.reason === 'main_worktree_branch') {
+      console.error(`  - [${MAIN_WORKTREE_BRANCH_CODE}: 主工作树停在非主干分支 ${report.worktree.branch}，存在并发托管树时禁止]`);
     } else if (v.reason === 'excluded') {
       console.error(`  - ${v.file} [excluded: 命中排除规则 exclude=[${(scope?.exclude || []).join(', ')}]]`);
     } else {
@@ -1488,6 +1603,8 @@ function runScopeCheck(opts = {}) {
   }
   if (violations.some((v) => v.reason === 'owner_mismatch')) {
     console.error('  👉 由 Scope owner 使用 baton-worktree scope transfer <ticket-id> --owner <lane> [--session-id <id>] 显式移交唯一写入权。');
+  } else if (violations.some((v) => v.reason === 'main_worktree_branch')) {
+    console.error('  👉 请为任务分配独立工作树: baton-worktree create feat/<scope>/<desc> --scope "<globs>"，并把主工作树切回 main。');
   } else if (protectMainBlocked) {
     console.error('  👉 请为任务分配独立工作树: baton-worktree allocate <ticket-id> --scope "<globs>"');
   } else if (violations.some((v) => v.reason === 'missing_scope')) {
@@ -1495,6 +1612,46 @@ function runScopeCheck(opts = {}) {
   } else {
     console.error('  👉 查看或调整当前工作树 Scope: baton-worktree scope show');
   }
+  process.exit(1);
+}
+
+// 落位守卫独立入口：供 repo 级 post-checkout / pre-commit 调用，只做分支与登记判定，不触碰文件。
+function runGuard(options = {}) {
+  const targetDir = options.path ? path.resolve(options.path) : process.cwd();
+  const ctx = resolveWorktreeFast(targetDir);
+  const placement = evaluatePlacementGuard(ctx, { mainWorktreePolicy: options.mainWorktreePolicy });
+  const ok = placement.blocking.length === 0;
+  const report = {
+    version: WORKTREE_VERSION,
+    engine: 'baton-worktree-guard',
+    fallback: ctx.usedGitFallback,
+    ok,
+    worktree: {
+      path: ctx.worktreeRoot,
+      branch: ctx.branch || 'detached',
+      isMainWorktree: placement.isMainWorktree,
+      isMainBranch: placement.isMainBranch,
+    },
+    policy: placement.policy,
+    activeManagedWorktrees: placement.activeManagedWorktrees,
+    findings: placement.findings,
+    violations: placement.blocking.map((f) => ({ file: '', reason: f.reason, code: f.code })),
+    warnings: placement.warnings.map((f) => ({ file: '', reason: f.reason, code: f.code })),
+  };
+
+  if (options.json) {
+    console.log(JSON.stringify(report, null, 2));
+    process.exitCode = ok ? 0 : 1;
+    return;
+  }
+
+  for (const finding of placement.warnings) console.warn(`⚠️ ${finding.code}: ${finding.message}`);
+  if (ok) {
+    console.log(`✅ Worktree 落位校验通过 (${report.worktree.path}, 分支 ${report.worktree.branch}, 策略 ${placement.policy})`);
+    process.exit(0);
+  }
+  for (const finding of placement.blocking) console.error(`❌ ${finding.code}: ${finding.message}`);
+  console.error(`  👉 baton-worktree create feat/<scope>/<desc> --scope "<globs>" 隔离任务并切回 main；确需豁免加 --main-worktree-policy allow。`);
   process.exit(1);
 }
 
@@ -1663,7 +1820,8 @@ Baton Worktree CLI — Agent 物理隔离调度引擎 (units/worktree v${WORKTRE
 
   baton-worktree audit [--base <ref>] [--ttl-hours <n>] [--strict] [--fail-on <types>] [--json]
       全景巡检全部 worktree（含外部目录）：ahead/behind、僵尸树、dirty 数、TTL 超期、
-      Scope 越界修改与跨 worktree 热点文件重叠预警。
+      Scope 越界修改与跨 worktree 热点文件重叠预警；--strict 另将仓外且无 scope 元数据的树
+      标为 unregistered 阻断（显式 --fail-on 时维持原精确语义）。
 
   baton-worktree verify-zero-write <worktree-dir> [--shadow <relpath>]... -- <cmd> [args...]
       零写复核：外置 /tmp、隔离 HOME/XDG_*/GIT_CONFIG_GLOBAL、默认 GIT_OPTIONAL_LOCKS=0，
@@ -1676,9 +1834,14 @@ Baton Worktree CLI — Agent 物理隔离调度引擎 (units/worktree v${WORKTRE
   baton-worktree scope transfer <ticket-id> --owner <lane> [--session-id <id>] [--force] [--json]
       仅移交 Scope 写者锁（owner/writerSession），baseSha 非空 / paused 也放行；--force 为协调方授权（免持锁自证）。
 
-  baton-worktree scope check [<ticket-id>] [--path <dir>] [--staged] [--files <p1,p2,...>] [--file <path> ...] [--owner <lane>] [--session-id <id>] [--protect-main] [--allow-main <globs>] [--require-scope] [--json]
+  baton-worktree scope check [<ticket-id>] [--path <dir>] [--staged] [--files <p1,p2,...>] [--file <path> ...] [--owner <lane>] [--session-id <id>] [--protect-main] [--allow-main <globs>] [--require-scope] [--main-worktree-policy <allow|warn|block>] [--json]
       单工作树快速 Scope 与主干写保护拦截（适用于 Git pre-commit 与 AI Agent PreToolUse）；
-      只校验目标 worktree，绝不因同仓其他并行 worktree 状态误报。
+      只校验目标 worktree，绝不因同仓其他并行 worktree 状态误报；附加落位守卫判定。
+
+  baton-worktree guard [--path <dir>] [--main-worktree-policy <allow|warn|block>] [--json]
+      落位守卫独立入口（供 post-checkout / pre-commit 调用）：主工作树停在非 main/master 分支时
+      给出 MAIN_WORKTREE_NON_MAIN_BRANCH；有活跃 .worktrees/* 并发树默认阻断，单树默认告警；
+      非主干且无 Scope 元数据时告警 UNREGISTERED_FEATURE_BRANCH。
 
   baton-worktree status <ticket-id>
       检视指定隔离区内的代码变更状态。
@@ -1695,7 +1858,7 @@ Baton Worktree CLI — Agent 物理隔离调度引擎 (units/worktree v${WORKTRE
 function parseCliArgsStrict(argv) {
   const parsed = parseCliArgs(argv, {
     booleanFlags: ['--json', '--force', '-f', '--all', '-a', '--strict', '--staged', '--protect-main', '--require-scope', '--delete-branch'],
-    valueFlags: ['--base', '--ttl-hours', '--scope', '--include', '--exclude', '--owner', '--session-id', '--path', '--fail-on', '--files', '--file', '--allow-main', '--slug', '--link-runtime', '--shadow'],
+    valueFlags: ['--base', '--ttl-hours', '--scope', '--include', '--exclude', '--owner', '--session-id', '--path', '--fail-on', '--files', '--file', '--allow-main', '--slug', '--link-runtime', '--shadow', '--main-worktree-policy'],
   });
   if (!parsed.ok) {
     console.error(`❌ ${parsed.message}`);
@@ -1709,6 +1872,15 @@ function parseCliArgsStrict(argv) {
       process.exit(2);
     }
     ttlHours = n;
+  }
+  let mainWorktreePolicy;
+  if (parsed.values['--main-worktree-policy'] !== undefined) {
+    const policy = String(parsed.values['--main-worktree-policy']).toLowerCase();
+    if (!MAIN_WORKTREE_POLICIES.has(policy)) {
+      console.error(`❌ 无效的 --main-worktree-policy 取值: ${parsed.values['--main-worktree-policy']}（须为 allow | warn | block）`);
+      process.exit(2);
+    }
+    mainWorktreePolicy = policy;
   }
   const include = [];
   for (const val of [...(parsed.multiValues['--scope'] || []), ...(parsed.multiValues['--include'] || [])]) {
@@ -1739,6 +1911,7 @@ function parseCliArgsStrict(argv) {
     requireScope: parsed.flags.has('--require-scope'),
     base: parsed.values['--base'],
     ttlHours,
+    mainWorktreePolicy,
     include,
     exclude,
     hasFilesFlag,
@@ -1814,6 +1987,9 @@ switch (command) {
     break;
   case 'audit':
     runAudit(parsedOpts);
+    break;
+  case 'guard':
+    runGuard(parsedOpts);
     break;
   case 'scope':
     handleScopeCommand(args.slice(1));

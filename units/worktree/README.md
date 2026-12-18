@@ -47,6 +47,13 @@
 
 ---
 
+ 7. **主工作树落位守卫（Guard / Scope Check）**：
+    - 主工作树停在非 `main`/`master` 分支时给出 `MAIN_WORKTREE_NON_MAIN_BRANCH`：有活跃 `.worktrees/*` 并发托管树默认阻断，单树默认告警；非主干且无 Scope 元数据时告警 `UNREGISTERED_FEATURE_BRANCH`；
+    - `--main-worktree-policy allow|warn|block` 可显式覆盖默认策略（非法取值 Exit 2）；`guard` 为独立只读入口，`scope check` 已内含同一判定，两者 JSON 的 `ok` 仍只由 `violations` 决定；
+    - 仓库级 Git 钩子模板 `hooks/examples/git/`（pre-commit / post-checkout）由消费方审阅后显式安装；post-checkout 只即时告警，真正的阻断点在 pre-commit。
+
+---
+
 ## 3. CLI 命令指南
 
 ```bash
@@ -59,13 +66,17 @@ baton-worktree create feat/auth/login --scope "src/auth/**" --owner impl --base 
 # 2. 列出隔离工作区（--all 显式分类 main / managed / legacy-external）
 baton-worktree list [--all] [--json]
 
-# 3. 全景巡检：僵尸树 / dirty / TTL / Scope 越界 / 热点文件重叠
+# 3. 全景巡检：僵尸树 / dirty / TTL / Scope 越界 / 热点文件重叠 / 仓外未登记树
 baton-worktree audit [--base main] [--ttl-hours 72] [--strict] [--json]
+# --strict 将 legacy-external 且无 scope 元数据的树标为 unregistered 并阻断；显式 --fail-on 维持原精确语义
 
 # 4. 为已有工作树声明、查看或单树快速拦截 Scope 边界
 baton-worktree scope set --path ../repo-worktrees/feat-x --include "units/foo/**"
 baton-worktree scope show 05-feat-login
-baton-worktree scope check [--path <dir>] [--staged] [--files <p1,p2,...>] [--file <path> ...] [--owner <lane>] [--session-id <id>] [--protect-main] [--allow-main <globs>] [--require-scope] [--json]
+baton-worktree scope check [--path <dir>] [--staged] [--files <p1,p2,...>] [--file <path> ...] [--owner <lane>] [--session-id <id>] [--protect-main] [--allow-main <globs>] [--require-scope] [--main-worktree-policy <allow|warn|block>] [--json]
+
+# 4b. 主工作树落位守卫（只读，供 post-checkout / pre-commit 调用）
+baton-worktree guard [--path <dir>] [--main-worktree-policy <allow|warn|block>] [--json]
 
 # 示例 A：Git pre-commit 钩子（仅拦截当前 worktree 暂存区越界与主干源码直写）
 baton-worktree scope check --staged --protect-main --allow-main "docs/**,*.md"
@@ -95,6 +106,8 @@ baton-worktree verify-zero-write .worktrees/05-feat-login --shadow .pytest_cache
 三种宿主适配器均调用上述 Scope CLI；`--host` 控制各自 Hook 的输入/输出协议。建议配置 `--require-scope --protect-main`，并由消费方按本仓策略设置 `--allow-main`。WorkBuddy 配置使用 `.codebuddy/settings.json`；Antigravity App、CLI 和 IDE 使用工作区 `.agents/hooks.json`；Codex 使用 `.codex/hooks.json`。模板命令中的 `$(lab path worktree)` 适用于 POSIX shell，Windows 消费方应替换为 ReasonWeave Unit 的绝对路径。
 
 Scope Hook 覆盖的是识别出的原生文件写入/编辑工具，以及带有明确文件操作名称和路径参数的 MCP 工具。Shell 命令可以通过重定向、脚本、别名或子进程写文件，通用静态提取无法可靠证明目标路径；默认配置不匹配 Bash / `run_command`，消费方需记录并补齐该旁路。Hook 加载/信任状态也必须在实际客户端中核验。
+
+仓库级落位守卫另有 [Git 钩子模板](hooks/examples/git/README.md)（`pre-commit` / `post-checkout`），需消费方审阅后显式安装；`post-checkout` 只能即时告警（Git 不因其退出码回滚 checkout），`pre-commit` 的 `scope check` 才是真正阻断 `MAIN_WORKTREE_NON_MAIN_BRANCH` 的位置。Git 没有可否决分支创建的 pre-checkout 钩子，Bash 中的 `git switch -c` / `git worktree add` 须在四锁记录中登记为旁路。
 
 ### Codex 沙箱与 `.git` 最小写权限
 
