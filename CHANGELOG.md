@@ -1,5 +1,25 @@
 # ReasonWeave Release Notes
 
+## [2.23.0] - 2026-12-18
+
+### ① 摘要与桩、MCP 影响
+
+补上 ADR-0026 承诺但从未接线的「CI 复核」环节：并行分支各自 `max+1` 取 ADR 编号的撞号风险，从「靠纪律发现」变为「pre-commit 与 CI 双道硬阻断」。新增 `.githooks/pre-commit.d/12-adr-check`（`adr check --staged --include-remotes`，只拦暂存涉及的编号，历史撞号不误伤无关提交，工具缺失 fail-open），CI workflow 补全分支 fetch + `adr check --include-remotes`。接入桩正文未变，无需运行 `baton install`；MCP 工具契约未变。
+
+### ② 按 Unit 变更
+
+- **adr**：新增 pre-commit 门禁脚本 `12-adr-check`（增量检查、`ADR_INIT_BIN` 可覆盖供测试）；CI（workspace.yml）增加 `fetch-depth: 0` + 全分支 fetch + 撞号预检步骤。
+- **tests**：新增 `tests/adr-gate.test.mjs`，5 个 os.tmpdir 隔离单测（finally 清场），含真实跨分支撞号 → Exit 1 端到端验证。
+- **docs**：ADR-0026 实现状态表追加接线记录；根 AGENTS.md 四锁行尾补占号指针；`units/adr/README.md` 补门禁接入说明。
+
+### ③ E1 实测证据
+
+PR #67 合入 main 前：`npm test` 114/114 通过（含 5 个新增门禁测试）；全量 `adr check --include-remotes` 39 编号无撞号；pre-commit 四道门禁（10-review-gate SAST + 12-adr-check + 15-worktree-scope + 30-orphan-guard）在两个原子提交时实跑全过；端到端撞号阻断见 `tests/adr-gate.test.mjs`（临时仓构造同号不同文件 → Exit 1）。
+
+### ④ 注意事项
+
+本地开发新增/改动 ADR 时请先 `lab adr reserve "<标题>" [--create]` 原子占号，再落 `group/architecture/adr/NNNN-*.md`；撞号提交会被 pre-commit 直接拒绝，勿以 `--no-verify` 绕过。跨机器并发起草 ADR 时合流前手动跑一次 `lab adr check --include-remotes`。「ADR 小 PR 先合 main」仍是可选补充纪律，不再必要。历史撞号不会被门禁误伤（增量检查），但也不被追溯清理，如发现存量撞号另行开单处理。
+
 ## [2.22.0] - 2026-12-17
 
 ### ① 摘要与桩、MCP 影响
