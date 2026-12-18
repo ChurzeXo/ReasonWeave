@@ -2,9 +2,9 @@
 /**
  * consumer-pin-bump.mjs — ADR-0041 发版自动升锁
  *
- * 发现带 .reasonweave/consumer.json version pin 的消费仓，钉装新版本到
- * ~/.reasonweave/versions/<v>，更新各仓 pin，跑各仓工具链校验，
- * 每仓独立分支 + commit + push + 建 Draft PR。
+ * 发现带 .reasonweave/consumer.json version pin 的消费仓，经 ADR-0039 一等命令
+ * lab use <v> 钉装独立 prefix 并更新 pin，跑各仓工具链校验（pinned bin 置 PATH 首位），
+ * 每仓独立分支 + commit + push + 建 Draft PR；失败自动回滚原分支与 pin。
  *
  * 用法：
  *   node scripts/consumer-pin-bump.mjs <version> [--repos <dir1,dir2,...>]
@@ -75,10 +75,6 @@ function discoverRepos() {
   return roots;
 }
 
-function pinnedInstallDir(v) {
-  return path.join(os.homedir(), '.reasonweave', 'versions', v);
-}
-
 function sh(cmd, argv, opts = {}) {
   return execFileSync(cmd, argv, { stdio: 'pipe', encoding: 'utf8', ...opts });
 }
@@ -95,21 +91,14 @@ for (const repo of discoverRepos()) {
     if (pin === version) { r.reason = `already pinned ${version}`; continue; }
 
     const branch = `chore/governance/pin-reasonweave-${version}`;
-    const consumerFile = path.join(repo, '.reasonweave', 'consumer.json');
-    const installDir = pinnedInstallDir(version);
 
     if (dryRun) {
       r.action = 'DRY_RUN';
-      r.reason = `would bump ${pin} -> ${version}, install ${installDir}, branch ${branch}`;
+      r.reason = `would bump ${pin} -> ${version} via 'lab use ${version}', branch ${branch}`;
       continue;
     }
 
-    // 1. 钉装（已存在则复用，幂等）
-    if (!fs.existsSync(path.join(installDir, 'lib', 'node_modules', 'reasonweave', 'package.json'))) {
-      sh('npm', ['install', '--prefix', installDir, `reasonweave@${version}`]);
-    }
-
-    // 2. 分支（已存在则复用）
+    // 1. 分支（已存在则复用）
     const branches = sh('git', ['-C', repo, 'branch', '--list', branch]);
     if (!branches.trim()) {
       sh('git', ['-C', repo, 'checkout', '-b', branch]);
@@ -117,39 +106,49 @@ for (const repo of discoverRepos()) {
       sh('git', ['-C', repo, 'checkout', branch]);
     }
 
-    // 3. 改 pin（只动 version 字段）
-    const j = JSON.parse(fs.readFileSync(consumerFile, 'utf8'));
-    j.version = version;
-    fs.writeFileSync(consumerFile, JSON.stringify(j, null, 2) + '\n');
-
-    // 4. 本仓工具链校验（存在则跑，失败即抛）
-    const checker = path.join(repo, 'scripts', 'check-toolchain.mjs');
-    if (fs.existsSync(checker)) {
-      sh(process.execPath, [checker], { cwd: repo });
-    }
-
-    // 5. commit + push + Draft PR（幂等：无改动则跳过提交）
-    sh('git', ['-C', repo, 'add', '.reasonweave/consumer.json']);
-    const dirty = sh('git', ['-C', repo, 'status', '--porcelain', '--', '.reasonweave/consumer.json']);
-    if (dirty.trim()) {
-      sh('git', ['-C', repo, 'commit', '-m', `chore(governance): pin ReasonWeave to ${version}`]);
-    }
-    sh('git', ['-C', repo, 'push', '-u', 'origin', branch]);
     try {
-      const existing = sh('gh', ['pr', 'list', '--repo', '.', '--head', branch, '--json', 'url', '--jq', '.[0].url'], { cwd: repo }).trim();
-      r.pr = existing || null;
-    } catch { /* ignore */ }
-    if (!r.pr) {
-      r.pr = sh('gh', ['pr', 'create', '--draft', '--repo', '.', '--head', branch,
-        '--title', `chore(governance): pin ReasonWeave to ${version}`,
-        '--body', `发版自动升锁（ADR-0041）：reasonweave ${pin} → ${version}。\n钉装已就绪，工具链校验通过。合流由本仓决定。`],
-        { cwd: repo }).trim();
+      // 2. 钉装 + 改 pin（ADR-0039 一等命令：安装独立 prefix、校验、写 version 字段并保留其他字段）
+      sh('lab', ['use', version], { cwd: repo });
+
+      // 3. pinned bin 置 PATH 首位（ADR-0039 --print-bin）：消费仓 hook/校验多为静态 PATH 解析，
+      //    后续 checker 与 git commit（触发消费仓 pre-commit 门禁）都必须继承此环境
+      const pinnedBin = sh('lab', ['use', '--print-bin'], { cwd: repo }).trim();
+      const pinnedEnv = { ...process.env, PATH: `${pinnedBin}${path.delimiter}${process.env.PATH}` };
+
+      const checker = path.join(repo, 'scripts', 'check-toolchain.mjs');
+      if (fs.existsSync(checker)) {
+        sh(process.execPath, [checker], { cwd: repo, env: pinnedEnv });
+      }
+
+      // 4. commit + push + Draft PR（幂等：无改动则跳过提交；commit 需带 pinnedEnv 过消费仓门禁）
+      sh('git', ['-C', repo, 'add', '.reasonweave/consumer.json']);
+      const dirty = sh('git', ['-C', repo, 'status', '--porcelain', '--', '.reasonweave/consumer.json']);
+      if (dirty.trim()) {
+        sh('git', ['-C', repo, 'commit', '-m', `chore(governance): pin ReasonWeave to ${version}`], { env: pinnedEnv });
+      }
+      sh('git', ['-C', repo, 'push', '-u', 'origin', branch]);
+      try {
+        const existing = sh('gh', ['pr', 'list', '--head', branch, '--json', 'url', '--jq', '.[0].url'], { cwd: repo }).trim();
+        r.pr = existing || null;
+      } catch { /* ignore */ }
+      if (!r.pr) {
+        r.pr = sh('gh', ['pr', 'create', '--draft', '--head', branch,
+          '--title', `chore(governance): pin ReasonWeave to ${version}`,
+          '--body', `发版自动升锁（ADR-0041）：reasonweave ${pin} → ${version}。\n钉装已就绪，工具链校验通过。合流由本仓决定。`],
+          { cwd: repo }).trim();
+      }
+      // 回到原分支，避免把消费仓留在升锁分支上
+      sh('git', ['-C', repo, 'checkout', '-']);
+      r.action = 'BUMPED';
+      r.branch = branch;
+      r.reason = `${pin} -> ${version}`;
+    } catch (e) {
+      // 失败回滚：回到原分支并还原 pin（钉装目录只增不删，无需卸载）
+      try { sh('git', ['-C', repo, 'checkout', '-']); } catch { /* ignore */ }
+      try { sh('git', ['-C', repo, 'checkout', '--', '.reasonweave/consumer.json']); } catch { /* ignore */ }
+      r.action = 'FAILED';
+      r.reason = String(e.message || e).slice(0, 300);
     }
-    // 回到原分支，避免把消费仓留在升锁分支上
-    sh('git', ['-C', repo, 'checkout', '-']);
-    r.action = 'BUMPED';
-    r.branch = branch;
-    r.reason = `${pin} -> ${version}`;
   } catch (e) {
     r.action = 'FAILED';
     r.reason = String(e.message || e).slice(0, 300);
