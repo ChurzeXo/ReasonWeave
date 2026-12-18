@@ -2,7 +2,7 @@
 
 > [消费方安装与升级](docs/sop/01-installation-and-onboarding-sop.md) · 存量仓先运行 `lab consumer inspect --json` 和 `lab consumer plan --json`。全局升级须单独授权。`lab sync-consumers` 只读。验签使用仓外固定策略，静态审查复用不授权执行。
 
-> 本仓库是可复用的 Agent 工程能力库（ReasonWeave）。阅读顺序：**本文件 → `constitution.md` → 目标 Unit 的 `AGENTS.md` 与 `README.md`**。
+> 阅读顺序：**本文件 → `constitution.md` → 目标 Unit `AGENTS.md` / `README.md`**。
 
 ## 核心指针（Key Documents）
 - `constitution.md` — 仓库最高宪法（修改须人类审核）
@@ -17,7 +17,7 @@
 - **CLI 契约与沙箱单测（ADR-0013）**：全部 `package.json bin` 必须支持 `--version/-v` 与 `--help/-h`（Exit 0，由 `tests/cli-contract.test.mjs` 常驻核验）；单测严禁写宿主仓，须在 `os.tmpdir()` 隔离并在 `finally` 清场；程序交互优先 `--json`，多引擎产物保持 `engine/fallback/version` 同构，探针禁吞异常。
 - **客观证据（E1）**：大型重构、跨模块改动或 `to_lane: audit` 交割须附 `code-review-graph impact` 与实测命令输出，严禁口头臆断无下游影响。
 - **跨窗口续办（ADR-0022）**：冷启动先调 `reasonweave_session_brief`（只读聚合 backlog/handoffs/git worktrees，不建第二 checkpoint）；续办特性且当前在 `main` 时按 `rw-start` 切到唯一匹配 worktree；同 lane progress 仅限 `type=continuation`；关窗顺序为「业务提交 → `baton anchor --commit HEAD` →（tracked 时）单独提交 continuation」；anchor 不可达或 `partial=true` 时 `verdict=BLOCKED` 停机。
-- **多工作区四锁（ADR-0027）**：并行/长任务必用独立 Worktree 并登记负责人、Scope、基准与期限；提交前跑 Scope 与主干写保护检查；客户端 PreToolUse Hook 须审阅信任后方算启用，Shell/未识别 MCP 旁路如实登记；`main` 保护以远端 Ruleset 为准（细则见 `units/playbook/docs/24-workspace-management-four-locks.md`）。
+- **多工作区四锁（ADR-0027）**：并行/长任务必用独立 Worktree 并登记负责人、Scope、基准与期限；提交前跑 Scope 与主干写保护检查；客户端 PreToolUse Hook 须审阅信任后方算启用，Shell/未识别 MCP 旁路如实登记；`main` 保护以远端 Ruleset 为准（细则见 `units/playbook/docs/24-workspace-management-four-locks.md`）。新 ADR 先 `lab adr reserve` 占号，撞号门禁阻断（ADR-0026）。
 - **目标驱动长任务（ADR-0023 Proposed 试点）**：仅试点窗口按需采用，复用既有 Issue/Baton 作 SSOT；`progress` 仅追加 `in_progress|blocked`，连续三轮未减核心阻断须重评或报阻断。
 - **Doc-Code 联动对齐**：动版本/接入桩须联动 `VERSION.md`/`CHANGELOG.md`/`README.md`/`INSTALL.md`/`使用说明.md`/`docs/CONSUMER-PROMPTS.md`；动 CLI 须联动文档与 `tests/cli-contract.test.mjs`；动架构纪律必立 ADR 并沉淀 Playbook；纯内部重构禁制造全局文档噪音。
 

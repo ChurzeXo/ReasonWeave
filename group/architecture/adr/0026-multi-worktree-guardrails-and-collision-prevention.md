@@ -53,6 +53,7 @@
 | `units/worktree` `audit` / `scope` / `list --all` | ✅ 已实现 | 支持全景盘点、僵尸树/TTL/Scope 越界/热点重叠及 4/4 单测 |
 | `units/adr` `reserve` / `check` / `reservations` | ✅ 已实现 | 支持原子锁占号、跨 worktree/分支只读撞号预检及 7/7 单测 |
 | `units/preflight` A6 tracked 污染守卫 | ✅ 已实现 | 支持 `PROTECTED_TRACKED_PATHS` / `MODE` / `--strict-protected` 及 5/5 单测 |
+| 撞号门禁接线（补 §Consequences「CI 复核」缺口） | ✅ 已实现 | `pre-commit.d/12-adr-check` 调用 `adr check --staged --include-remotes` 增量阻断；`workspace.yml` fetch 全分支后跑 `adr check --include-remotes` 阻断 PR；5/5 隔离单测（含真实跨分支撞号 Exit 1） |
 
 ## Consequences
 
