@@ -1,5 +1,26 @@
 # ReasonWeave Release Notes
 
+## [2.25.0] - 2026-12-18
+
+### ① 摘要与桩、MCP 影响
+
+修复消费方反馈的「主工作树停在特性分支仍可提交、仓外无 scope 树在严格巡检中漏报」缺口。新增主工作树落位守卫（`MAIN_WORKTREE_NON_MAIN_BRANCH` / `UNREGISTERED_FEATURE_BRANCH`）、`audit --strict` 的 `unregistered` 失败类型，以及需显式安装的仓库级 Git 钩子模板。全部为 add-only/warn-by-default 的向后兼容增量：既有 `scope check` JSON 的 `ok` 仍只由 `violations` 决定，显式 `--fail-on` 语义不变。接入桩正文未变，无需运行 `baton install`；MCP 工具契约未变。
+
+### ② 按 Unit 变更
+
+- **worktree**：`scope check` 与新增 `guard` 子命令接入落位判定——主工作树非 `main`/`master` 时，有活跃 `.worktrees/*` 并发托管树默认阻断、单树默认告警；新增 `--main-worktree-policy allow|warn|block` 覆盖。`audit` 报告新增 `unregisteredWorktrees`，`--strict` 将 `unregistered` 纳入阻断集，非 strict/显式 `--fail-on` 只告警或维持原语义。新增 `hooks/examples/git/` 的 pre-commit / post-checkout 模板与安装说明（消费方审阅后显式安装；post-checkout 只告警，无法否决 checkout）。
+- **tests**：新增 `tests/worktree-gate.test.mjs` 6 个 os.tmpdir 隔离单测（落位阻断/告警、策略覆盖、guard 子命令、Git 钩子环境不误判托管树、钩子模板接线、unregistered strict 巡检），并在 finally 清场。
+- **global**：lockstep 版本升至 2.25.0；README / INSTALL / 使用说明 / CONSUMER-PROMPTS 文档版本同步。
+- **handoffs**：`tests/audit-receipt.test.mjs` 版本漂移防呆断言按既有发布惯例前移（严禁版本 v2.25.0 → v2.26.0），避免与合法 lockstep 版本冲突。
+
+### ③ E1 实测证据
+
+隔离工作树 `arch/global/worktree-gate-hardening` 实测：`node --test units/worktree/tests/*.test.mjs` 40/40 通过（含 6 条新增）；`env -u OPENCODE_SESSION_ID npm test` 全量子套件 Exit 0、0 失败（清除宿主注入的 `OPENCODE_SESSION_ID` 仅为规避本宿主会话 fail-closed 检查，与改动无关；未清除时 handoffs 套件出现同一 pre-existing 会话识别失败）。两枚钩子模板 `bash -n` 语法校验通过且具可执行位。新增测试同时断言 `ok = violations.length === 0` 与显式 `--fail-on` 语义未被改变；并含 Git 钩子环境（`GIT_DIR` 已设置）不把托管树误判为主树的回归——该缺陷在首次提交时被本仓 `15-worktree-scope` 门禁真实拦截后修复。
+
+### ④ 注意事项
+
+升级到 2.25.0 后，主工作树若长期停在特性分支且存在并发托管树，`scope check` / pre-commit 会以 `MAIN_WORKTREE_NON_MAIN_BRANCH` 阻断提交；请改用 `baton-worktree create/allocate` 隔离任务并切回 `main`，确需豁免显式加 `--main-worktree-policy allow`（不推荐）。钩子模板不会自动安装，须消费方审阅 hooksPath 配置后自行启用；post-checkout 无法回滚 checkout，Bash 中的 `git switch -c` / `git worktree add` 仍须在四锁记录中登记为旁路。`audit --strict` 现会将仓外无 scope 树判为 `unregistered` 阻断，升级后首次严格巡检若报此类型，请用 `scope set --path` 补登记或 `prune` 回收。
+
 ## [2.24.0] - 2026-12-18
 
 ### ① 摘要与桩、MCP 影响

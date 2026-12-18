@@ -802,7 +802,7 @@ status: draft
     const verRes = runBaton(tmpDir, '--version');
     assert.equal(verRes.status, 0);
     assert.ok(verRes.stdout.includes(`v${CURRENT_BATON_VERSION}`), `应当输出 v${CURRENT_BATON_VERSION}`);
-    assert.ok(!verRes.stdout.includes('v2.25.0'), '严禁输出 v2.25.0');
+    assert.ok(!verRes.stdout.includes('v2.26.0'), '严禁输出 v2.26.0');
     assert.ok(!verRes.stdout.includes('v2.40.0'), '严禁残留旧版本 v2.40.0');
 
     const vRes = runBaton(tmpDir, '-v');
@@ -817,7 +817,7 @@ status: draft
     const enHelpRes = runBaton(tmpDir, '--help', { BATON_LANG: 'en' });
     assert.equal(enHelpRes.status, 0);
     assert.ok(enHelpRes.stdout.includes(`CLI · v${CURRENT_BATON_VERSION}`), `英文帮助中必须展示 v${CURRENT_BATON_VERSION}`);
-    assert.ok(!enHelpRes.stdout.includes('v2.25.0'), '英文帮助严禁硬编码残留旧版本 v2.25.0');
+    assert.ok(!enHelpRes.stdout.includes('v2.26.0'), '英文帮助严禁硬编码残留旧版本 v2.26.0');
     assert.ok(enHelpRes.stdout.includes('baton reopen'), '英文帮助应包含 reopen 命令');
     assert.ok(enHelpRes.stdout.includes('baton throttle'), '英文帮助应包含 throttle 命令');
     assert.ok(enHelpRes.stdout.includes('baton lane'), '英文帮助应包含 lane 命令');
