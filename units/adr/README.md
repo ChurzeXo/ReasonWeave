@@ -60,6 +60,9 @@ lab adr ./my-repo frozen "My Repo"
 lab adr reserve "My Decision Title" [--scope core] [--create] [--json]
 lab adr check [--staged] [--include-remotes] [--json]
 lab adr reservations [--release 0025] [--prune] [--json]
+# 撞号门禁（ReasonWeave 已接线，可直接复制到消费仓）：
+#   .githooks/pre-commit.d/12-adr-check → adr check --staged --include-remotes（增量阻断同号不同文件）
+#   CI（PR）：git fetch 全分支后跑 adr check --include-remotes（补 ADR-0026「CI 复核」缺口）
 # 或动态解析路径 / 尚未安装全局 shim 时：
 node "$(lab path adr)/scripts/adr-init.mjs" ./my-repo frozen "My Repo"
 # 无全局 lab 时（将 <toolkit-dir> 替换为克隆目录）：
