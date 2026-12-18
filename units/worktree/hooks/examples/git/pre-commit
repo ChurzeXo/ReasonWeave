@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# ReasonWeave worktree 落位 + Scope 守卫（仓库级 pre-commit 模板，安装前请审阅）
+#
+# 安装：复制为 <repo>/.githooks/pre-commit.d/15-worktree-scope（若仓库已有分发器），
+#       或合并进现有 pre-commit；再执行 git config core.hooksPath .githooks。
+# 自定义 CLI 路径：设置 REASONWEAVE_WORKTREE_BIN。
+#
+# 覆盖：主工作树停在非 main/master（有并发托管树时阻断、单树告警）、Scope 越界、主干源码直写。
+# 未覆盖：Bash 中的 git switch -c / git worktree add（Git 没有可否决分支创建的 pre-checkout 钩子；
+#         旁路须在四锁记录中登记，见 post-checkout 模板中的即时告警）。
+set -uo pipefail
+
+REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
+cd "$REPO_ROOT" || exit 0
+
+WT_BIN="${REASONWEAVE_WORKTREE_BIN:-$REPO_ROOT/units/worktree/worktree.mjs}"
+if [ ! -f "$WT_BIN" ] && command -v baton-worktree >/dev/null 2>&1; then
+  WT_BIN=$(command -v baton-worktree)
+fi
+if [ ! -f "$WT_BIN" ]; then
+  echo "⚠️ ReasonWeave worktree CLI 未找到 — 跳过守卫（fail-open；请在四锁记录中登记该旁路）。"
+  exit 0
+fi
+
+# scope check 已内含落位守卫：MAIN_WORKTREE_NON_MAIN_BRANCH 与 UNREGISTERED_FEATURE_BRANCH。
+node "$WT_BIN" scope check --staged --protect-main \
+  --allow-main "docs/**,*.md" --json

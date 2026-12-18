@@ -1,5 +1,14 @@
 # Changelog — units/worktree
 
+## [2.25.0] - 2026-12-18
+
+### Added
+- **主工作树落位守卫**：`scope check` 与独立 `guard` 子命令新增落位判定——主工作树停在非 `main`/`master` 分支时给出违规码 `MAIN_WORKTREE_NON_MAIN_BRANCH`（有活跃 `.worktrees/*` 并发托管树默认阻断，单树默认告警）；非主干且无 Scope 元数据时告警 `UNREGISTERED_FEATURE_BRANCH`。新增 `--main-worktree-policy allow|warn|block` 显式覆盖（非法取值 Exit 2）。JSON 报告新增 `mainWorktreeGuard` / `findings` / `warnings`，`ok` 仍只由 `violations` 决定，既有消费方读取行为不变。
+- **仓库级 Git 钩子模板**：`hooks/examples/git/` 新增 `pre-commit`（调 `scope check --staged --protect-main`）与 `post-checkout`（调 `guard --json`，即时告警但不能否决 checkout）模板及安装说明；由消费方审阅后显式安装，不自动注入。
+
+### Changed
+- **审计登记巡检**：`audit` 报告新增 `unregisteredWorktrees`（仓外 `legacy-external` 且无 scope 元数据的树），默认与非 strict 只告警；`--strict` 将 `unregistered` 纳入阻断失败集。显式 `--fail-on` 维持原精确语义（不自动新增类型）。文本输出新增 `🚫 unregistered` 标记与补登记/回收提示，JSON summary 新增 `unregistered` 计数。
+
 ## [2.17.1] - 2026-12-13
 
 - Scope 展开未跟踪目录并校验重命名两端。Git 状态不可读时阻断。

@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# ReasonWeave 主工作树落位即时告警（仓库级 post-checkout 模板，安装前请审阅）
+#
+# 重要边界：Git 的 post-checkout 不能否决 checkout，本钩子始终 exit 0，只做即时告警。
+# 真正的阻断发生在 pre-commit 的 scope check（MAIN_WORKTREE_NON_MAIN_BRANCH）。
+# 安装：合并进 <repo>/.githooks/post-checkout，再执行 git config core.hooksPath .githooks。
+set -uo pipefail
+
+[ "${3:-0}" = "1" ] || exit 0  # 仅分支切换触发；文件 checkout 不检查
+
+REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
+cd "$REPO_ROOT" || exit 0
+
+WT_BIN="${REASONWEAVE_WORKTREE_BIN:-$REPO_ROOT/units/worktree/worktree.mjs}"
+if [ ! -f "$WT_BIN" ] && command -v baton-worktree >/dev/null 2>&1; then
+  WT_BIN=$(command -v baton-worktree)
+fi
+[ -f "$WT_BIN" ] || exit 0
+
+OUT=$(node "$WT_BIN" guard --json 2>&1)
+if [ $? -ne 0 ]; then
+  echo "$OUT"
+  echo "⚠️ 主工作树停在非主干分支；post-checkout 无法回滚，但后续提交会被 pre-commit 阻断。"
+  echo "   请改用 baton-worktree create/allocate 隔离任务，并把主工作树切回 main。"
+fi
+exit 0
