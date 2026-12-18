@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# ADR 跨分支/跨 worktree 撞号增量门禁（source: units/adr/）
+#
+# 只检查本次暂存涉及的 ADR 编号：同号不同文件（跨分支/跨 worktree/活跃占号）→ Exit 1 阻断。
+# 历史既有撞号不阻断无关提交（ADR-0026 的 --staged 语义）；未暂存 ADR 变更时为空检查直接放行。
+# --include-remotes 只读扫描 refs/remotes/*，不触发网络。
+#
+# 工具缺失 / 非 git 仓 → 告警跳过（与其它门禁一致的 fail-open）。
+# 挂在 .githooks/pre-commit.d/12-adr-check，由 .githooks/pre-commit 分发器按序调用。
+set -uo pipefail
+
+REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
+cd "$REPO_ROOT" || exit 0
+
+# 定位 adr-init CLI：ADR_INIT_BIN 覆盖（测试/自定义）→ 全局 lab → 本仓相对路径
+ADR_CLI="${ADR_INIT_BIN:-}"
+if [ -z "$ADR_CLI" ] && command -v lab >/dev/null 2>&1; then
+  ADR_HOME=$(lab path adr 2>/dev/null || true)
+  if [ -n "$ADR_HOME" ] && [ -f "$ADR_HOME/scripts/adr-init.mjs" ]; then
+    ADR_CLI="$ADR_HOME/scripts/adr-init.mjs"
+  fi
+fi
+if [ -z "$ADR_CLI" ]; then
+  for cand in "units/adr/scripts/adr-init.mjs" "adr/scripts/adr-init.mjs"; do
+    if [ -f "$cand" ]; then ADR_CLI="$cand"; break; fi
+  done
+fi
+if [ -z "$ADR_CLI" ] || [ ! -f "$ADR_CLI" ] || ! command -v node >/dev/null 2>&1; then
+  echo "⚠️  adr-init CLI 或 node 缺失 — 跳过 ADR 撞号门禁。"
+  exit 0
+fi
+
+node "$ADR_CLI" check --staged --include-remotes --dir "$REPO_ROOT"

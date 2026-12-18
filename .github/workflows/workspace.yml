@@ -10,8 +10,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22.x'
+      - name: ADR collision check (cross-branch / cross-worktree)
+        # ADR-0026 承诺的「CI 复核」环：fetch 全部分支 ref 供只读扫描，
+        # 检出同号不同文件（含远端未合入分支、INDEX 断链）即 Exit 1 阻断 PR。
+        run: |
+          git fetch origin '+refs/heads/*:refs/remotes/origin/*'
+          node bin/lab.mjs adr check --include-remotes
       - run: node --test units/worktree/tests/*.test.mjs
       - run: npm test
