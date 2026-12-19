@@ -1,5 +1,29 @@
 # ReasonWeave Release Notes
 
+## [2.25.1] - 2026-12-19
+
+### ① 摘要与桩、MCP 影响
+
+修复 Worktree Scope Hook 在多工作区/外部宿主场景下的 git toplevel 解析偏差。此前 hook 以 `event.workspacePaths[0]`/事件 cwd 对应的仓库作为身份与 scope 校验锚点；当 workspace 根目录不是 git 仓、或目标文件位于另一个工作树时，可能出现误放行/误拦截，或 owner lane 无法按目标仓库会话锁解析。现在 hook 改为按目标文件所在路径解析真实 git toplevel，再执行 main 保护、scope 与 owner 校验。接入桩正文未变，无需运行 `baton install`；MCP 工具契约未变。
+
+### ② 按 Unit 变更
+
+- **worktree**：`hooks/scope-hook.mjs` 改为 target-first 解析——逐个目标文件解析其真实 git toplevel，按目标仓库执行 `scope check`；owner lane 会话解析优先锚定目标仓库，失败时回退事件 cwd；相对路径在缺失 workspace cwd 时 fail-closed。
+- **tests**：`units/worktree/tests/scope-hooks.test.mjs` 新增回归，覆盖“workspacePaths[0] 非 git 目录但绝对路径目标位于 scoped worktree/main”的场景。
+
+### ③ E1 实测证据
+
+- `node --test units/worktree/tests/scope-hooks.test.mjs`：15/15 通过（含新增 target-first 回归）。
+- `node --test units/worktree/tests/*.test.mjs`：41/41 通过。
+- `npm pack --dry-run --json`：通过（reasonweave@2.25.1）。
+- `node units/handoffs/handoff.mjs link --check`：通过（stub SHA256 一致，无需 `baton install`）。
+- `node scripts/test-isolated.mjs doctor --json`：通过。
+- `npm test`（隔离全量）：原存在时间敏感 fixture 失败 `units/mcp-server/tests/mcp-server.test.mjs` “ADR-0022 P1: backlog_ready 与 session_brief 只读投影给出 GO/BLOCKED”（在干净克隆 main 上亦复现）；同一 PR 已将该 fixture 的 `stale_days` 固定为 30，重跑通过。
+
+### ④ 注意事项
+
+升级到 2.25.1 后，宿主侧无需改 MCP/桩配置；若此前通过 `event.workspacePaths[0]` 间接依赖旧行为（非预期），应以目标文件真实所属 worktree 的 scope/owner 为准。该修复不改变 `baton-worktree scope check` CLI 契约。
+
 ## [2.25.0] - 2026-12-18
 
 ### ① 摘要与桩、MCP 影响
