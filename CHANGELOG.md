@@ -18,7 +18,7 @@
 - `npm pack --dry-run --json`：通过（reasonweave@2.25.1）。
 - `node units/handoffs/handoff.mjs link --check`：通过（stub SHA256 一致，无需 `baton install`）。
 - `node scripts/test-isolated.mjs doctor --json`：通过。
-- `npm test`（隔离全量）：存在与本修复无关的既有失败 `units/mcp-server/tests/mcp-server.test.mjs` “ADR-0022 P1: backlog_ready 与 session_brief 只读投影给出 GO/BLOCKED”（在干净克隆 main 上可复现）；本次发版按用户明确授权继续。
+- `npm test`（隔离全量）：原存在时间敏感 fixture 失败 `units/mcp-server/tests/mcp-server.test.mjs` “ADR-0022 P1: backlog_ready 与 session_brief 只读投影给出 GO/BLOCKED”（在干净克隆 main 上亦复现）；同一 PR 已将该 fixture 的 `stale_days` 固定为 30，重跑通过。
 
 ### ④ 注意事项
 
