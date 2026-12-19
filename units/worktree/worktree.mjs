@@ -1421,6 +1421,57 @@ function isGitIgnored(worktreeRoot, relFile) {
   return runGitOk(['check-ignore', '-q', '--', relFile], { cwd: worktreeRoot });
 }
 
+function findMainRepoRootForSession(directory) {
+  const probeDir = resolveExistingRealpath(directory);
+  if (!probeDir) return '';
+  const common = runGit(['-C', probeDir, 'rev-parse', '--git-common-dir'], { ignoreError: true });
+  if (!common) return '';
+  let commonDir = path.resolve(probeDir, common);
+  try { commonDir = fs.realpathSync(commonDir); } catch {}
+  if (path.basename(commonDir) === '.git') return path.dirname(commonDir);
+  return commonDir;
+}
+
+function readSessionLane(file) {
+  try {
+    if (!fs.existsSync(file)) return '';
+    const data = JSON.parse(fs.readFileSync(file, 'utf8')) || {};
+    return data.lane ? String(data.lane).toLowerCase() : '';
+  } catch {
+    return '';
+  }
+}
+
+function resolveLaneFromSession(sessionId, startDir) {
+  if (!sessionId || !startDir || sessionId === 'global' || String(sessionId).startsWith('ppid-')) return '';
+  const key = String(sessionId).replace(/[^a-zA-Z0-9_-]/g, '_');
+  if (!key) return '';
+  // 两级回退：先读主仓根（老会话向后兼容），未命中再读当前工作树根。
+  // 与 scope-hook.mjs / handoff hub 落点对齐。
+  const candidates = [];
+  const mainRoot = findMainRepoRootForSession(startDir);
+  if (mainRoot) candidates.push(path.join(mainRoot, '.handoffs', '.sessions', `${key}.json`));
+  candidates.push(path.join(startDir, '.handoffs', '.sessions', `${key}.json`));
+  for (const file of new Set(candidates)) {
+    const lane = readSessionLane(file);
+    if (lane) return lane;
+  }
+  return '';
+}
+
+function resolveScopeCheckSessionId(opts = {}) {
+  return String(
+    opts.sessionId
+    || process.env.BATON_SESSION_ID
+    || process.env.CODEX_THREAD_ID
+    || process.env.CODEX_SESSION_ID
+    || process.env.WORKBUDDY_CONVERSATION_ID
+    || process.env.WORKBUDDY_SESSION_ID
+    || process.env.ANTIGRAVITY_CONVERSATION_ID
+    || ''
+  ).trim();
+}
+
 function runScopeCheck(opts = {}) {
   if (opts.hasFilesFlag && opts.staged) {
     console.error('❌ --staged 与 --files 不能同时使用，请二选一。');
@@ -1488,10 +1539,13 @@ function runScopeCheck(opts = {}) {
     ? checkedFiles.filter((f) => !isGitIgnored(worktreeRoot, f))
     : checkedFiles;
 
-  const actualSession = String(opts.sessionId || process.env.BATON_SESSION_ID || '').trim();
+  const actualSession = resolveScopeCheckSessionId(opts);
   if (scope?.owner) {
-    const actualOwner = String(opts.owner || process.env.HANDOFF_LANE || '').trim();
-    // 降级兜底：owner 为空意味着「会话 lane 解析失败」（而非确证越权）。若写者锁 session
+    const explicitOwner = String(opts.owner || process.env.HANDOFF_LANE || '').trim().toLowerCase();
+    // 与 scope-hook.mjs 对齐：显式 owner/HANDOFF_LANE 优先；缺省时从会话锁文件解析 lane。
+    // 这样 pre-commit / 适配器在只提供 sessionId（或宿主会话 env）时不会误报 owner_mismatch。
+    const actualOwner = explicitOwner || resolveLaneFromSession(actualSession, worktreeRoot);
+    // 降级兜底：owner 仍为空意味着「会话 lane 解析失败」（而非确证越权）。若写者锁 session
     // 精确匹配 scope.writerSession，sessionId 本身已证明写者身份，不把解析失败误判成 owner_mismatch。
     // fail-closed 仅在 owner 非空且不匹配、或 session 不匹配时触发，不削弱越界拦截。
     const identityProvenBySession = !actualOwner && Boolean(scope.writerSession) && actualSession === scope.writerSession;

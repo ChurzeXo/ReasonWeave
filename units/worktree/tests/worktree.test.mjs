@@ -421,6 +421,52 @@ describe('units/worktree: 隔离、回收诚实状态与全景巡检测试', () 
     }
   });
 
+  it('resolves owner lane from session lock file when HANDOFF_LANE/--owner missing (pre-commit/adapter compat)', () => {
+    const tmpDir = initRepo('wt-scope-session-resolve-');
+    try {
+      assert.equal(runWt(tmpDir, [
+        'allocate', 'T-SESSION-LANE', '--scope', 'src/**', '--owner', 'dev', '--session-id', 'sess-1',
+      ]).status, 0);
+      const wt = path.join(tmpDir, '.worktrees', 'T-SESSION-LANE');
+      fs.mkdirSync(path.join(wt, '.handoffs', '.sessions'), { recursive: true });
+      fs.writeFileSync(path.join(wt, '.handoffs', '.sessions', 'sess-1.json'), JSON.stringify({ lane: 'dev' }));
+
+      // Simulates git pre-commit / mcp-write-adapter: no --owner, no HANDOFF_LANE, but session env points to locked lane.
+      const ok = runWt(wt, ['scope', 'check', '--staged', '--require-scope', '--json'], {
+        HANDOFF_LANE: '',
+        BATON_SESSION_ID: 'sess-1',
+      });
+      assert.equal(ok.status, 0, ok.stderr || ok.stdout);
+      assert.equal(JSON.parse(ok.stdout).ok, true);
+
+      // Explicit wrong owner still fails closed.
+      const wrongOwner = runWt(wt, ['scope', 'check', '--file', 'src/ok.js', '--owner', 'ops', '--json'], {
+        HANDOFF_LANE: '',
+        BATON_SESSION_ID: 'sess-1',
+      });
+      assert.equal(wrongOwner.status, 1, wrongOwner.stderr);
+      assert.ok(JSON.parse(wrongOwner.stdout).violations.some((v) => v.reason === 'owner_mismatch'));
+
+      // Wrong HANDOFF_LANE still fails closed.
+      const wrongLane = runWt(wt, ['scope', 'check', '--file', 'src/ok.js', '--json'], {
+        HANDOFF_LANE: 'ops',
+        BATON_SESSION_ID: 'sess-1',
+      });
+      assert.equal(wrongLane.status, 1, wrongLane.stderr);
+      assert.ok(JSON.parse(wrongLane.stdout).violations.some((v) => v.reason === 'owner_mismatch'));
+
+      // Wrong session id still fails closed.
+      const wrongSession = runWt(wt, ['scope', 'check', '--file', 'src/ok.js', '--json'], {
+        HANDOFF_LANE: '',
+        BATON_SESSION_ID: 'sess-other',
+      });
+      assert.equal(wrongSession.status, 1, wrongSession.stderr);
+      assert.ok(JSON.parse(wrongSession.stdout).violations.some((v) => v.reason === 'owner_mismatch'));
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
   it('scope check --protect-main 放行白名单文档、阻断源码，且不阻断特性分支', () => {
     const tmpDir = initRepo('wt-protect-main-');
     try {

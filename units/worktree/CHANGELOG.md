@@ -1,5 +1,11 @@
 # Changelog — units/worktree
 
+## [2.25.2] - 2026-12-19
+
+### Fixed & Changed
+- **Scope Hook 防 pinned worktree 反向降级**：`hooks/scope-hook.mjs` 调用同目录 `worktree.mjs` 执行 `scope check` 时显式设置 `REASONWEAVE_ALLOW_VERSION_MISMATCH=1`，避免目标 worktree 的 `.reasonweave/consumer.json`（如 2.17.2 pin）将内部调用降级到旧版 CLI，导致 `--file/--owner/--session-id` 不兼容误拦。用户显式执行 `baton-worktree` 仍保留版本锁分发。
+- **`scope check` 会话 lane 解析下沉（pre-commit/适配器兼容）**：当 `scope.owner` 已设置但未显式传 `--owner`/`HANDOFF_LANE` 时，CLI 从会话 env（`BATON_SESSION_ID`/宿主会话变量）定位 `.handoffs/.sessions/<sessionId>.json`，按主仓根优先、工作树本地回退解析 lane；与 `scope-hook.mjs` 语义对齐。显式错误 owner/HANDOFF_LANE/session 仍 fail-closed 返回 `owner_mismatch`。
+
 ## [2.25.0] - 2026-12-18
 
 ### Added

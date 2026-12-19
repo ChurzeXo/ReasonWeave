@@ -180,6 +180,10 @@ function runScopeCheck(repoRoot, file, options) {
     encoding: 'utf8',
     timeout: 5000,
     maxBuffer: 1024 * 1024,
+    // Hook 与同目录 worktree.mjs 必须成对执行：避免目标 worktree 的
+    // .reasonweave/consumer.json 把内部调用反向降级到旧版 CLI（参数不兼容）。
+    // 不影响用户显式调用 baton-worktree 的版本锁行为。
+    env: { ...process.env, REASONWEAVE_ALLOW_VERSION_MISMATCH: '1' },
   });
   if (result.error) return `Scope check could not run: ${result.error.message}`;
   if (result.status === 0) return '';

@@ -1,5 +1,29 @@
 # ReasonWeave Release Notes
 
+## [2.25.2] - 2026-12-19
+
+### ① 摘要与桩、MCP 影响
+
+修复 `units/worktree` 两个兼容性/门禁问题：`scope-hook` 在检查 pinned 老版本 worktree 时不再被 `maybeDispatchPinnedToolchain()` 反向降级到旧 `baton-worktree`；`scope check` 在未显式传 `--owner`/`HANDOFF_LANE` 时可从会话锁文件解析 lane，兼容 pre-commit / 第三方适配器。接入桩正文未变，无需运行 `baton install`；MCP 工具契约未变。
+
+### ② 按 Unit 变更
+
+- **worktree**：`hooks/scope-hook.mjs` 调用同目录 `worktree.mjs` 时注入 `REASONWEAVE_ALLOW_VERSION_MISMATCH=1`，确保 Hook 与同包 CLI 成对执行；不改变用户显式 `baton-worktree` 的版本锁分发。
+- **worktree**：`worktree.mjs scope check` 下沉会话 lane 解析（`BATON_SESSION_ID`/宿主会话 env + `.handoffs/.sessions/<sid>.json` 主仓根/工作树本地回退），与 `scope-hook.mjs` 语义对齐；显式错误 `--owner`/`HANDOFF_LANE`/session 仍 fail-closed 返回 `owner_mismatch`。
+- **tests**：新增 hook pinned-old-toolchain 回归（2.17.2 pin + 旧 CLI 拒绝新参数）与 `scope check` 会话锁 lane 解析回归（pre-commit/适配器无 owner/env 场景）。
+
+### ③ E1 实测证据
+
+- `node --test units/worktree/tests/scope-hooks.test.mjs`：16/16 通过（含 pinned-2.17.2 反向降级回归）。
+- `node --test units/worktree/tests/worktree.test.mjs`：18/18 通过（含 session-lane 解析兼容与 fail-closed 回归）。
+- `node --test units/worktree/tests/worktree-gate.test.mjs units/worktree/tests/delivery.test.mjs`：通过。
+- `node --test units/worktree/tests/*.test.mjs`：43/43 通过。
+- `node --check units/worktree/hooks/scope-hook.mjs units/worktree/worktree.mjs`：通过。
+
+### ④ 注意事项
+
+升级到 2.25.2 后，存量 worktree 即使 `.reasonweave/consumer.json` 仍 pin 旧版本，宿主 scope-hook 也会使用当前同包 `worktree.mjs` 完成检查（避免参数不兼容误拦）；这不影响用户手工执行 `baton-worktree` 时的 pin 分发。pre-commit/适配器若未显式传 `--owner`，需保证 session env 或 `.handoffs/.sessions/<sessionId>.json` 可解析到与 scope.owner 一致的 lane；无法解析且无 writerSession 证明时仍会阻断。
+
 ## [2.25.1] - 2026-12-19
 
 ### ① 摘要与桩、MCP 影响
