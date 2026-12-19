@@ -9,6 +9,9 @@ All notable changes to this unit will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- ADR-0022 P1 回归测试将 fixture 的 `stale_days` 显式设为 30，避免 fixture 日期（2026-12-05）随真实时间越过 14 天阈值后把 continuation 误折叠，导致全量测试随时间漂移失败；不改变生产默认阈值。
+
 ## [2.17.1] - 2026-12-13
 
 - 消费方检查支持大型 CLI 报告，子进程输出不完整时返回阻断。

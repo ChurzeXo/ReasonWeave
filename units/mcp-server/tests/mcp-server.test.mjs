@@ -1562,7 +1562,7 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
 
       const briefResp = await server.handleMessage({
         jsonrpc: '2.0', id: 402, method: 'tools/call',
-        params: { name: 'reasonweave_session_brief', arguments: { cwd: sandbox.dir, lane: 'impl' } },
+        params: { name: 'reasonweave_session_brief', arguments: { cwd: sandbox.dir, lane: 'impl', stale_days: 30 } },
       });
       const brief = JSON.parse(briefResp.result.content[0].text);
       assert.equal(briefResp.result.isError, false);
