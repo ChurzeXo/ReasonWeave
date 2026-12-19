@@ -288,6 +288,33 @@ describe('worktree scope pre-write host adapters', () => {
     }
   });
 
+  it('resolves target git toplevel from the target file path, not only event workspacePaths[0]', () => {
+    const { repo, worktree } = initRepo();
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'rw-scope-outside-'));
+    try {
+      // workspacePaths[0] points at a non-git dir, but the actual write target is an absolute path
+      // inside a scoped worktree. The guard must resolve git toplevel from the target file path.
+      const allowed = runHook('antigravity', {
+        ...payloadFor('antigravity', outside, path.join(worktree, 'src', 'from-absolute.js')),
+        workspacePaths: [outside],
+        cwd: outside,
+      });
+      assert.equal(isDenied('antigravity', allowed), false, allowed.stdout || allowed.stderr);
+
+      // Same situation but target is on protected main -> must still block by target repo policy.
+      const blocked = runHook('antigravity', {
+        ...payloadFor('antigravity', outside, path.join(repo, 'src', 'app.js')),
+        workspacePaths: [outside],
+        cwd: outside,
+      });
+      assert.equal(isDenied('antigravity', blocked), true, blocked.stdout || blocked.stderr);
+      assert.match(JSON.parse(blocked.stdout).reason, /protected_main/);
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
   it('resolves each target worktree, blocks symlink traversal into main, and ignores paths outside Git', () => {
     const { repo, worktree } = initRepo();
     const artifactDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rw-scope-artifact-'));

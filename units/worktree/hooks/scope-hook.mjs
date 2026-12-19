@@ -267,28 +267,24 @@ export function runScopeHook(host, args = process.argv.slice(2)) {
   }
 
   const cwd = eventCwd(host, event);
-  if (!cwd) {
-    outputDenied(host, 'Scope guard could not identify the active worktree; write blocked.');
-    return;
-  }
-  const currentRepo = findGitRoot(resolveExistingRealpath(cwd));
-  if (currentRepo.error || !currentRepo.root) {
-    outputDenied(host, 'Scope guard could not identify the active Git worktree; write blocked.');
-    return;
-  }
   const sessionId = event.session_id || event.sessionId || event.thread_id || event.threadId
     || event.conversation_id || event.conversationId || process.env.BATON_SESSION_ID
     || process.env.CODEX_THREAD_ID || process.env.CODEX_SESSION_ID
     || process.env.WORKBUDDY_CONVERSATION_ID || process.env.WORKBUDDY_SESSION_ID
     || process.env.ANTIGRAVITY_CONVERSATION_ID || '';
   const envLane = process.env.HANDOFF_LANE || '';
-  const optionsWithIdentity = {
-    ...options,
-    owner: envLane || resolveLaneFromSession(sessionId, currentRepo.root),
-    sessionId,
-  };
+  const currentRepo = cwd ? findGitRoot(resolveExistingRealpath(cwd)) : { root: '' };
+  if (cwd && currentRepo.error) {
+    outputDenied(host, `Scope guard could not resolve the active worktree: ${currentRepo.error}`);
+    return;
+  }
+
   for (const file of request.files) {
-    const absoluteFile = resolveExistingRealpath(path.resolve(cwd, file));
+    if (!cwd && !path.isAbsolute(file)) {
+      outputDenied(host, 'Scope guard could not identify the active worktree for a relative path; write blocked.');
+      return;
+    }
+    const absoluteFile = resolveExistingRealpath(path.resolve(cwd || '/', file));
     let targetDir = absoluteFile;
     try {
       if (!fs.statSync(absoluteFile).isDirectory()) targetDir = path.dirname(absoluteFile);
@@ -302,6 +298,16 @@ export function runScopeHook(host, args = process.argv.slice(2)) {
     }
     // Host artifact paths and other targets outside Git do not inherit the current repository's branch policy.
     if (!targetRepo.root) continue;
+
+    // Resolve owner identity from the target repo's context first (the file being written),
+    // then fall back to the event workspace cwd. This keeps scope checks anchored to the
+    // target file's git toplevel instead of only event.workspacePaths[0].
+    const laneStartDir = targetRepo.root || currentRepo.root || '';
+    const optionsWithIdentity = {
+      ...options,
+      owner: envLane || resolveLaneFromSession(sessionId, laneStartDir),
+      sessionId,
+    };
 
     const reason = runScopeCheck(targetRepo.root, absoluteFile, optionsWithIdentity);
     if (reason) {
