@@ -398,6 +398,68 @@ describe('worktree scope pre-write host adapters', () => {
     }
   });
 
+  it('does not downgrade to a pinned old worktree toolchain when hook invokes same-dir worktree.mjs', () => {
+    const { repo } = initRepo();
+    try {
+      const ownerAlloc = spawnSync(process.execPath, [WORKTREE_BIN, 'allocate', 'PINNED-OLD', '--scope', 'src/**', '--owner', 'impl'], {
+        cwd: repo,
+        encoding: 'utf8',
+      });
+      assert.equal(ownerAlloc.status, 0, ownerAlloc.stderr);
+      const wt = path.join(repo, '.worktrees', 'PINNED-OLD');
+      // Simulate a stale consumer pin inside the target worktree.
+      fs.mkdirSync(path.join(wt, '.reasonweave'), { recursive: true });
+      fs.writeFileSync(path.join(wt, '.reasonweave', 'consumer.json'), JSON.stringify({ version: '2.17.2' }));
+
+      // Create a fake pinned v2.17.2 install whose baton-worktree rejects new flags.
+      const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'rw-home-'));
+      const pkgDir = path.join(fakeHome, 'versions', '2.17.2', 'lib', 'node_modules', 'reasonweave');
+      const binDir = path.join(fakeHome, 'versions', '2.17.2', 'bin');
+      fs.mkdirSync(path.join(pkgDir, 'units', 'worktree'), { recursive: true });
+      fs.mkdirSync(binDir, { recursive: true });
+      fs.writeFileSync(path.join(pkgDir, 'package.json'), JSON.stringify({
+        name: 'reasonweave', version: '2.17.2', bin: { 'baton-worktree': 'units/worktree/worktree.mjs' },
+      }));
+      fs.writeFileSync(path.join(pkgDir, 'units', 'worktree', 'worktree.mjs'),
+        "#!/usr/bin/env node\nconst a=process.argv.slice(2); if(a.includes('--file')||a.includes('--session-id')||a.includes('--owner')){ console.error('❌ 未知选项: '+(a.find(x=>x==='--file'||x==='--session-id'||x==='--owner'))); process.exit(2);} console.log(JSON.stringify({ok:true,violations:[]}));\n");
+      const sessionId = 'conv-pin-1';
+      fs.mkdirSync(path.join(repo, '.handoffs', '.sessions'), { recursive: true });
+      fs.writeFileSync(path.join(repo, '.handoffs', '.sessions', `${sessionId}.json`), JSON.stringify({ lane: 'impl' }));
+
+      const event = {
+        hookEventName: 'PreToolUse',
+        toolCall: { name: 'write_file', args: { Path: path.join(wt, 'src', 'app.js'), Content: 'new' } },
+        cwd: repo,
+        workspacePaths: [repo],
+        conversationId: sessionId,
+      };
+      const result = spawnSync(process.execPath, [HOOK_BIN, '--host', 'antigravity', ...SCOPE_ARGS], {
+        cwd: repo,
+        input: JSON.stringify(event),
+        encoding: 'utf8',
+        env: { ...process.env, HANDOFF_LANE: '', REASONWEAVE_HOME: fakeHome, REASONWEAVE_ALLOW_VERSION_MISMATCH: '' },
+      });
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(isDenied('antigravity', result), false, result.stdout || result.stderr);
+
+      // out-of-scope should still be denied by the real (current) scope check.
+      const deniedEvent = {
+        ...event,
+        toolCall: { name: 'write_file', args: { Path: path.join(wt, 'units', 'web', 'src', 'probe.ts'), Content: 'x' } },
+      };
+      const denied = spawnSync(process.execPath, [HOOK_BIN, '--host', 'antigravity', ...SCOPE_ARGS], {
+        cwd: repo,
+        input: JSON.stringify(deniedEvent),
+        encoding: 'utf8',
+        env: { ...process.env, HANDOFF_LANE: '', REASONWEAVE_HOME: fakeHome, REASONWEAVE_ALLOW_VERSION_MISMATCH: '' },
+      });
+      assert.equal(isDenied('antigravity', denied), true, denied.stdout || denied.stderr);
+      assert.match((JSON.parse(denied.stdout).reason || ''), /outside_include/);
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
   it('从工作树本地的会话文件解析 lane（hub 落在工作树本地、主仓根无此会话）', () => {
     const { repo } = initRepo();
     try {
