@@ -50,7 +50,7 @@ export const TOOL_ANNOTATIONS = Object.freeze({
  */
 export const SESSION_PROP = Object.freeze({
   type: 'string',
-  description: '当前 Agent 自身的会话 ID（会话身份门禁核心依据）。显式传参优先级最高：传你自己的会话 ID，严禁复用工单 ID——它绑定发起方 origin_session，会把你锁进错误的 lane。未显式传入时，运行时按受信任宿主会话变量链归一化（BATON_SESSION_ID → ANTIGRAVITY_CONVERSATION_ID → CURSOR_CONVERSATION_ID → CLAUDE_CONVERSATION_ID → CLAUDE_SESSION_ID → CODEX_SESSION_ID → CODEX_THREAD_ID → WORKBUDDY_CONVERSATION_ID → WORKBUDDY_SESSION_ID → CODEBUDDY_CONVERSATION_ID → CODEBUDDY_SESSION_ID → CODEBUDDY_SANDBOX_BROKER_SESSION_ID → WORKBUDDY_SANDBOX_BROKER_SESSION_ID → WINDSURF_CONVERSATION_ID → TERM_SESSION_ID → SESSION_ID → BAGGAGE）。显式参数缺失且宿主未注入任何受支持变量、或注入多个互不一致的宿主身份时，一律 fail-closed 返回 InvalidParams，绝不静默降级到 ppid-*。传入空串/全空白会被拒绝。',
+  description: '当前 Agent 自身会话 ID（严禁复用工单 ID；省略时自动解析宿主变量如 BATON_SESSION_ID/CODEX_THREAD_ID，缺失或冲突时 fail-closed）',
   minLength: 1,
   pattern: '^\\S',
 });

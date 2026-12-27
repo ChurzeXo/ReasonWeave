@@ -370,7 +370,7 @@ export class McpServer {
             } else if (typeof output === 'string') {
               content = [{ type: 'text', text: output }];
             } else {
-              content = [{ type: 'text', text: JSON.stringify(output, null, 2) }];
+              content = [{ type: 'text', text: JSON.stringify(output) }];
             }
 
             return this.createProtocolResponse(id, {

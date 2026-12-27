@@ -1,5 +1,9 @@
 # units/skills 变更日志 (CHANGELOG)
 
+## [2.26.0] - 2026-12-27
+
+- 按渐进式披露拆分 `rw-start/SKILL.md`（13,468B → 5,383B，-60.0%），低频细则下沉至 `references/window-protocols.md`。
+
 ## [2.16.1] - 2026-12-13
 
 - 文档更新。修正版本指针，补充自定义技能保留说明。

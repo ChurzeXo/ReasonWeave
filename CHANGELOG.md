@@ -1,5 +1,30 @@
 # ReasonWeave Release Notes
 
+## [2.26.0] - 2026-12-27
+
+### ① 摘要与桩、MCP 影响
+
+大幅降低消费方 Agent 使用 ReasonWeave 时的上下文 Token 消耗：压缩 MCP 工具 Schema 重复描述、新增 `--profile core`（8 核心工具精简档）、消除 MCP 返回体的 pretty-print 缩进、合并 `baton_show(as)` / `baton_receipt(check)` 高频往返、将接入桩（`handoff-stub:v2.1`）体积削减 71.8% 并按渐进式披露拆分 `rw-start` 技能。**接入桩正文已更新（新指纹 `stub:sha256:b100cdce`），消费方升级后需运行 `baton install` 刷新载体；MCP 默认 `full` 档保持 29 工具 100% 向后兼容，新增可选 `--profile core`（或 `REASONWEAVE_MCP_PROFILE=core`）。**
+
+### ② 按 Unit 变更
+
+- **mcp-server**：压缩复用于 20 个工具的 `SESSION_PROP.description`（全量 29 工具 Schema 从 42.4KB 降至 26.4KB，-37.7%）；新增 `--profile <full|core>` 与 `REASONWEAVE_MCP_PROFILE=core`（8 个高频工作流工具，Schema 仅 9.5KB，-77.7%）；移除 `server.mjs` / `session-brief-bridge.mjs` / `adr-bridge.mjs` / `skills-bridge.mjs` 的 `JSON.stringify(..., null, 2)` 冗余缩进；`baton_show` 新增可选 `as` 参数、`baton_receipt` 新增可选 `check` 参数以减少多轮工具往返；新增 `Test 24` 体积与契约回归守卫。
+- **handoffs**：精简中英文 `STUB_BODY` 为高信噪比路由指针版（9,466B → 2,670B，-71.8%，新指纹 `stub:sha256:b100cdce`），保留全部身份隔离、工作区治理、单行裁决与 Baton Pass Prompt 硬红线，详规指向 `AGENT-GUIDE.md`；同步刷新本仓 7 处载体。
+- **skills**：按渐进式披露（Progressive Disclosure）拆分 `rw-start/SKILL.md`（13,468B → 5,383B，-60.0%），保留全部硬契约与防合理化表，将低频细则下沉至按需加载的 `units/skills/catalog/rw-start/references/window-protocols.md`。
+
+### ③ E1 实测证据
+
+- `env -u ANTIGRAVITY_ROOT_CONVERSATION_ID npm test`：全仓隔离套测 Exit 0 全绿（耗时 5m27s）。
+- `node --test units/mcp-server/tests/mcp-server.test.mjs`：36/36 通过（含 `Test 24` Token 优化守卫）。
+- `node --test units/skills/tests/skill-contract.test.mjs units/skills/tests/agent-docs-budget.test.mjs`：全绿。
+- `node units/handoffs/handoff.mjs link --check`：Exit 0（7 处载体 `stub:sha256:b100cdce` 一致）。
+- `npm pack --dry-run --json`：发版前核验通过。
+
+### ④ 注意事项
+
+- 消费方若追求最低 Token 占用，可在 MCP 客户端配置中为 `rw-mcp start` 传入 `--profile core`（或设置 `REASONWEAVE_MCP_PROFILE=core`）；默认仍为 `full` 档，不影响现有全量调用方。
+- 因接入桩正文瘦身（指纹变更至 `stub:sha256:b100cdce`），存量消费仓在升级到 `v2.26.0` 后需按各自授权流程刷新桩载体。
+
 ## [2.25.2] - 2026-12-19
 
 ### ① 摘要与桩、MCP 影响

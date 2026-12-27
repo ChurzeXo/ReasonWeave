@@ -1,5 +1,9 @@
 # Handoff Hub 契约变更历史
 
+## [2.26.0] - 2026-12-27
+
+- 精简中英文 `STUB_BODY` 为路由指针版（9,466B → 2,670B，-71.8%，新指纹 `stub:sha256:b100cdce`），保留全部硬红线并指向 `AGENT-GUIDE.md`。
+
 ## [2.17.3] - 2026-12-15
 
 - `baton new` CLI 支持 `--body` / `--body-file`，MCP `baton_new` 支持 `body`，由创建引擎在 origin session 下直接生成 draft 正文；拒绝空正文。

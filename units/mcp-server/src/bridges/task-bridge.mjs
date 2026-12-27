@@ -11,7 +11,7 @@ import {
 
 const CWD_PROP = {
   type: 'string',
-  description: '目标项目根目录路径 (全局 MCP 模式下建议显式传入当前仓路径，默认 process.cwd())',
+  description: '目标项目根目录路径',
 };
 
 /**
@@ -166,17 +166,25 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
         cwd: CWD_PROP,
         session_id: SESSION_PROP,
         ticket_id: { type: 'string', description: '工单编号（支持裸 base ID 或 -R<N>）' },
+        as: { type: 'string', description: '可选，读单前自动绑定本会话执行身份 (省去单独调用 baton_lane)' },
         json: { type: 'boolean', description: '是否以 JSON 格式输出' },
         nonce: { type: 'boolean', description: '仅输出审计挑战令牌 (Nonce)' },
       },
     },
     async (args) => {
       const cwd = resolveBridgeCwd(args, bridgeOptions);
+      const env = buildBatonEnv(args);
+      if (args.as) {
+        const laneRes = runBatonCli(['lane', args.as], { cwd, env });
+        if (laneRes.exitCode !== 0) {
+          return { content: [{ type: 'text', text: laneRes.stdout }], isError: true };
+        }
+      }
       const cliArgs = ['show', args.ticket_id];
       if (args.json) cliArgs.push('--json');
       if (args.nonce) cliArgs.push('--nonce');
 
-      const res = runBatonCli(cliArgs, { cwd, env: buildBatonEnv(args) });
+      const res = runBatonCli(cliArgs, { cwd, env });
       return {
         content: [{ type: 'text', text: res.stdout }],
         isError: res.exitCode !== 0,
@@ -262,13 +270,15 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
         auto_nonce: { type: 'boolean', description: '同工作区审计授权下自动绑定最新 Audit Nonce (--auto-nonce)' },
         needs_change: { type: 'boolean', description: '标记是否仍需发起方/实现方变更 (--needs-change)' },
         deliver: { type: 'boolean', description: '一步完成登记并交付 (直接翻转为 delivered)' },
+        check: { type: 'boolean', description: '交付成功后自动执行 baton check 自检（省去额外一次往返）' },
         as: { type: 'string', description: '声明回执身份 (如 impl, audit)' },
         force_session: { type: 'boolean', description: '显式豁免跨会话限制 (--force-session)' },
-        force_ticket: { type: 'boolean', description: '仅在上一单仍未终态但需紧急强制切换工单时使用 (--force-ticket；若上一单已 closed/cancelled/archived 会自动解绑，无需传此参数)' },
+        force_ticket: { type: 'boolean', description: '紧急强制切换未终态工单 (--force-ticket)' },
       },
     },
     async (args, ctx) => {
       const cwd = resolveBridgeCwd(args, bridgeOptions);
+      const env = buildBatonEnv(args);
       const cliArgs = ['receipt', args.ticket_id, '-n', args.notes];
       if (args.evidence_paths) cliArgs.push('--evidence-paths', args.evidence_paths);
       if (args.evidence_commits) cliArgs.push('--evidence-commits', args.evidence_commits);
@@ -282,22 +292,31 @@ export function registerTaskBridge(server, bridgeOptions = {}) {
       if (args.force_session) cliArgs.push('--force-session');
       if (args.force_ticket) cliArgs.push('--force-ticket');
 
-      const res = runBatonCli(cliArgs, { cwd, env: buildBatonEnv(args) });
-      if (args.deliver && res.exitCode === 0 && ctx.server) {
-        const existing = ctx.server.getTask(args.ticket_id);
-        ctx.server.setTask(args.ticket_id, {
-          status: 'completed',
-          progress: 100,
-          metadata: {
-            ...(existing?.metadata || {}),
-            deliveredAt: new Date().toISOString(),
-          },
-          result: { stdout: res.stdout },
-        });
+      const res = runBatonCli(cliArgs, { cwd, env });
+      let text = res.stdout;
+      let isError = res.exitCode !== 0;
+      if (args.deliver && res.exitCode === 0) {
+        if (ctx.server) {
+          const existing = ctx.server.getTask(args.ticket_id);
+          ctx.server.setTask(args.ticket_id, {
+            status: 'completed',
+            progress: 100,
+            metadata: {
+              ...(existing?.metadata || {}),
+              deliveredAt: new Date().toISOString(),
+            },
+            result: { stdout: res.stdout },
+          });
+        }
+        if (args.check) {
+          const chk = runBatonCli(['check', args.ticket_id], { cwd, env });
+          text = `${text.trimEnd()}\n[post-check exit=${chk.exitCode}]\n${chk.stdout}`;
+          if (chk.exitCode !== 0) isError = true;
+        }
       }
       return {
-        content: [{ type: 'text', text: res.stdout }],
-        isError: res.exitCode !== 0,
+        content: [{ type: 'text', text }],
+        isError,
       };
     },
     { annotations: TOOL_ANNOTATIONS.WRITE_LOCAL }

@@ -1831,4 +1831,43 @@ describe('units/mcp-server: CLI 物理契约与 MCP 2.0 全能力双桥测试 (A
       sandbox.cleanup();
     }
   });
+
+  it('Test 24: Token 优化守卫 — SESSION_PROP 预算、--profile core、紧凑 JSON 与合并参数', async () => {
+    // 1. SESSION_PROP 描述必须保持紧凑（避免跨 20 个工具重复膨胀）
+    assert.ok(
+      Buffer.byteLength(SESSION_PROP.description, 'utf8') <= 240,
+      `SESSION_PROP.description 体积超预算: ${Buffer.byteLength(SESSION_PROP.description, 'utf8')} bytes`
+    );
+
+    // 2. full vs core profile 工具集与 Schema 体积对比
+    const fullServer = createReasonWeaveMcpServer({ cwd: process.cwd(), profile: 'full' });
+    const coreServer = createReasonWeaveMcpServer({ cwd: process.cwd(), profile: 'core' });
+    assert.equal(fullServer.tools.size, 29);
+    assert.equal(coreServer.tools.size, 8);
+
+    const calcSchemaBytes = (srv) => {
+      let bytes = 0;
+      for (const [name, t] of srv.tools.entries()) {
+        bytes += Buffer.byteLength(JSON.stringify({ name, description: t.description, inputSchema: t.inputSchema }), 'utf8');
+      }
+      return bytes;
+    };
+    const fullBytes = calcSchemaBytes(fullServer);
+    const coreBytes = calcSchemaBytes(coreServer);
+    assert.ok(fullBytes < 28000, `full profile schema 应 < 28KB，实际 ${fullBytes}`);
+    assert.ok(coreBytes < 9500, `core profile schema 应 < 9.5KB，实际 ${coreBytes}`);
+
+    // 3. 合并往返参数存在性（baton_show.as 与 baton_receipt.check）
+    assert.ok(coreServer.tools.get('baton_show').inputSchema.properties.as);
+    assert.ok(coreServer.tools.get('baton_receipt').inputSchema.properties.check);
+
+    // 4. 紧凑 JSON 输出（无 pretty-print 缩进换行）
+    const listResp = await fullServer.handleMessage({
+      jsonrpc: '2.0', id: 703, method: 'tools/call',
+      params: { name: 'reasonweave_skills_list', arguments: {} },
+    });
+    const text = listResp.result.content[0].text;
+    assert.ok(!text.includes('\n  '), 'MCP JSON 返回应使用紧凑序列化而非 pretty-print');
+    assert.ok(Array.isArray(JSON.parse(text)));
+  });
 });

@@ -90,7 +90,7 @@ export function registerSessionBriefBridge(server, bridgeOptions = {}) {
         staleDays: Number(args.stale_days) || 14,
       });
       return {
-        content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
+        content: [{ type: 'text', text: JSON.stringify(result) }],
         isError: false,
       };
     },

@@ -228,7 +228,7 @@ export function registerSkillsBridge(server, bridgeOptions = {}) {
         content: [
           {
             type: 'text',
-            text: JSON.stringify(skills, null, 2),
+            text: JSON.stringify(skills),
           },
         ],
       };
