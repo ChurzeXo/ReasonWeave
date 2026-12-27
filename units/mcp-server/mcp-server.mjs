@@ -21,8 +21,27 @@ export function getVersion() {
   return readToolkitVersion(__dirname);
 }
 
+const CORE_PROFILE_TOOLS = Object.freeze([
+  'reasonweave_session_brief',
+  'baton_status',
+  'baton_show',
+  'baton_new',
+  'baton_forward',
+  'baton_receipt',
+  'gate_baton_accept',
+  'gate_baton_reject',
+]);
+
+function resolveMcpProfile(profileOption) {
+  const raw = String(profileOption ?? process.env.REASONWEAVE_MCP_PROFILE ?? 'full').trim().toLowerCase();
+  if (raw === 'core' || raw === 'minimal') return 'core';
+  if (raw === 'full' || raw === '') return 'full';
+  throw new Error(`未知 MCP profile: ${raw}（仅支持 full | core）`);
+}
+
 export function createReasonWeaveMcpServer(options = {}) {
   const version = getVersion();
+  const profile = resolveMcpProfile(options.profile);
   const server = new McpServer({
     name: 'reasonweave-mcp-server',
     version,
@@ -50,6 +69,13 @@ export function createReasonWeaveMcpServer(options = {}) {
   // 挂载 ADR Bridge (按改动文件召回 Frozen ADR 与不变量摘要)
   registerAdrBridge(server, options);
 
+  if (profile === 'core') {
+    const allowed = new Set(CORE_PROFILE_TOOLS);
+    for (const name of [...server.tools.keys()]) {
+      if (!allowed.has(name)) server.tools.delete(name);
+    }
+  }
+
   return server;
 }
 
@@ -69,7 +95,8 @@ ReasonWeave MCP Server CLI — 智能体工程协议服务器 (units/mcp-server 
   --version, -v    显示当前版本号
 
 选项:
-  --cwd <path>     显式指定工作区根目录 (默认 process.cwd())
+  --cwd <path>          显式指定工作区根目录 (默认 process.cwd())
+  --profile <full|core> 工具暴露档位：full=全部29工具(默认)，core=精简8个高频工具(省~85% schema token；也支持 REASONWEAVE_MCP_PROFILE=core)
 
 设计原则 (ADR-0021):
   • CLI 为体，MCP 为翼: 底层工单与门禁恒基于本地 Git 与文件系统，保持单一事实源不变。
@@ -93,15 +120,23 @@ async function main() {
 
   const cmd = args[0];
 
-  // 提取 --cwd
+  // 提取 --cwd 与 --profile
   let customCwd = process.cwd();
   const cwdIdx = args.indexOf('--cwd');
   if (cwdIdx !== -1 && args[cwdIdx + 1]) {
     customCwd = path.resolve(args[cwdIdx + 1]);
   }
+  let profileArg;
+  const profileIdx = args.indexOf('--profile');
+  if (profileIdx !== -1 && args[profileIdx + 1]) {
+    profileArg = args[profileIdx + 1];
+  } else {
+    const inlineProfile = args.find((a) => a.startsWith('--profile='));
+    if (inlineProfile) profileArg = inlineProfile.slice('--profile='.length);
+  }
 
   if (cmd === 'inspect') {
-    const server = createReasonWeaveMcpServer({ cwd: customCwd });
+    const server = createReasonWeaveMcpServer({ cwd: customCwd, profile: profileArg });
     console.log(`\n🔍 ReasonWeave MCP Server (v${version}) 已注册工具:\n`);
     for (const [name, tool] of server.tools.entries()) {
       console.log(`  • ${name}: ${tool.description}`);
@@ -120,7 +155,7 @@ async function main() {
   }
 
   if (cmd === 'start') {
-    const server = createReasonWeaveMcpServer({ cwd: customCwd });
+    const server = createReasonWeaveMcpServer({ cwd: customCwd, profile: profileArg });
     server.listen(process.stdin, process.stdout);
     return;
   }
