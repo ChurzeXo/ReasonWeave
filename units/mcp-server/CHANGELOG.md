@@ -2,6 +2,14 @@
 
 All notable changes to this unit will be documented in this file.
 
+## [2.26.0] - 2026-12-27
+
+### Added & Changed
+- 压缩 `SESSION_PROP.description` 与 `CWD_PROP.description`，全量 29 工具 Schema 缩减 37.7%（42.4KB → 26.4KB）。
+- 新增 `--profile <full|core>` 及 `REASONWEAVE_MCP_PROFILE=core` 精简档（8 个高频工具，Schema 9.5KB，-77.7%）。
+- `baton_show` 新增可选 `as`、`baton_receipt` 新增可选 `check`，减少多轮工具调用往返。
+- MCP JSON 返回体改为紧凑序列化（移除 `null, 2` 缩进），新增 `Test 24` 预算回归守卫。
+
 ## [2.17.3] - 2026-12-15
 
 ### Added
